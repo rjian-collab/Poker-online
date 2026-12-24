@@ -3,10 +3,11 @@ import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import bigtwo from '../src/engine/bigtwo.js';
 import bluff from '../src/engine/bluff.js';
+import { FINISH } from '../src/engine/finish.js';
 
 const INTRO = `# 撲克牌規則書
 
-房主按「開始遊戲」後，大家先投票選遊戲，再投票選玩法。一人一票，每輪 5 秒，倒數結束前都能改；沒選算廢票。票數一樣就隨機抽一個，全部廢票就用第一個選項。`;
+房主按「開始遊戲」後，大家先投票選遊戲，再投票選玩法，3 人以上再選有人出完後要不要繼續。一人一票，每輪 5 秒，倒數結束前都能改；沒選算廢票。票數一樣就隨機抽一個，全部廢票就用第一個選項。`;
 
 const BIGTWO = `**目標**：最先把手牌出完。
 
@@ -16,7 +17,7 @@ const BIGTWO = `**目標**：最先把手牌出完。
 1. 有梅花 3 的人先出，第一手必須包含梅花 3。
 2. 之後輪流出牌，要出同一種牌型，而且比上一手大；不想出或出不了就喊「不出」。
 3. 其他人都不出時，最後出牌的人取得牌權，可以出任何牌型。
-4. 有人出完手牌，這局就結束並計分。
+4. 有人出完手牌時，看投票結果：這局就結束，或其他人繼續打到只剩一人有牌。
 
 **牌型**
 
@@ -38,7 +39,8 @@ const BLUFF = `**目標**：最先把手牌出完，而且最後一手過關。
 2. 出牌後有一段質疑時間。覺得他說謊就按「抓！」，相信就按「相信」。
 3. 有人抓就翻開剛才那幾張。說謊的話，出牌的人收牌，由質疑的人先出。誠實的話，質疑的人收牌，由出牌的人先出。
 4. 沒人抓就換下一位，桌上的牌繼續累積。
-5. 喊同一點的玩法可以跳過；大家都跳過時，桌上的牌移出遊戲，由最後出牌的人重新喊點數。「依序喊牌」不能跳過。`;
+5. 發完牌或收牌後，手上湊齊四張同點數的真牌就自動丟出遊戲。
+6. 喊同一點的玩法可以跳過；大家都跳過時，桌上的牌移出遊戲，由最後出牌的人重新喊點數。「依序喊牌」不能跳過。`;
 
 const list = (a) => a.map((t) => `- ${t}`).join('\n');
 const section = (e, flow) => [
@@ -48,7 +50,9 @@ const section = (e, flow) => [
   '### 有鬼牌的玩法', list(e.jokerRules),
 ].join('\n\n');
 
-export const build = () => [INTRO, section(bigtwo, BIGTWO), section(bluff, BLUFF)].join('\n\n') + '\n';
+const after = () => `## 有人出完後呢？\n\n3 人以上會多投這一輪；2 人局一律第一名就結束。「再來一局」沿用上次的選擇。\n\n| 選項 | 計分 |\n|---|---|\n${FINISH.map((f) => `| ${f.label} | ${f.help} |`).join('\n')}`;
+
+export const build = () => [INTRO, after(), section(bigtwo, BIGTWO), section(bluff, BLUFF)].join('\n\n') + '\n';
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   writeFileSync(new URL('../RULES.md', import.meta.url), build());

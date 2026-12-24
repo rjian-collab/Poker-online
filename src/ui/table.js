@@ -22,7 +22,7 @@ const store = {
     } catch { /* 無痕模式可能不給存 */ }
   },
 };
-const fresh = v => v.phase === 'playing' && (v.game === 'bluff' ? !v.lastPlay && !v.window && !v.reveal && !v.pile && !v.discard : !v.table && !v.passed.some(Boolean) && v.notices?.length > 0);
+const fresh = v => v.phase === 'playing' && (v.game === 'bluff' ? !v.lastPlay && !v.window && !v.reveal && !v.pile && v.discard === Object.values(v.gone ?? {}).reduce((a, b) => a + b, 0) : !v.table && !v.passed.some(Boolean) && v.notices?.length > 0);
 const save = () => S.hand && store.write(S.app, { order: S.hand.order, kind: S.kind, open: S.hand.open });
 
 const ICON = { sort: 'M4 6h7M4 12h5M4 18h3M17 5v13M13.5 14.500L17 18l3.5-3.5', shut: 'M5 9l7 7 7-7', open: 'M5 15l7-7 7 7', log: 'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1', rule: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1ZM12 6v14' };
@@ -43,7 +43,7 @@ function build(app) {
 /** 頁面進背景：所有演出直接到位，暫存的牌與泡泡收掉。 */
 function calmDown() {
   if (!S) return;
-  S.scene?.finish(); S.call?.(); S.call = null; flushGone(); S.hand.freeze();
+  S.scene?.finish(); stopQuads(); clearTimeout(S.medalTimer); S.call?.(); S.call = null; flushGone(); S.hand.freeze();
   S.bubbles.forEach(clearTimeout); S.bubbles.clear(); for (const e of S.el.layer.querySelectorAll('.bubble')) { halt(e); e.remove(); }
 }
 function flushGone() { const all = [...S.gone]; S.gone.clear(); for (const [id, fn] of all) { clearTimeout(id); fn(); } }
@@ -51,7 +51,7 @@ function flushGone() { const all = [...S.gone]; S.gone.clear(); for (const [id, 
 export function unmountTable() {
   if (!S) return;
   const s = S; s.scene?.finish(); s.call?.(); clearLayer(); S = null;
-  clearTimeout(s.overTimer); s.bubbles.forEach(clearTimeout); s.off(); for (const id of s.gone.keys()) clearTimeout(id); s.ro.disconnect();
+  clearTimeout(s.overTimer); clearTimeout(s.medalTimer); s.quadTimers?.forEach(clearTimeout); clearTimeout(s.sweptTimer); s.bubbles.forEach(clearTimeout); s.off(); for (const id of s.gone.keys()) clearTimeout(id); s.ro.disconnect();
   s.root.removeEventListener('pointerdown', s.skip, true); removeEventListener('keydown', s.skip, true); s.root.classList.remove('my-turn');
   s.hand.destroy(); for (const k of ['info', 'tools', 'box', 'controls', 'live', 'over']) s.el[k].remove();
 }
@@ -94,7 +94,7 @@ function sweep(els, to, { delay = 0 } = {}) {
   els.forEach((el, i) => { const a = go(el, out, { dur: 480, delay: delay + Math.min(i, 12) * 14, ease: BOTH, via: { x: c.x + rnd(i) * 4, y: c.y - i * .4, r: rnd(i, 3) * 6 } }); if (!a) el.remove(); });
   later(delay + 660, () => els.forEach(x => x.remove()));
 }
-const clearLayer = () => { S.cur = S.aside = S.show = null; S.pile = []; for (const e of S.el.layer.querySelectorAll('.pc,.bubble,.banner')) { halt(e); e.remove(); } };
+const clearLayer = () => { S.quadTimers?.forEach(clearTimeout); S.cur = S.aside = S.show = null; S.pile = []; for (const e of S.el.layer.querySelectorAll('.pc,.bubble,.banner')) { halt(e); e.remove(); } };
 function bubble(i, text) {
   const c = i === S.view.me || !seat(i) ? { x: innerWidth / 2, y: S.el.tools.getBoundingClientRect().top - 6 } : center(seat(i).li), el = h('span', { class: 'bubble' }, text);
   S.el.layer.append(el);
@@ -114,6 +114,7 @@ function throwCards(i, ids, gone, { down, where, key, still }) {
 }
 function bigtwo(v, p, gone) {
   const key = t => t ? t.player + t.cards.join() : '', a = key(p?.table), b = key(v.table);
+  if (v.table) clearSwept(); else if (S.sweptTimer) return;
   if (S.cur?.key === b || (!S.cur && !b)) return;
   if (!v.table) { sweep([...S.aside?.els ?? [], ...S.cur.els]); S.aside = S.cur = null; return; }
   if (S.aside) { const old = S.aside.els; old.forEach(e => go(e, { ...slots(1, 'aside', 'x')[0], s: .5 }, { dur: 260 })); later(260, () => old.forEach(e => e.remove())); }
@@ -126,11 +127,42 @@ function bigtwo(v, p, gone) {
 }
 /** 出牌字幕：下一手出來時，前一個立刻讓位。 */
 function shout(i, tier, verb, text, els, ids) {
-  S.call?.(); const c = center(S.el.spot), low = S.view.game === 'bluff';
+  clearSwept(); S.call?.(); const c = center(S.el.spot), low = S.view.game === 'bluff';
   const box = { x: innerWidth / 2, y: tier > 3 ? Math.max(S.el.arena.getBoundingClientRect().top + 44, c.y - S.tw * .7 - (innerWidth < 700 ? 54 : 80)) : Math.max(S.el.spot.getBoundingClientRect().top + 14, c.y - (low ? 0 : S.tw * 1.2)), cards: { x: c.x, y: c.y } };
   S.callEnd = performance.now() + 260 + callout.time[tier]; const show = delay => callout(S.el.layer, S.el.arena, { tier, who: S.app.seatName(i), verb, text, box, els, ids, delay });
   if (reduced()) { S.call = show(0); return; }
   const id = setTimeout(() => { S.call = show(160); }, 100); S.call = () => clearTimeout(id); // 牌先飛，字幕晚一拍才建立，不擠在同一段工作裡
+}
+/** 名次字幕：等這一手的字幕演完再出。第 1 名是金色大字，其他名次用小版。 */
+function medals(v, p) {
+  const now = (v.order ?? []).slice(p.order?.length ?? 0).filter(i => v.order.indexOf(i) < v.counts.length - 1); // 末名不用慶祝
+  if (!now.length) return;
+  const wait = reduced() ? 0 : Math.max(v.reveal ? HOLD : 0, (S.callEnd || 0) - performance.now()), i = now[0], rank = v.order.indexOf(i) + 1, tier = rank === 1 ? 5 : 2;
+  S.callEnd = performance.now() + wait + callout.time[tier]; clearTimeout(S.medalTimer);
+  S.medalTimer = setTimeout(() => {
+    if (!S) return; S.call?.(); const c = center(S.el.spot);
+    S.call = callout(S.el.layer, S.el.arena, { tier, medal: true, who: S.app.seatName(i), verb: i === S.view.me ? '是' : '', text: `第 ${rank} 名`, box: { x: innerWidth / 2, y: Math.max(S.el.arena.getBoundingClientRect().top + 50, c.y - 30), cards: { x: c.x, y: c.y } } });
+  }, wait);
+}
+/** 湊齊四張：從手牌或座位飛出、翻開並排亮一下，再飛到桌邊的棄牌區。全部演完不超過 2 秒。 */
+function quads(list, wait) {
+  if (!list.length || !S) return; stopQuads();
+  const step = Math.min(950, 1100 / Math.max(1, list.length - 1)), calm = reduced() || lite(); S.callEnd = performance.now() + wait + step * (list.length - 1) + 900;
+  list.forEach((q, k) => S.quadTimers.push(setTimeout(() => {
+    if (!S) return; S.call?.(); const c = center(S.el.spot), w = S.tw, y = c.y - (k % 2 ? 0 : w * .3);
+    S.call = callout(S.el.layer, S.el.arena, { tier: 2, who: S.app.seatName(q.player), verb: '湊齊四張', text: `${rankText(q.rank)}，丟掉`, box: { x: innerWidth / 2, y: Math.max(S.el.spot.getBoundingClientRect().top + 14, y - w * 1.15), cards: { x: c.x, y } } });
+    if (calm) return;
+    const els = q.cards.map((id, i) => { const el = piece(id, { down: true }); el.classList.add('quad'); go(el, { x: c.x + (i - 1.5) * w * .72, y, r: (i - 1.5) * 3 }, { from: seatAt(q.player), dur: 260, delay: i * 25 }); flip(el, back, { delay: 90 + i * 25, dur: 160 }); return el; });
+    S.quadTimers.push(setTimeout(() => { const to = { x: innerWidth + 60, y: c.y, r: 30, s: .4 }; els.forEach((el, i) => go(el, to, { dur: 260, delay: i * 20 })); S.quadTimers.push(setTimeout(() => els.forEach(e => e.remove()), 380)); }, 560));
+  }, wait + k * step)));
+}
+function stopQuads() { S.quadTimers?.forEach(clearTimeout); S.quadTimers = []; for (const e of S.el.layer.querySelectorAll('.quad')) { halt(e); e.remove(); } }
+function clearSwept() { clearTimeout(S.sweptTimer); S.sweptTimer = null; }
+/** 出完後沒人能壓：引擎已經清桌，畫面先演完這一手再收走。 */
+function bigtwoAll(v, p, gone) {
+  if (!v.swept || v.table || !p) return bigtwo(v, p, gone);
+  bigtwo({ ...v, table: v.swept }, p, gone);
+  S.sweptTimer = setTimeout(() => { S.sweptTimer = null; if (S && !S.view.table) bigtwo(S.view, S.view); }, reduced() ? 0 : 1200);
 }
 function bluff(v, p, gone) {
   const size = () => S.pile.reduce((n, g) => n + g.els.length, 0), news = v.reveal && JSON.stringify(v.reveal) !== JSON.stringify(p?.reveal) && p;
@@ -140,13 +172,13 @@ function bluff(v, p, gone) {
     S.pile.push({ key, last: true, els: throwCards(lp.player, ids, gone, { down: true, where: 'last', key }) }); regroup(260);
     if (v.lastPlay) shout(lp.player, lp.count > 3 ? 3 : lp.count > 2 ? 2 : 1, '喊了', `${lp.count} 張 ${rankText(v.lastPlay.claim)}`);
   }
-  if (news) return reveal(v);
+  if (news) return reveal(v, p);
   if (!p || size() !== v.pile) {
     if (v.pile < size()) { sweep(S.pile.flatMap(g => g.els)); S.pile = []; }
     for (let k = size(); k < v.pile; k++) { const key = `p${S.n++}`, el = piece(null, { down: true }); go(el, slots(1, 'pile', key)[0], { dur: 0 }); S.pile.push({ key, els: [el] }); }
   }
 }
-function reveal(v) {
+function reveal(v, p) {
   const r = v.reveal, g = S.pile.pop(), rest = S.pile.flatMap(x => x.els), n = r.cards.length, light = v.pile > 0;
   g?.els.forEach(e => e.remove());
   const spread = slots(n, 'cur', 'rv'), up = r.cards.map((id, i) => { const el = piece(id, { down: true }); go(el, spread[i], { from: slots(n, 'last', g?.key ?? '')[i], dur: 260 }); flip(el, back, { delay: 160 + i * 70, dur: 260 }); return el; });
@@ -159,7 +191,7 @@ function reveal(v) {
     if (r.loser === v.me) { all.forEach(e => e.remove()); if (sc.cut) S.hand.settle(); } else sweep(all, seatAt(r.loser));
     counts(S.view.counts);
   });
-  if (r.loser != null && r.loser !== v.me && seat(r.loser)) seat(r.loser).num.textContent = v.counts[r.loser] - all.length;
+  if (r.loser != null && r.loser !== v.me && seat(r.loser)) seat(r.loser).num.textContent = p.counts[r.loser];
   sc.at(HOLD, () => sc.finish());
 }
 // ---- 洗牌與發牌 ----
@@ -170,7 +202,7 @@ function dealRound(v) {
   S.dealing = true; S.el.box.classList.add('wait'); counts(Array(n).fill(0));
   const flat = () => { const e = piece(null, { down: true }); e.classList.add('flat'); return e; }, temp = [], sc = S.scene = new Scene(() => {
     S.dealing = false; if (S.scene === sc) S.scene = null;
-    temp.forEach(e => e.remove()); S.el.box.classList.remove('wait', 'flat'); S.hand.settle(); counts(S.view.counts); paintFoot();
+    temp.forEach(e => e.remove()); S.el.box.classList.remove('wait', 'flat'); S.hand.settle(); counts(S.view.counts); paintFoot(); const f = S.afterDeal; S.afterDeal = null; f?.();
   }); sc.skippable = true;
   const shuffle = () => { const els = Array.from({ length: 18 }, flat); temp.push(...els); riffle(els, at, w); sc.at(1190, () => els.forEach(e => e.remove())); };
   let t = 60; sc.at(t, shuffle); t += 1210;
@@ -200,33 +232,35 @@ function dealRound(v) {
 const short = id => id[0] === 'X' ? '鬼牌' : SUIT[suitOf(id)] + rankText(rankOf(id));
 const act = action => S.app.send({ t: 'act', action });
 function words(v, name) {
-  const { head, sub } = S.el, say = [], under = [];
+  const { head, sub } = S.el, say = [], under = [], mine = v.turn === v.me && !v.quit, whose = v.turn === v.me ? '代打' : v.turn == null ? '' : name(v.turn);
   if (v.game === 'bigtwo') {
     if (v.table) { under.push(h('p', {}, `${name(v.table.player)}：${v.table.combo?.key ?? ''} ${v.table.combo?.label || ''}`)); if (v.table.as) under.push(h('p', { tid: 'joker-as' }, h('small', {}, jokerText(v.table.as)))); }
-    else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, v.turn !== v.me ? `等${name(v.turn)}先出` : v.mustInclude ? `你先出，要包含${cardName(v.mustInclude)}` : '你先出，什麼牌型都可以'));
+    else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, !mine ? `等${whose}先出` : v.mustInclude ? `你先出，要包含${cardName(v.mustInclude)}` : '你先出，什麼牌型都可以'));
   } else {
     const p = v.lastPlay, r = v.reveal;
     if (r) { say.push(h('p', { class: 'lead' }, h('span', { class: r.honest ? '' : 'lie' }, r.honest ? `${name(r.player)}說的是真的` : `${name(r.player)}在吹牛！`))); under.push(h('p', {}, h('small', {}, `喊 ${r.cards.length} 張 ${rankText(r.claim)}，翻開 ${r.cards.map(short).join(' ')}`)), r.loser != null && h('p', {}, `${name(r.loser)}收牌`)); }
     else if (p) say.push(h('p', {}, `${name(p.player)}說`), h('p', { class: 'claim' }, `${p.count} 張 ${rankText(p.claim)}`));
-    else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, v.turn === v.me ? '你先出，選牌再喊點數' : `等${name(v.turn)}先出`));
+    else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, mine ? '你先出，選牌再喊點數' : `等${whose}先出`));
     if (v.window) under.push(h('div', { class: 'timer' }, h('i', {}), h('span', {})));
     if (v.pile) under.push(h('p', {}, h('small', {}, `桌上 ${v.pile} 張`)));
   }
   slot(head, say.filter(Boolean).map(e => e.outerHTML).join(), () => say); slot(sub, under.filter(Boolean).map(e => e.outerHTML).join(), () => under);
 }
 function paintFoot() {
-  const { app } = S, v = S.view, name = i => app.seatName(i), text = x => x.text.replace(/\{p(\d+)\}/g, (_, i) => name(+i)), notes = v.phase === 'playing' && !v.table ? v.notices || [] : [], told = notes.map(x => text(x)), nudge = app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me;
+  const { app } = S, v = S.view, name = i => app.seatName(i), text = x => x.text.replace(/\{p(\d+)\}/g, (_, i) => name(+i)), notes = v.game === 'bigtwo' && v.phase === 'playing' && !v.table ? v.notices || [] : [], told = notes.map(x => text(x)), nudge = app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me;
   const log = app.log.filter(t => !told.includes(t)).slice(v.reveal ? 9e9 : -2);
-  slot(S.el.foot, JSON.stringify([notes, log, nudge && v.turn, app.lobby.members.map(m => m.name)]), () => [
+  slot(S.el.foot, JSON.stringify([notes, log, v.gone, nudge && v.turn, app.lobby.members.map(m => m.name)]), () => [
     nudge && h('button', { tid: 'nudge', class: 'nudge', hidden: performance.now() < app.nudgeAt, onclick: () => app.send({ t: 'nudge' }) }, `幫 ${name(v.turn)} 代打這一手`),
     notes.length > 0 && h('ul', { class: 'notices', tid: 'notices' }, notes.map(x => h('li', {}, text(x)))),
+    Object.keys(v.gone ?? {}).length > 0 && h('p', { class: 'gone', tid: 'gone' }, `已丟掉：${[...'A23456789TJQK'].filter(r => v.gone[r]).map(r => v.decks > 1 ? `${rankText(r)}（${v.gone[r]} 張）` : rankText(r)).join('、')}`),
     h('ul', { class: 'log', 'aria-live': 'polite' }, (notes.length ? log.slice(-1) : log).map(t => h('li', {}, t)))]);
   const n = S.el.foot.querySelector('.nudge'); if (n) n.hidden = performance.now() < app.nudgeAt;
 }
 function paintTools() {
   const { app, hand } = S, v = S.view, next = KINDS[(KINDS.indexOf(S.kind) + 1) % 3];
-  slot(S.el.tools, `${v.phase}${next}${hand.open}${v.hand.length > 1}`, () => [
-    v.phase === 'playing' && [tool('sort', `依${kindText(next)}排`, { tid: 'sort', 'aria-label': `理牌：依${kindText(next)}`, disabled: v.hand.length < 2, onclick: () => { S.scene?.finish(); S.kind = next; hand.sort(arrange(hand.order, S.view.game, next, S.view.rules), kindText(next)); paintTools(); } }),
+  const out = !!v.quit || !!v.order?.includes(v.me);
+  slot(S.el.tools, `${v.phase}${next}${hand.open}${v.hand.length > 1}${out}`, () => [
+    v.phase === 'playing' && !out && [tool('sort', `依${kindText(next)}排`, { tid: 'sort', 'aria-label': `理牌：依${kindText(next)}`, disabled: v.hand.length < 2, onclick: () => { S.scene?.finish(); S.kind = next; hand.sort(arrange(hand.order, S.view.game, next, S.view.rules), kindText(next)); paintTools(); } }),
       tool(hand.open ? 'shut' : 'open', hand.open ? '收合' : '展開', { tid: 'fan', 'aria-expanded': String(hand.open), 'aria-label': hand.open ? '收合手牌' : '展開手牌', onclick: () => hand.setOpen(!hand.open) })],
     tool('log', '紀錄', { style: 'margin-left:auto', tid: 'log', onclick: () => dialog('出牌紀錄', app.log.length ? h('ol', { class: 'log-all' }, app.log.map(t => h('li', {}, t))) : h('p', {}, '還沒有人出牌。')) }),
     tool('rule', '規則', { tid: 'rules', 'aria-label': '本局規則', onclick: () => showCurrent(app.engines.find(x => x.id === S.view.game), app.lobby.rules ?? S.view.rules, app.lobby) })]);
@@ -234,8 +268,10 @@ function paintTools() {
 function paintControls() {
   const { app } = S, v = S.view, sel = [...app.selected], mine = v.turn === v.me, claims = v.allowedClaims || [];
   if (v.game === 'bluff' && !claims.includes(app.claim)) app.claim = claims.length === 1 ? claims[0] : null;
-  slot(S.el.controls, JSON.stringify([v.phase, v.turn, v.window && [v.window.player, v.window.trusted], v.canPass, v.canChallenge, claims, app.claim, sel, v.table, v.mustInclude, v.hand.length]), () => {
+  slot(S.el.controls, JSON.stringify([v.phase, v.turn, v.window && [v.window.player, v.window.trusted], v.canPass, v.canChallenge, claims, app.claim, sel, v.table, v.mustInclude, v.hand.length, v.order, v.quit]), () => {
     if (v.phase !== 'playing') return h('p', { class: 'why' }, '這局結束了');
+    if (v.order?.includes(v.me)) return h('p', { class: 'watching', tid: 'watching', role: 'status' }, h('strong', {}, `你是第 ${v.order.indexOf(v.me) + 1} 名`), '，看他們打完');
+    if (v.quit) return [h('p', { class: 'why', tid: 'quit-note', role: 'status' }, '你退出了這局，下一局會自動加入'), h('div', { class: 'row' }, h('button', { tid: 'resume-game', class: 'primary', onclick: () => app.send({ t: 'resume-game' }) }, '回到這局'))];
     const pass = h('button', { tid: 'pass', disabled: !mine || !v.canPass || !!v.window, onclick: () => act({ type: 'pass' }) }, v.game === 'bluff' ? '跳過' : '不出');
     if (v.game === 'bigtwo') {
       const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，請選牌' : legalReason(v, sel), as = why ? '' : jokerText(reading(v, sel)?.as);
@@ -258,9 +294,9 @@ function paintOver(v, name) {
   const { app } = S;
   if (v.phase !== 'over' || app.lobby.phase === 'playing') { clearTimeout(S.overTimer); S.overTimer = null; S.el.over._key = ''; S.el.over.replaceChildren(); return; }
   if (S.overTimer) return;
-  const r = v.result, host = app.lobby.me === app.lobby.hostId, order = r.scores.map((_, i) => i).sort((a, b) => r.delta[b] - r.delta[a]);
+  const r = v.result, host = app.lobby.me === app.lobby.hostId, ranked = v.rules?.finish === 'last', order = ranked ? r.order : r.scores.map((_, i) => i).sort((a, b) => r.delta[b] - r.delta[a]);
   slot(S.el.over, JSON.stringify([r, host, app.lobby.members]), () => h('section', { class: 'over', tid: 'result', role: 'dialog', 'aria-label': '這局結果' }, h('h1', {}, r.winner === v.me ? '你贏了' : `${name(r.winner)}贏了`),
-    h('table', {}, h('thead', {}, h('tr', {}, ['玩家', '這局', '累計'].map(t => h('th', {}, t)))), h('tbody', {}, order.map(i => h('tr', {}, h('th', {}, name(i)), h('td', {}, `${r.delta[i] > 0 ? '+' : ''}${r.delta[i]}`), h('td', {}, String(r.scores[i])))))),
+    h('table', { class: ranked ? 'ranked' : '' }, h('thead', {}, h('tr', {}, [ranked && '名次', '玩家', '這局', '累計'].filter(Boolean).map(t => h('th', {}, t)))), h('tbody', {}, order.map((i, k) => h('tr', {}, ranked && h('th', { class: 'rk' }, h('span', { class: `rank r${k + 1 === order.length ? 'x' : k + 1}` }, String(k + 1))), h('th', {}, name(i)), h('td', {}, `${r.delta[i] > 0 ? '+' : ''}${r.delta[i]}`), h('td', {}, String(r.scores[i])))))),
     host ? h('div', { class: 'row' }, h('button', { tid: 'revote', onclick: () => app.send({ t: 'revote' }) }, '重新投票'), h('button', { tid: 'rematch', class: 'primary', onclick: () => app.send({ t: 'rematch' }) }, '再來一局')) : h('p', {}, '等房主決定下一步。你也可以先邀朋友進來。'),
     h('div', { class: 'row' }, h('button', { tid: 'go-home', onclick: () => app.leave() }, '回首頁'), host ? h('button', { tid: 'to-lobby', onclick: () => app.send({ t: 'lobby' }) }, '回等候室邀人') : h('button', { tid: 'invite', onclick: () => invite(app) }, '邀請朋友')),
     r.hands && h('details', { class: 'hands' }, h('summary', {}, '看大家剩的牌'), order.filter(i => r.hands[i]?.length).map(i => h('div', {}, h('p', {}, name(i)), h('div', { class: 'played' }, arrange(r.hands[i], v.game).map(c => card(c))))))));
@@ -272,7 +308,8 @@ export function renderTable(app) {
   const v = app.view, name = i => app.seatName(i), p = S.view; S.app = app; S.view = v;
   for (const c of app.selected) if (!v.hand.includes(c)) app.selected.delete(c);
   S.sc.update(app);
-  S.root.classList.toggle('my-turn', v.phase === 'playing' && v.turn === v.me && !v.window);
+  const drops = app.eventSeq !== app.quadSeq ? app.events.filter(e => e.type === 'quad') : []; app.quadSeq = app.eventSeq;
+  S.root.classList.toggle('my-turn', v.phase === 'playing' && v.turn === v.me && !v.window && !v.quit);
   const newRound = v.phase === 'playing' && (S.round === undefined || (app.lobby.roundNo !== S.round && v !== p) || (p && v !== p && fresh(v) && !fresh(p)));
   const moved = !p || JSON.stringify([p.counts, p.table, p.lastPlay, p.pile, p.reveal]) !== JSON.stringify([v.counts, v.table, v.lastPlay, v.pile, v.reveal]);
   if ((moved || newRound) && S.scene) { S.scene.cut = true; S.scene.finish(); }
@@ -283,17 +320,18 @@ export function renderTable(app) {
     save(); paintTools();
     v.game === 'bluff' ? bluff(v, null) : bigtwo(v, null);
     if (!old && fresh(v) && !reduced()) { S.el.arena.getBoundingClientRect(); dealRound(v); }
+    if (drops.length || v.order?.length) { const show = () => { quads(drops, 200); medals(v, {}); }; if (S.dealing) S.afterDeal = show; else show(); }
   } else {
     if (!S.dealing) counts(v.counts);
     const from = { ...pick(center(S.el.spot)), s: S.tw / S.hand.cw };
-    const taken = v.game === 'bluff' && v.hand.some(c => !p.hand.includes(c));
+    const taken = v.game === 'bluff' && !p.quit && v.hand.some(c => !p.hand.includes(c));
     if (v !== p) {
-      const gone = S.hand.set(v.hand, app.selected, taken ? { from, delay: reduced() ? 0 : HOLD } : {});
-      words(v, name); v.game === 'bluff' ? bluff(v, p, gone) : bigtwo(v, p, gone);
+      const gone = S.hand.set(v.hand, app.selected, p.quit && !v.quit ? { fresh: true, first: arrange(v.hand, v.game) } : taken ? { from, delay: reduced() ? 0 : HOLD } : {});
+      words(v, name); v.game === 'bluff' ? bluff(v, p, gone) : bigtwoAll(v, p, gone); quads(drops, reduced() ? 0 : HOLD + 520); medals(v, p);
       if (v.phase === 'playing') v.passed?.forEach((x, i) => { if (x && !p.passed?.[i]) bubble(i, '不出'); });
-      if (v.game === 'bigtwo' && p.table && !v.table) bubble(p.turn, '不出');
+      if (v.game === 'bigtwo' && p.table && !v.table && !v.swept && v.phase === 'playing') bubble(p.turn, '不出');
       if (v.game === 'bluff' && p.turn !== v.turn && !p.window && !v.window && v.pile <= p.pile && !v.reveal) bubble(p.turn, '跳過');
-      if (v.phase === 'over' && p.phase === 'playing') { clearTimeout(S.overTimer); S.overTimer = setTimeout(() => { if (S) { S.overTimer = null; paintOver(S.view, name); } }, reduced() ? 0 : v.reveal ? HOLD + 700 : Math.max(1000, (S.callEnd || 0) - performance.now() + 250)); }
+      if (v.phase === 'over' && p.phase === 'playing') { clearTimeout(S.overTimer); S.overTimer = setTimeout(() => { if (S) { S.overTimer = null; paintOver(S.view, name); } }, reduced() ? 0 : Math.max(v.reveal ? HOLD + 700 : 1000, (S.callEnd || 0) - performance.now() + 250)); }
     } else { S.hand.refresh(app.selected); words(v, name); }
     paintFoot(); paintTools(); paintControls();
   }

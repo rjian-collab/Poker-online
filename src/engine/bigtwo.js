@@ -1,7 +1,9 @@
 import { makeDeck, randInt, rankOf, suitOf, shuffle } from './cards.js';
+import { finishRule, isOut, nextIn, rankDelta, rankOut } from './finish.js';
 
 const o = (value, label, help) => ({ value, label, help });
 const rules = [
+  finishRule,
   { key: 'straight', label: '順大小', help: '順是五張連號的牌。同花順和小順也照這個規則比大小。', default: 'tw', options: [
     o('tw', '台式：23456 最大', 'A2345 最小，10JQKA 第二大。'), o('hk', '港式：A2345 最大', '23456 第二大，10JQKA 第三大。'),
     o('pure', '單純：10JQKA 最大', '2 不能放進順，34567 最小。')] },
@@ -40,7 +42,8 @@ const fixedRules = [
   '五張牌要同一種才能互壓，例如順壓順、胡壓胡。',
   '鐵支和同花順是怪物牌，什麼牌都能壓。同花順大於鐵支。',
   '喊「不出」之後，這一輪就不能再出牌，要等下一輪。',
-  '輸家剩幾張牌扣幾分，剩 10 張以上×2，13 張以上×3；每剩一張 2 再×2。贏家拿走全部。',
+  '投票選「第一名就結束」時，輸家剩幾張牌扣幾分，剩 10 張以上×2，13 張以上×3；每剩一張 2 再×2。贏家拿走全部。',
+  '投票選「打到剩一人」時，出完的人依序排名次，其他人繼續。大家都不壓他的最後一手，就由他的下一位接手，出什麼都可以。四人局得 +3、+1、−1、−3 分，三人局 +2、0、−2 分。',
 ];
 const defaults = Object.fromEntries(rules.map((r) => [r.key, r.default]));
 const mode = (id, label, help, extra) => ({ id, label, help, rules: { ...defaults, ...extra } });
@@ -338,7 +341,7 @@ function create({ playerCount: n, rules: inRules, rng, prev } = {}) {
   const mustInclude = '3C', turn = hands.findIndex((h) => h.includes(mustInclude));
   return {
     game: 'bigtwo', phase: 'playing', rules: r, hands: hands.map((h) => sorted(h)), turn, table: null,
-    passed: Array(n).fill(false), mustInclude, dealer, notices, result: null,
+    passed: Array(n).fill(false), order: [], mustInclude, dealer, notices, result: null,
     base: prev?.scores?.length === n ? [...prev.scores] : Array(n).fill(0),
   };
 }
@@ -351,13 +354,15 @@ function penalty(hand, mode) {
 }
 
 function finish(s, w) {
-  const delta = s.hands.map((h) => -penalty(h, s.rules.scoring));
-  delta[w] = 0;
-  delta[w] = -delta.reduce((a, b) => a + b, 0);
+  const ranked = s.rules.finish === 'last', delta = ranked ? rankDelta(s.order) : s.hands.map((h) => -penalty(h, s.rules.scoring));
+  if (!ranked) {
+    delta[w] = 0;
+    delta[w] = -delta.reduce((a, b) => a + b, 0);
+  }
   s.phase = 'over';
   s.turn = null;
   s.result = {
-    winner: w, order: s.hands.map((_, i) => i).sort((a, b) => s.hands[a].length - s.hands[b].length),
+    winner: w, order: ranked ? [...s.order] : s.hands.map((_, i) => i).sort((a, b) => s.hands[a].length - s.hands[b].length),
     delta, scores: delta.map((d, i) => d + s.base[i]), hands: s.hands.map((h) => [...h]),
   };
 }
@@ -367,19 +372,23 @@ function act(state, p, action) {
   if (state.phase !== 'playing') return fail('這局已經結束');
   if (state.turn !== p) return fail('還沒輪到你');
   const s = structuredClone(state), n = s.hands.length, events = [];
-  const next = () => { do s.turn = (s.turn + 1) % n; while (s.passed[s.turn]); };
+  s.swept = null;
+  const next = () => { do s.turn = (s.turn + 1) % n; while (s.passed[s.turn] || isOut(s, s.turn)); };
+  // 除了最後出牌的人，還在玩的都不出了：清桌，由他領出；他已經出完就由下一位接手
+  const closed = () => s.passed.every((x, i) => x || i === s.table.player || isOut(s, i));
+  const round = () => {
+    const by = s.table.player, lead = isOut(s, by) ? nextIn(s, by) : by;
+    s.table = null;
+    s.notices = [];
+    s.passed.fill(false);
+    s.turn = lead;
+    events.push({ type: 'round', player: lead, text: `沒人要壓，{p${lead}} ${lead === by ? '重新' : '接手'}出牌` });
+  };
   if (action?.type === 'pass') {
     if (!s.table) return fail('輪到你先出，不能不出');
     s.passed[p] = true;
     events.push({ type: 'pass', player: p, text: `{p${p}} 不出` });
-    const lead = s.table.player;
-    if (s.passed.every((x, i) => x || i === lead)) {
-      s.table = null;
-      s.notices = [];
-      s.passed.fill(false);
-      s.turn = lead;
-      events.push({ type: 'round', player: lead, text: `沒人要壓，{p${lead}} 重新出牌` });
-    } else next();
+    if (closed()) round(); else next();
     return { ok: true, state: s, events };
   }
   if (action?.type !== 'play') return fail('不認得的動作');
@@ -394,16 +403,22 @@ function act(state, p, action) {
   if (s.rules.passLock === 'free') s.passed.fill(false);
   events.push({ type: 'play', player: p, cards, combo: shown, ...(as && { as }), text: `{p${p}} 出${label} ${cards.map(show).join(' ')}${as ? `（${jokerText(as)}）` : ''}` });
   if (!s.hands[p].length) {
-    finish(s, p);
-    events.push({ type: 'over', player: p, text: `{p${p}} 出完牌，贏了這局！` });
-  } else next();
+    if (s.rules.finish !== 'last') {
+      finish(s, p);
+      events.push({ type: 'over', player: p, text: `{p${p}} 出完牌，贏了這局！` });
+      return { ok: true, state: s, events };
+    }
+    if (rankOut(s, p, events)) { finish(s, s.order[0]); return { ok: true, state: s, events }; }
+  }
+  // 其他人這輪都已經不出（只會在領先者出完之後發生）：這手沒人能壓，直接清桌。swept 給畫面演出這一手
+  if (closed()) { s.swept = s.table; round(); } else next();
   return { ok: true, state: s, events };
 }
 
 function view(s, me) {
   const v = {
     game: s.game, phase: s.phase, turn: s.turn, me, hand: s.hands[me] ?? [], counts: s.hands.map((h) => h.length),
-    rules: s.rules, table: s.table, dealer: s.dealer ?? null, notices: s.notices ?? [], passed: s.passed, mustInclude: s.turn === me ? s.mustInclude : null,
+    rules: s.rules, table: s.table, dealer: s.dealer ?? null, notices: s.notices ?? [], passed: s.passed, order: s.order ?? [], swept: s.swept ?? null, mustInclude: s.turn === me ? s.mustInclude : null,
     canPass: s.phase === 'playing' && s.turn === me && !!s.table,
   };
   if (s.result) v.result = s.result;
@@ -411,6 +426,7 @@ function view(s, me) {
 }
 
 function autoAct(s, p) {
+  if (s.phase !== 'playing' || s.turn !== p) return null;
   if (s.table) return { type: 'pass' };
   return { type: 'play', cards: [s.mustInclude ?? sorted(s.hands[p])[0]] };
 }

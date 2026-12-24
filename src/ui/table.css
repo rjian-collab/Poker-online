@@ -27,6 +27,15 @@
 .chips{position:absolute;left:-3px;top:-3px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;white-space:nowrap;z-index:2}
 .chip,.dealer{font:800 .7rem/1 var(--face);padding:4px 6px;border-radius:99px;background:linear-gradient(#5d706c,#33433f);color:#fff;box-shadow:0 0 0 1px #0007}
 .chip.host{background:linear-gradient(#ffe2a0,var(--gold));color:var(--ink)}.chip.bad{background:linear-gradient(#e64a62,#a3172d)}
+/* 名次：金、銀、銅，其餘深色 */
+.rank{background:linear-gradient(#5d706c,#33433f);color:#fff}.rank.r1{background:linear-gradient(#fff0bd,#e2ad3b);color:var(--ink)}.rank.r2{background:linear-gradient(#fff,#b4bec4);color:var(--ink)}.rank.r3{background:linear-gradient(#f2c194,#b8713a);color:var(--ink)}
+.seat.out .pose{opacity:.5}.seat.out .stack{visibility:hidden}
+.chip.proxy{background:linear-gradient(#5a7fb0,#2f4d78)}.seat.quit .pose{opacity:.6}.seat.in-game.me.quit .stack{display:flex}
+.choices{display:grid;gap:10px}.choice{display:grid;gap:1px;padding:10px 14px;line-height:1.35}.choice small{font-weight:500}
+.gone{color:#f1d9a3;font-weight:700}
+.watching{text-align:center;font-size:1.05rem;font-weight:700;padding:14px 0;text-shadow:0 1px 2px #000a}.watching strong{font:800 1.5rem/1.2 var(--face);color:#ffe9b0}
+.over .ranked thead th:nth-child(2){text-align:left}.over .rk .rank{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;font:900 1rem/1 var(--face)}
+.medal.medal{--c1:#fff1b0;--edge:#6b3d00;--b:linear-gradient(90deg,transparent,#c98a1ee8 20% 80%,transparent);--h:#ffd76a}
 .dealer{background:radial-gradient(#fff,#e9dfc6);color:#8d2033;outline:1.5px dashed #8d2033;outline-offset:-3px;padding:6px 7px}
 /* 桌面中央 */
 .center{position:absolute;inset:var(--pt) var(--px) calc(var(--sh) + 8px)}

@@ -70,15 +70,16 @@ function update(app) {
     S.list.append(...order.map(p => S.seats.get(p).li)); S.order = order; S.dirty = true;
   }
   for (const [pid, s] of S.seats) {
-    const m = l.members.find(x => x.pid === pid), i = l.seats?.indexOf(pid), off = !m?.connected, turn = v?.phase === 'playing' && v.turn === i && !v.window, me = pid === l.me;
-    s.li.className = `seat${me ? ' me' : ''}${turn ? ' turn' : ''}${off ? ' off' : ''}${v ? ' in-game' : ''}`;
+    const m = l.members.find(x => x.pid === pid), i = l.seats?.indexOf(pid), off = !m?.connected, quit = !!m?.quit, turn = v?.phase === 'playing' && v.turn === i && !v.window, me = pid === l.me;
+    const place = v?.order ? v.order.indexOf(i) + 1 : 0, last = place && v.phase === 'over' && place === v.counts.length; // 出完的名次
+    s.li.className = `seat${place && !last ? ' out' : ''}${me ? ' me' : ''}${turn ? ' turn' : ''}${off ? ' off' : ''}${v ? ' in-game' : ''}${m?.quit ? ' quit' : ''}`;
     turn ? s.li.setAttribute('aria-current', 'true') : s.li.removeAttribute('aria-current');
     slot(s.pose, `${m?.avatar}`, () => avatar(m?.avatar, pid));
     const name = m?.name || `玩家 ${i + 1}`; if (s.name.textContent !== name) s.name.textContent = name;
     if (!v) s.num.textContent = '';
-    slot(s.chips, JSON.stringify([v && v.dealer === i, off, v?.passed?.[i], !v && pid === l.hostId, !v && m?.ready, s.marks]), () => [
-      !v && pid === l.hostId && h('small', { class: 'chip host' }, '房主'), v?.phase === 'playing' && v.dealer === i && h('small', { class: 'dealer', tid: 'dealer', 'aria-label': me ? '你是這局的發牌者' : '發牌者' }, '發牌'),
-      off ? h('small', { class: 'chip bad' }, '斷線') : v?.passed?.[i] && v.phase === 'playing' ? h('small', { class: 'chip' }, '不出') : null,
+    slot(s.chips, JSON.stringify([place, quit, v?.phase, v && v.dealer === i, off, v?.passed?.[i], !v && pid === l.hostId, !v && m?.ready, s.marks]), () => [
+      place > 0 && h('small', { class: `chip rank r${last ? 'x' : place}`, tid: 'rank' }, `第 ${place} 名`), !v && pid === l.hostId && h('small', { class: 'chip host' }, '房主'), v?.phase === 'playing' && v.dealer === i && h('small', { class: 'dealer', tid: 'dealer', 'aria-label': me ? '你是這局的發牌者' : '發牌者' }, '發牌'),
+      quit && !place && h('small', { class: 'chip proxy', tid: 'proxy' }, '代打'), off ? h('small', { class: 'chip bad' }, '斷線') : v?.passed?.[i] && !place && v.phase === 'playing' ? h('small', { class: 'chip' }, '不出') : null,
       s.marks.text && h('small', { class: `chip ${s.marks.cls || ''}` }, s.marks.text)]);
   }
   if (S.dirty) { S.dirty = false; place(); }

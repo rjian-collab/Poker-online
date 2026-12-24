@@ -4,11 +4,11 @@ import { reduced, lite, mid } from './motion.js';
 const TIER = { single: 1, pair: 1, triple: 2, ministraight: 2, twopair: 2, straight: 3, flush: 3, fullhouse: 4, quads: 5, straightflush: 6 };
 export const comboTier = type => TIER[type] || 1;
 const TINT = { 4: ['#ff8fe0', '#fff', '#c65bff'], 5: ['#ffcf4a', '#ff7a1f', '#ff3b1f', '#fff3c0'], 6: ['#7df9ff', '#ff8af4', '#fff27a', '#8dff9e', '#fff'] };
-export function callout(layer, desk, { tier, who, verb, text, box, els = [], ids = [], delay = 0 }) {
-  const calm = reduced() || lite(), less = mid(), ms = callout.time[tier], runs = [], q = c => el.querySelector(c);
-  const el = h('div', { class: `call t${tier}`, tid: 'callout' }, h('div', { class: 'call-at' }, h('i', { class: 'ring' }), h('div', { class: 'band' }, h('i', {})), h('p', {}, h('span', { class: 'who' }, `${who}${verb} `), h('strong', {}, `${text}！`))));
+export function callout(layer, desk, { tier, who, verb, text, box, els = [], ids = [], delay = 0, medal = false }) {
+  const tint = medal ? ['#fff3c0', '#ffd76a', '#e5a93c', '#fff'] : TINT[tier], calm = reduced() || lite(), less = mid(), ms = callout.time[tier], runs = [], q = c => el.querySelector(c);
+  const el = h('div', { class: `call t${tier}${medal ? ' medal' : ''}`, tid: medal ? 'medal' : 'callout' }, h('div', { class: 'call-at' }, h('i', { class: 'ring' }), h('div', { class: 'band' }, h('i', {})), h('p', {}, h('span', { class: 'who' }, `${who}${verb}${medal ? '' : ' '}`), h('strong', {}, `${text}！`))));
   // 光暈和壓暗墊在牌的下面，牌面才不會被染色
-  const under = h('div', { class: `call under t${tier}` }, h('i', { class: 'veil' }), h('div', { class: 'call-at' }, h('i', { class: 'halo' })));
+  const under = h('div', { class: `call under t${tier}${medal ? ' medal' : ''}` }, h('i', { class: 'veil' }), h('div', { class: 'call-at' }, h('i', { class: 'halo' })));
   q('.call-at').style.transform = `translate(${box.x}px,${box.y}px)`; under.lastChild.style.transform = `translate(${box.cards.x}px,${box.cards.y}px)`;
   layer.append(under, el);
   let timer = setTimeout(stop, delay + ms);
@@ -40,7 +40,7 @@ export function callout(layer, desk, { tier, who, verb, text, box, els = [], ids
     later = setTimeout(() => {
       if (!less) run(desk, [0, k, -k * .8, k * .5, -k * .3, 0].map((v, i) => ({ transform: `translate(${v}px,${i % 2 ? -v * .5 : v * .5}px)` })), { duration: 340, delay: 30 - delay, fill: 'none', easing: 'linear' });
       for (let i = 0, n = (less ? [0, 0, 0, 0, 6, 10, 14] : [0, 0, 0, 0, 12, 18, 24])[tier]; i < n; i++) {
-      const a = i / n * Math.PI * 2 + Math.random() * .4, far = (tier === 4 ? 110 : 150) + Math.random() * 90, s = h('b', { class: 'bit', style: `background:${TINT[tier][i % TINT[tier].length]}` }), x = Math.cos(a) * far, y = dy * .5 + Math.sin(a) * far * .8;
+      const a = i / n * Math.PI * 2 + Math.random() * .4, far = (tier === 4 ? 110 : 150) + Math.random() * 90, s = h('b', { class: 'bit', style: `background:${tint[i % tint.length]}` }), x = Math.cos(a) * far, y = dy * .5 + Math.sin(a) * far * .8;
       at.append(s);
       run(s, [{ opacity: 0, transform: `translate(0,${dy * .5}px) scale(.2)` }, { opacity: 1, transform: `translate(${x * .6}px,${y * .6}px) scale(1.2) rotate(120deg)`, offset: .3 }, { opacity: 0, transform: `translate(${x}px,${y + (tier === 5 ? -30 : 46)}px) scale(.3) rotate(320deg)` }], { duration: ms * (.5 + Math.random() * .35), delay: 30 - delay + (tier === 6 ? i * 16 : Math.random() * 90) });
     } }, delay + hit - 30);

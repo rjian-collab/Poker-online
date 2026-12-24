@@ -1,7 +1,9 @@
 // 房主權威邏輯：不碰 DOM 與網路，時間一律由外部傳入。
-// 流程：lobby → voting（選遊戲 → 選玩法）→ playing → over → 再來一局或重新投票
+// 流程：lobby → voting（選遊戲 → 選玩法 → 3 人以上再選有人出完後要不要繼續）→ playing → over → 再來一局或重新投票
 import { randInt } from './engine/cards.js';
+import { FINISH } from './engine/finish.js';
 export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
+export const PROXY_MS = 700; // 代打的節奏，讓大家看得清楚
 export const ROUND_MS = 5000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000, EASE_MS = 3000;
 export const AVATARS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -59,6 +61,7 @@ export class Room {
     const m = this.member(pid); if (!m) return;
     if (this.d.phase === 'playing' && this.d.seats.includes(pid)) { m.connected = false; m.lostAt = -GRACE_MS; m.gone = true; m.token = 'left-' + pid; }
     else this.d.members = this.d.members.filter(x => x !== m);
+    if (this.deserted()) this.abort('大家都退出了，這局作廢');
   }
   kick(by, pid) {
     const m = this.member(pid);
@@ -87,14 +90,19 @@ export class Room {
     if (d.phase === 'voting') return fail('已經在投票了');
     if (d.phase === 'playing') return fail('牌局已經開始了');
     const err = this.startError(); if (err) return fail(err);
-    d.phase = 'voting'; d.notice = '';
+    d.phase = 'voting'; d.notice = ''; for (const m of d.members) m.quit = false;
     const n = this.here(now).length, ok = this.engines.filter(e => this.fits(e, n));
     if (ok.length === 1) this.openModes(ok[0], now, this.engines.length > 1 ? `現在 ${n} 人，只能玩${ok[0].name}` : '');
     else this.open({ round: 1, kind: 'game', gameId: null, options: this.engines.map(e => e.id), note: '' }, now);
     return { ok: true };
   }
+  cancelVote(pid) {
+    if (pid !== this.d.hostId || this.d.phase !== 'voting') return fail('只有房主能在投票時取消');
+    Object.assign(this.d, { phase: 'lobby', ballot: null, notice: '房主取消了投票' }); return { ok: true };
+  }
   open(b, now) { this.d.ballot = { ...b, id: ++this.d.ballots, votes: {}, fullAt: now + ROUND_MS, endsAt: now + ROUND_MS, early: false, result: null }; }
   openModes(e, now, note = '') { this.open({ round: 2, kind: 'mode', gameId: e.id, options: e.modes.map(m => m.id), note }, now); }
+  openFinish(e, modeId, now) { this.open({ round: 3, kind: 'finish', gameId: e.id, modeId, options: FINISH.map(f => f.id), note: '' }, now); }
   // 選遊戲時，人數不合的選項不能投
   offReason(id, now) {
     if (this.d.ballot.kind !== 'game') return '';
@@ -155,7 +163,12 @@ export class Room {
     }
     if (now < b.result.startsAt) return null;
     const n = this.here(now).length, e = this.byId[b.kind === 'game' ? b.result.id : b.gameId];
-    if (b.kind === 'mode') return this.deal(e.id, b.result.id, this.pickSeats(e, now), now);
+    if (b.kind === 'finish') return this.deal(e.id, b.modeId, this.pickSeats(e, now), now, b.result.id);
+    if (b.kind === 'mode') {
+      const seats = this.pickSeats(e, now);
+      if (seats.length < 3) return this.deal(e.id, b.result.id, seats, now, 'first'); // 2 人局沒有差別，不問
+      this.openFinish(e, b.result.id, now); return { events: [] };
+    }
     if (this.fits(e, n)) this.openModes(e, now);
     else { const x = this.engines.find(y => this.fits(y, n)); this.openModes(x, now, `現在 ${n} 人，${e.name}最多 ${e.maxPlayers} 人，改玩${x.name}`); }
     return { events: [] };
@@ -168,17 +181,20 @@ export class Room {
   }
 
   // ---- 牌局 ----
-  deal(gameId, modeId, seats, now) {
+  // finish 是大家選的；2 人局一律用 first，但選擇留著，之後人多了再來一局還是照舊
+  deal(gameId, modeId, seats, now, finish = 'first') {
     const d = this.d, e = this.byId[gameId], mode = e.modes.find(m => m.id === modeId) ?? e.modes[0];
     let prev = null;
-    const old = d.state && d.game === gameId && e.view(d.state, 0).result;
+    const res = d.state && d.game === gameId && e.view(d.state, 0).result, old = res ? { ...res, seats: d.seats } : d.kept?.game === gameId ? d.kept : null;
     if (old) {
-      const w = seats.indexOf(d.seats[old.winner]);
-      prev = { winner: w < 0 ? null : w, scores: seats.map(p => { const i = d.seats.indexOf(p); return i < 0 ? 0 : old.scores?.[i] ?? 0; }) };
+      const w = seats.indexOf(old.seats[old.winner]);
+      prev = { winner: w < 0 ? null : w, scores: seats.map(p => { const i = old.seats.indexOf(p); return i < 0 ? 0 : old.scores?.[i] ?? 0; }) };
     }
-    const opt = { playerCount: seats.length, rules: { ...mode.rules }, prev };
+    d.kept = prev && { ...prev, game: gameId, seats }; // 這局若作廢，累計分數回到這裡
+    const rules = { ...mode.rules, finish: seats.length < 3 ? 'first' : finish }, opt = { playerCount: seats.length, rules, prev };
     if (this.rng) opt.rng = this.rng;
-    Object.assign(d, { state: e.create(opt), game: gameId, mode: mode.id, rules: mode.rules, seats, phase: 'playing', ballot: null, notice: '', roundNo: d.roundNo + 1 });
+    Object.assign(d, { state: e.create(opt), game: gameId, mode: mode.id, finish, rules, seats, phase: 'playing', ballot: null, notice: '', roundNo: d.roundNo + 1 });
+    for (const m of d.members) m.quit = false;
     for (const p of seats) this.member(p).played++;
     this.after(now); return { ok: true, events: e.view(d.state, 0).notices ?? [] };
   }
@@ -187,12 +203,36 @@ export class Room {
     if (pid !== d.hostId || d.phase !== 'over') return fail('等房主開下一局');
     const e = this.byId[d.game], seats = this.pickSeats(e, now);
     if (seats.length < e.minPlayers) return fail(`${e.name}至少要 ${e.minPlayers} 人，現在 ${seats.length} 人`);
-    return this.deal(d.game, d.mode, seats, now);
+    return this.deal(d.game, d.mode, seats, now, d.finish);
   }
   // 結束後回等候室邀人。分數留著，下次玩同一個遊戲會接著算
   toLobby(pid) {
     if (pid !== this.d.hostId || this.d.phase !== 'over') return fail('這局結束後，由房主帶大家回等候室');
     this.d.phase = 'lobby'; this.d.ballot = null; this.d.notice = ''; return { ok: true };
+  }
+  // 作廢這一局回等候室，不計分
+  abort(notice) {
+    const d = this.d; Object.assign(d, { phase: 'lobby', state: null, ballot: null, notice }); d.members = d.members.filter(m => !m.gone); for (const m of d.members) m.quit = false;
+  }
+  endGame(pid) {
+    if (pid !== this.d.hostId) return fail('只有房主可以結束這局');
+    if (this.d.phase !== 'playing') return fail('現在沒有進行中的牌局');
+    this.abort('房主結束了這局'); return { ok: true };
+  }
+  // 退出這局、留在房間：座位由系統代打，下一局自動加入
+  deserted() { return this.d.phase === 'playing' && this.d.seats.every(p => { const m = this.member(p); return !m || m.gone || m.quit; }); }
+  quitGame(pid, now) {
+    const i = this.seatOf(pid), m = this.member(pid);
+    if (i < 0 || this.d.phase !== 'playing') return fail('你不在進行中的牌局裡');
+    if (m.quit) return { ok: true };
+    m.quit = true; if (this.deserted()) { this.abort('大家都退出了，這局作廢'); return { ok: true }; }
+    this.d.turnAt = now; return { ok: true, events: [{ type: 'quit', player: i, text: `{p${i}} 退出這局，由系統代打` }] };
+  }
+  resumeGame(pid, now) {
+    const i = this.seatOf(pid), m = this.member(pid);
+    if (i < 0 || this.d.phase !== 'playing' || !m.quit) return fail('現在不能回到這局');
+    if (this.byId[this.d.game].view(this.d.state, i).order?.includes(i)) return fail('你的牌已經出完了');
+    m.quit = false; this.d.turnAt = now; return { ok: true, events: [{ type: 'resume', player: i, text: `{p${i}} 回到這局` }] };
   }
   revote(pid, now) { return this.d.phase === 'over' ? this.start(pid, now) : fail('這局結束後才能重新投票'); }
   // n：玩家端的動作編號，只會變大。換線後補送的同一個動作不會做第二次
@@ -200,6 +240,7 @@ export class Room {
     const i = this.seatOf(pid), m = this.member(pid);
     if (n !== undefined) { if (!Number.isSafeInteger(n) || n < 1) return fail('動作格式不正確'); if (m && n <= (m.actN ?? 0)) return { ok: true, dup: true, events: [] }; if (m) m.actN = n; }
     if (i < 0 || this.d.phase !== 'playing') return fail('現在不能出牌');
+    if (m.quit) return fail('你退出了這局，按「回到這局」才能出牌');
     const a = cleanAction(raw); if (!a) return fail('動作格式不正確');
     return this.apply(i, a, now);
   }
@@ -239,7 +280,12 @@ export class Room {
     const e = this.byId[d.game], t = e.tick(d.state, now);
     if (t) { d.state = t.state; this.after(now); return { events: t.events || [] }; }
     const v = e.view(d.state, 0), m = this.member(d.seats[v.turn]);
-    if (v.window || !m || m.connected || now - m.lostAt < GRACE_MS || now - d.turnAt < 1500) return null;
+    const proxy = x => !!x && (x.quit || (!x.connected && now - x.lostAt >= GRACE_MS)); // 由系統代打的人
+    if (v.window) { // 代打的人一律相信，別人不必等滿時間
+      const i = now - d.turnAt < PROXY_MS ? -1 : d.seats.findIndex((p, k) => proxy(this.member(p)) && e.view(d.state, k).canChallenge);
+      const r = i >= 0 && this.apply(i, { type: 'trust' }, now); return r && r.ok ? r : null;
+    }
+    if (!proxy(m) || now - d.turnAt < (m.quit ? PROXY_MS : 1500)) return null;
     const r = this.apply(v.turn, e.autoAct(d.state, v.turn), now);
     if (!r.ok) { d.turnAt = now; return null; }
     return r;
@@ -248,8 +294,8 @@ export class Room {
     const d = this.d, e = d.game && this.byId[d.game], idle = ['lobby', 'over'].includes(d.phase);
     return {
       t: 'lobby', code: d.code, phase: d.phase, me: pid, hostId: d.hostId, seats: d.seats,
-      members: d.members.map(m => ({ pid: m.pid, name: m.name, avatar: m.avatar, connected: m.connected, gone: !!m.gone })),
-      gameId: d.game, rules: d.rules, modeId: d.mode, modeLabel: e?.modes.find(m => m.id === d.mode)?.label ?? '', roundNo: d.roundNo,
+      members: d.members.map(m => ({ pid: m.pid, name: m.name, avatar: m.avatar, connected: m.connected, gone: !!m.gone, quit: !!m.quit && d.phase === 'playing' })),
+      gameId: d.game, rules: d.rules, modeId: d.mode, modeLabel: e?.modes.find(m => m.id === d.mode)?.label ?? '', roundNo: d.roundNo, finish: d.game ? d.rules?.finish ?? 'first' : null,
       notice: d.notice, startError: idle ? this.startError() : null,
       nudgeIn: pid === d.hostId && d.phase === 'playing' ? this.nudgeIn(now) : null,
       vote: d.phase === 'voting' ? this.voteFor(now) : null,
@@ -258,13 +304,15 @@ export class Room {
   voteFor(now) {
     const b = this.d.ballot, r = b.result;
     const options = b.kind === 'game' ? this.engines.map(e => ({ id: e.id, label: e.name, help: e.about ?? '', off: this.offReason(e.id, now) }))
-      : this.byId[b.gameId].modes.map(({ id, label, help }) => ({ id, label, help }));
-    return { ballot: b.id, round: b.round, kind: b.kind, gameId: b.gameId, note: b.note, options, votes: this.tallies(now),
+      : b.kind === 'finish' ? FINISH : this.byId[b.gameId].modes.map(({ id, label, help }) => ({ id, label, help }));
+    return { ballot: b.id, round: b.round, kind: b.kind, gameId: b.gameId, note: b.note, final: b.kind === 'finish' || (b.kind === 'mode' && this.pickSeats(this.byId[b.gameId], now).length < 3), options, votes: this.tallies(now),
       remaining: Math.max(0, b.endsAt - now), result: r && { id: r.id, tied: r.tied, void: r.void, startsIn: Math.max(0, r.startsAt - now) } };
   }
   viewFor(pid, now) {
     const i = this.seatOf(pid); if (i < 0 || !this.d.state) return null;
-    const v = this.byId[this.d.game].view(this.d.state, i);
+    let v = this.byId[this.d.game].view(this.d.state, i);
+    // 退出這局的人是旁觀：任何手牌都不送，也沒有可以做的動作
+    if (this.member(pid)?.quit) v = { ...v, hand: [], quit: v.phase === 'playing', mustInclude: null, canPass: false, ...('canChallenge' in v && { canChallenge: false, allowedClaims: [] }) };
     if (!v.window) return { t: 'view', view: v };
     const { until, ...w } = v.window;
     return { t: 'view', view: { ...v, window: { ...w, remaining: Math.max(0, until - now) } } };

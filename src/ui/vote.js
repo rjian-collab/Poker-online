@@ -28,11 +28,15 @@ const DEMO = {
     joker: { cards: [{ c: '8H', x: -1, from: 'left', t: 0 }, { c: 'X1', to: '8S', x: 0, from: 'up', t: 1.2 }, { c: '8D', x: 1, from: 'right', t: 0 }] },
   },
 };
+DEMO.finish = {
+  first: { cards: [{ c: '_', x: -1, from: 'left', t: 0 }, { c: '_', x: 1, from: 'right', t: 0 }, { c: '2S', x: 0, from: 'slam', t: 3 }], say: '第 1 名，結束！', t: 6 },
+  last: { cards: [...row('2S KH 9C _', 'up', 0, 2.4)].map((x, i) => i < 3 ? { ...x, tag: i + 1 } : x) },
+};
 function demo(kind, id) {
   const d = DEMO[kind]?.[id]; if (!d) return null;
   const make = p => {
     const one = c => c === '_' ? back() : card(c), el = h('i', { class: `dm from-${p.from}`, style: `--x:${p.x};--t:${p.t}` });
-    el.append(p.to ? h('span', { class: 'dm-flip' }, one(p.c), one(p.to)) : one(p.c)); return el;
+    el.append(p.to ? h('span', { class: 'dm-flip' }, one(p.c), one(p.to)) : one(p.c)); if (p.tag) el.append(h('b', { class: 'dm-rank' }, String(p.tag))); return el;
   };
   const n = Math.max(...(d.swap ?? [d.cards]).map(g => g.length));
   return h('span', { class: `vt-demo${d.glow ? ' glow' : ''}`, 'aria-hidden': 'true', style: `--n:${n}` },
@@ -58,11 +62,11 @@ function deal(app, v) {
   Object.assign(ui, { ballot: v.ballot, timers: [], marked: [], shown: false }); ui.tiles.clear(); ui.tokens.clear();
   ui.grid.replaceChildren(...v.options.map(o => {
     const chips = h('span', { class: 'vt-chips' }), help = h('small', {});
-    const el = h('button', { tid: `vote-card-${o.id}`, class: 'vt-card', onclick: () => pick(app, o.id) }, h('span', { class: 'vt-stage' }, demo(v.kind === 'game' ? 'game' : v.gameId, o.id)), h('span', { class: 'vt-name' }, h('b', {}, o.label), help), chips);
+    const el = h('button', { tid: `vote-card-${o.id}`, class: 'vt-card', onclick: () => pick(app, o.id) }, h('span', { class: 'vt-stage' }, demo(v.kind === 'mode' ? v.gameId : v.kind, o.id)), h('span', { class: 'vt-name' }, h('b', {}, o.label), help), chips);
     ui.tiles.set(o.id, { el, chips, help }); return el;
   }));
-  ui.root.className = 'vt'; ui.root.dataset.kind = v.kind; ui.root.dataset.n = v.options.length;
-  put(ui.title, v.kind === 'game' ? '玩哪個？' : `${app.engines.find(e => e.id === v.gameId).name}怎麼玩？`); ui.grid.setAttribute('aria-label', ui.title.textContent);
+  ui.root.className = 'vt'; ui.root.dataset.kind = v.kind === 'mode' ? 'mode' : 'game'; /* 只有兩張大卡時共用版面 */ ui.root.dataset.n = v.options.length;
+  put(ui.title, v.kind === 'game' ? '玩哪個？' : v.kind === 'finish' ? '有人出完後呢？' : `${app.engines.find(e => e.id === v.gameId).name}怎麼玩？`); ui.grid.setAttribute('aria-label', ui.title.textContent);
   if (!v.result) show(v.options.filter(o => !o.off).map(o => o.id));
 }
 // 示範：兩張一組輪流播；只有兩個選項就一起播兩次
@@ -132,10 +136,11 @@ function reveal(app, v) {
   for (const p of blank) { u.marked.push(p); u.sc.mark(p, '廢票', 'bad'); }
   u.num.classList.remove('hot'); u.root.classList.add('closed');
   light(null, 'play');
+  const verb = v.kind === 'finish' ? '用' : '玩';
   const settle = () => {
     const el = u.tiles.get(id).el, a = mid(el.getBoundingClientRect()), b = mid(u.grid.getBoundingClientRect());
     light(null, 'hop'); light(id, 'win'); u.root.classList.add('done'); put(u.num, '✓');
-    put(u.say, `${none ? '全部廢票，就玩' : tied.length ? '抽到' : '就玩'}「${label}」${v.kind === 'game' ? '，接著選玩法' : '，準備發牌'}`);
+    put(u.say, `${none ? `全部廢票，就${verb}` : tied.length ? '抽到' : `就${verb}`}「${label}」${v.final ? '，準備發牌' : v.kind === 'game' ? '，接著選玩法' : '，再選一題'}`);
     el.style.transform = reduced() ? '' : `translate(${b.x - a.x}px,${b.y - a.y}px) scale(${v.options.length > 3 ? 1.35 : 1.08})`;
   };
   const spin = tied.length > 1 && !reduced() ? Math.min(1200, startsIn - 900) : 0;
@@ -146,6 +151,6 @@ function reveal(app, v) {
     for (let i = 0; i < steps; i++) later(() => light(tied[i % tied.length], 'hop'), spin * ((i + 1) / steps) ** 1.9);
     later(settle, spin + 120);
   }
-  // 選好玩法後，得票卡翻過去變成一疊牌，接著牌桌開始洗牌
-  if (v.kind === 'mode' && !reduced() && !lite()) later(() => { const el = u.tiles.get(id).el; el.append(h('span', { class: 'vt-deck' }, back(), back(), back())); el.classList.add('turn'); }, startsIn - 480);
+  // 最後一輪選好後，得票卡翻過去變成一疊牌，接著牌桌開始洗牌
+  if (v.final && !reduced() && !lite()) later(() => { const el = u.tiles.get(id).el; el.append(h('span', { class: 'vt-deck' }, back(), back(), back())); el.classList.add('turn'); }, startsIn - 480);
 }

@@ -85,7 +85,7 @@ async function table(q) {
 }
 async function begin(t, mid) {
   await until(() => see(t.ps[0], 'start-game'), '可以開始'); await tap(t.ps[0], 'start-game'); await mid?.();
-  for (const id of ['bigtwo', 'classic']) { await until(async () => (await Promise.all(t.ps.map(p => T(p, `vote-card-${id}`).isVisible()))).every(Boolean), id, 20000); await Promise.all(t.ps.map(p => tap(p, `vote-card-${id}`))); }
+  for (const id of ['bigtwo', 'classic', ...(t.ps.length > 2 ? ['first'] : [])]) { await until(async () => (await Promise.all(t.ps.map(p => T(p, `vote-card-${id}`).isVisible()))).every(Boolean), id, 20000); await Promise.all(t.ps.map(p => tap(p, `vote-card-${id}`))); }
   await until(async () => (await Promise.all(t.ps.slice(mid ? 1 : 0).map(hand))).every(Boolean), '拿到手牌', 20000);
 }
 const zero = t => Promise.all(t.ps.map(p => p.evaluate(() => Object.assign(window.__seen, { home: 0, off: 0, status: 0, texts: [], nets: [] }))));
@@ -163,7 +163,7 @@ try {
     await scene(`背景降速（${via}）：${who} ${rate}`, q, async (t, b) => { await t.ps[i].evaluate(x => window.__hide(true, x), ms); await sleep(wait); await quiet(t, '背景期間'); await t.ps[i].evaluate(() => window.__hide(false)); await sleep(1000); await same(t, b); });
   await scene('背景降速：房主每分鐘 1 次時投票與發牌照常', DIRECT, async t => {
     const t0 = Date.now(); await tap(t.ps[0], 'start-game'); await t.ps[0].evaluate(() => window.__hide(true, 60000));
-    for (const id of ['bigtwo', 'classic']) { await until(async () => (await Promise.all(t.ps.slice(1).map(p => T(p, `vote-card-${id}`).isVisible()))).every(Boolean), id, 15000); await Promise.all(t.ps.slice(1).map(p => tap(p, `vote-card-${id}`))); }
+    for (const id of ['bigtwo', 'classic', ...(t.ps.length > 2 ? ['first'] : [])]) { await until(async () => (await Promise.all(t.ps.slice(1).map(p => T(p, `vote-card-${id}`).isVisible()))).every(Boolean), id, 15000); await Promise.all(t.ps.slice(1).map(p => tap(p, `vote-card-${id}`))); }
     await until(async () => (await Promise.all(t.ps.slice(1).map(hand))).every(Boolean), '玩家拿到手牌', 20000); console.log(`     投票到發牌 ${Date.now() - t0} 毫秒`);
     await t.ps[0].evaluate(() => window.__hide(false)); await playOn(t);
   }, { inGame: false });

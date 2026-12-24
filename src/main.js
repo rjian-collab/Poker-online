@@ -74,8 +74,17 @@ const app = {
   },
   leave() {
     const go = () => { note('離開', '自己離開'); this.session?.leave(); this.reset(); }; if (!this.lobby || this.parked) return this.parked ? this.reset() : go();
+    const l = this.lobby, host = l.me === l.hostId, tell = t => () => { closeDialog(); this.send({ t }); }, opt = (tid, text, note, fn, cls = '') => h('button', { tid, class: `choice ${cls}`, onclick: fn }, h('b', {}, text), note && h('small', {}, note));
+    if (l.phase === 'playing' && this.view) {
+      const free = !this.view.quit && !this.view.order?.includes(this.view.me);
+      return dialog('要離開嗎？', h('div', { class: 'choices' },
+        free && opt('quit-game', '退出這局，留在房間', '這局由系統代打，下一局自動加入。', tell('quit-game')),
+        host && opt('end-game', '結束這局，全桌回等候室', '這局不計分。', tell('end-game')),
+        opt('leave-yes', '離開房間', host ? '你是房主，離開後這一桌會結束。' : '你的牌會由系統代打。', () => { closeDialog(); go(); }), opt('stay', '繼續玩', '', () => closeDialog(), 'primary')));
+    }
     // 不用 confirm()：它會卡住整個頁面，房主開著它時全桌都收不到回應
-    dialog('要離開這一桌嗎？', h('p', {}, this.lobby.me === this.lobby.hostId ? '你是房主，離開後這一桌會結束。' : '離開後，你的牌會由系統代打。'),
+    dialog('要離開這一桌嗎？', h('p', {}, this.lobby.me === this.lobby.hostId ? '你是房主，離開後這一桌會結束。' : l.phase === 'over' || l.phase === 'lobby' ? '離開後，可以用房號再進來。' : '離開後，這一輪就少你一票。'),
+      host && l.phase === 'voting' && h('button', { tid: 'cancel-vote', style: 'width:100%', onclick: tell('cancel-vote') }, '取消投票，回等候室'),
       h('div', { class: 'row' }, h('button', { tid: 'leave-yes', onclick: () => { closeDialog(); go(); } }, '離開'), h('button', { tid: 'stay', class: 'primary', onclick: () => closeDialog() }, '留在牌桌')));
   },
   reset(msg) { // 只有三種情況會走到這裡：自己離開、房主移出、房主結束這一桌
@@ -92,7 +101,7 @@ const app = {
   receive(m) {
     if (m.t === 'lobby') {
       if (this.lobby && this.lobby.roundNo !== m.roundNo) { this.log = []; this.selected.clear(); closeDialog(); }
-      if (this.lobby?.phase !== m.phase) { clearToast(); if (m.phase === 'voting') closeDialog(); }
+      if (this.lobby?.phase !== m.phase) { clearToast(); if (['voting', 'lobby'].includes(m.phase)) closeDialog(); }
       if (this.lobby?.phase !== m.phase) note('階段', m.phase);
       if (m.members.length !== this.lobby?.members.length) hide([m.code, token, this.name, ...m.members.map(x => x.name)]);
       this.lobby = m; this.nudgeAt = m.nudgeIn == null ? Infinity : performance.now() + m.nudgeIn;
@@ -174,6 +183,10 @@ function hostSession(code, saved) {
       case 'nudge': r = room.nudge(pid, now); break;
       case 'rematch': r = room.rematch(pid, now); break;
       case 'lobby': r = room.toLobby(pid); break;
+      case 'quit-game': r = room.quitGame(pid, now); break;
+      case 'resume-game': r = room.resumeGame(pid, now); break;
+      case 'end-game': r = room.endGame(pid); break;
+      case 'cancel-vote': r = room.cancelVote(pid); break;
       case 'revote': r = room.revote(pid, now); break;
       case 'kick': r = room.kick(pid, m.pid);
         if (r.ok) for (const [c, p] of pids) if (p === m.pid) { net.send(c, { t: 'kicked', text: '房主把你移出房間了' }); pids.delete(c); after(() => net.drop(c), 500); }
