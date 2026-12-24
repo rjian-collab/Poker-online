@@ -110,3 +110,6 @@ host→client：`lobby{...}` `view{...}` `events[...]` `error{text}` `kicked`
 先讀 skill `frontend-design:frontend-design`。手機直向 360px 起優先，平板桌機也要好看。手牌重疊扇形，點選抬起；觸控目標足夠大。
 大老二：依點數/花色排序切換、提示、出牌、不出，出牌鈕即時顯示不合法原因。吹牛：選牌、選宣稱點數、質疑「抓！」與「相信」按鈕、倒數條、翻牌結果。
 要有「規則說明」頁（用 rules 資料生成，並列各流派差異）。紅黑花色除顏色外要有符號。支援 prefers-reduced-motion。牌面用 CSS/SVG 自繪，不載外部圖。
+
+## 備援線路
+直連（WebRTC）約 4 秒不通就改走 MQTT 轉送：三個公開 broker，加上同網域 `/api/mqtt`（443 埠，Vercel 函式，最後一道備援）。全部訊息端對端加密，協定見 `src/relay.js` 開頭註解。

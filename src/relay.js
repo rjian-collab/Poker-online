@@ -1,6 +1,6 @@
 // 備援線路：直連打不通時，經公開 MQTT broker 轉送。broker 只看得到雜湊過的主題與密文。
 // 封包：[類型1][連線識別碼16]…；DATA 後面接 [計數8][AES-GCM 密文]，明文是 [種類1][序號4][確認4][內容]。
-export const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io:443/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+export const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
 const HELLO = 1, ACK = 2, DATA = 3, RESET = 4, K_DATA = 0, K_ACK = 1, K_NACK = 2, K_BYE = 3;
 const HEAD = 17, PUB = 65, MAC = 32, MAX_PENDING = 24, PENDING_MS = 15000, AHEAD = 256, REPLAY = 1024;
 export const TO_HOST_MAX = 16384, TO_CLIENT_MAX = 262144;

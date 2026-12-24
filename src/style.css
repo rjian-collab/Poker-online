@@ -37,7 +37,7 @@ fieldset{border:0;border-top:2px solid var(--line);margin:10px 0 0;padding:12px 
 .card{--w:52px;width:var(--w);height:calc(var(--w)*1.42);flex:none;display:inline-block;position:relative;background:#fff;color:var(--navy);border:1px solid #8298aa;border-radius:6px;padding:0;min-height:0;box-shadow:-1px 1px 2px #152a4d40;line-height:1;text-align:left;user-select:none}
 .card.red{color:var(--red)}.card.joker{color:var(--green)}.idx{position:absolute;left:4px;top:4px;font-size:calc(var(--w)*.34);width:1.25em;text-align:center;letter-spacing:-.06em}.idx i{display:block;font-style:normal;font-size:.9em}
 .pip{position:absolute;right:4px;bottom:4px;font-size:calc(var(--w)*.55)}.card.back{background:var(--stripe);border:3px solid #fff}
-.table{max-width:1000px;margin:auto;min-height:calc(100dvh - 54px);display:flex;flex-direction:column}
+.table{max-width:1000px;margin:auto;min-height:calc(100dvh - 78px);display:flex;flex-direction:column}
 .seats{display:flex;gap:6px;padding:8px 12px;overflow-x:auto}.seats li{flex:1 0 82px;padding:6px 8px;border-bottom:4px solid var(--line);display:grid;line-height:1.35}.seats li.turn{border-color:var(--red);background:#fff}
 .seats b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.left{font-size:1.35rem;font-weight:800}.seats small{min-height:1.2em}
 .felt{flex:1;min-height:230px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px 14px 34px;text-align:center}.big{font-size:1.45rem}.claim{font-size:clamp(2.6rem,13vw,4.6rem)}

@@ -17,7 +17,7 @@ function config() {
   const peer = local && q.get('peerhost') ? { host: q.get('peerhost'), port: Number(q.get('peerport')) || 9000, path: '/', secure: false, debug: 0 } : { debug: 0 };
   const relay = local && q.get('relay');
   if (relay && /^ws:\/\/(127\.0\.0\.1|localhost):\d+$/.test(relay)) return { peer, urls: [relay], direct: q.get('forcerelay') !== '1' };
-  return { peer, urls: peer.host ? null : BROKERS, direct: true }; // 用本機牽線測試時不連公開 broker
+  return { peer, urls: peer.host ? null : local ? BROKERS : [...BROKERS, `wss://${location.host}/api/mqtt`], direct: true }; // 用本機牽線測試時不連公開 broker
 }
 const parse = (raw, max) => {
   if (typeof raw !== 'string' || raw.length > max) return null;
