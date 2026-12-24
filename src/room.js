@@ -1,23 +1,11 @@
 // 房主權威邏輯：不碰 DOM 與網路，時間一律由外部傳入。
-export const FORCE_MS = 60000, GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12;
+// 流程：lobby → voting（選遊戲 → 選玩法）→ playing → over → 再來一局或重新投票
+import { randInt } from './engine/cards.js';
+export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
+export const ROUND_MS = 5000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000;
+export const AVATARS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const fail = error => ({ ok: false, error });
-
-export function tally({ options, votes, hostId, def }) {
-  const counts = {}, voters = {};
-  for (const o of options) { counts[o] = 0; voters[o] = []; }
-  let hostValue = null;
-  for (const { pid, value } of votes) {
-    if (!own(counts, value)) continue;
-    counts[value]++; voters[value].push(pid);
-    if (pid === hostId) hostValue = value;
-  }
-  const max = Math.max(0, ...Object.values(counts));
-  if (!max) return { counts, voters, winner: def, tied: false };
-  const top = options.filter(o => counts[o] === max);
-  const winner = top.length === 1 ? top[0] : top.includes(hostValue) ? hostValue : def;
-  return { counts, voters, winner, tied: top.length > 1 };
-}
 
 export function cleanName(s) {
   return typeof s === 'string' ? [...s.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()].slice(0, 10).join('') : '';
@@ -42,27 +30,28 @@ export class Room {
   constructor({ engines, code, now = 0, saved, rng }) {
     this.engines = engines; this.rng = rng;
     this.byId = Object.fromEntries(engines.map(e => [e.id, e]));
-    this.d = saved || { code, phase: 'lobby', members: [], seats: [], nextId: 1, hostId: null, since: now, game: null, rules: null, state: null, turnAt: now, turn: null, banned: [] };
+    this.d = saved || { v: VERSION, code, phase: 'lobby', members: [], seats: [], nextId: 1, hostId: null, ballot: null, ballots: 0, notice: '', roundNo: 0, game: null, mode: null, rules: null, state: null, turnAt: now, banned: [] };
     if (saved) for (const m of this.d.members) if (m.pid !== this.d.hostId && m.connected) { m.connected = false; m.lostAt = now; }
   }
   serialize() { return JSON.parse(JSON.stringify(this.d)); }
   member(pid) { return this.d.members.find(m => m.pid === pid); }
-  seatOf(pid) { return this.d.phase === 'lobby' ? -1 : this.d.seats.indexOf(pid); }
+  seatOf(pid) { return ['playing', 'over'].includes(this.d.phase) ? this.d.seats.indexOf(pid) : -1; }
 
   join(token, rawName, now) {
     const d = this.d;
     if (!validToken(token)) return fail('連線資料不正確，請重新整理再試');
     if (d.banned.includes(token)) return fail('你已被房主移出這個房間');
     let m = d.members.find(x => x.token === token);
-    if (m) { m.connected = true; m.lostAt = null; return { ok: true, pid: m.pid, back: true }; }
+    if (m) { m.connected = true; m.lostAt = null; this.welcome(m.pid, now); return { ok: true, pid: m.pid, back: true }; }
     const base = cleanName(rawName);
     if (!base) return fail('請先輸入名字');
     if (d.members.length >= MAX_MEMBERS) return fail(`房間滿了，最多 ${MAX_MEMBERS} 人`);
     let name = base, n = 2;
     while (d.members.some(x => x.name === name)) name = `${base}${n++}`;
-    m = { pid: d.nextId++, token, name, connected: true, lostAt: null, ready: false, votes: {} };
+    m = { pid: d.nextId, token, name, avatar: AVATARS[(d.nextId++ - 1) % AVATARS.length], connected: true, lostAt: null, played: 0 };
     d.members.push(m);
     if (d.hostId === null) d.hostId = m.pid;
+    this.welcome(m.pid, now);
     return { ok: true, pid: m.pid };
   }
   disconnect(pid, now) { const m = this.member(pid); if (m?.connected) { m.connected = false; m.lostAt = now; } }
@@ -77,82 +66,124 @@ export class Room {
     this.d.banned.push(m.token); this.leave(pid); return { ok: true };
   }
 
-  vote(pid, key, value) {
+  setAvatar(pid, id) {
     const m = this.member(pid);
-    if (!m || this.d.phase !== 'lobby') return fail('現在不能投票');
-    if (typeof key !== 'string' || typeof value !== 'string' || key.length > 40 || value.length > 40) return fail('投票內容不正確');
-    if (key === 'game') {
-      if (!own(this.byId, value)) return fail('沒有這個遊戲');
-      m.votes.game = value; return { ok: true };
-    }
-    const [gid, rk] = key.split('.');
-    const e = own(this.byId, gid) && this.byId[gid];
-    if (!e) return fail('沒有這個遊戲');
-    if (rk === 'preset') {
-      const p = e.presets.find(x => x.id === value); if (!p) return fail('沒有這個組合');
-      for (const r of e.rules) m.votes[`${gid}.${r.key}`] = String(p.rules[r.key] ?? r.default);
-      return { ok: true };
-    }
-    const r = e.rules.find(x => x.key === rk);
-    if (!r || !r.options.some(o => o.value === value)) return fail('沒有這個選項');
-    m.votes[key] = value; return { ok: true };
+    if (!m || !AVATARS.includes(id)) return fail('沒有這個角色');
+    m.avatar = id; return { ok: true };
   }
-  tallyKey(key, options, def) {
-    return tally({ options, def, hostId: this.d.hostId, votes: this.d.members.filter(m => m.votes[key] !== undefined).map(m => ({ pid: m.pid, value: m.votes[key] })) });
-  }
-  results() {
-    const game = this.tallyKey('game', this.engines.map(e => e.id), this.engines[0].id);
-    const e = this.byId[game.winner], rules = {}, tallies = {};
-    for (const r of e.rules) { const t = tallies[r.key] = this.tallyKey(`${e.id}.${r.key}`, r.options.map(o => o.value), r.default); rules[r.key] = t.winner; }
-    return { game, gameId: e.id, rules, tallies };
-  }
-  ready(pid, v) {
-    const m = this.member(pid);
-    if (!m || typeof v !== 'boolean' || this.d.phase !== 'lobby') return fail('現在不能更改');
-    m.ready = v; return { ok: true };
-  }
-  startError(now) {
-    const e = this.byId[this.results().gameId], on = this.d.members.filter(m => m.connected);
-    if (on.length < e.minPlayers) return `${e.name}至少要 ${e.minPlayers} 人，現在 ${on.length} 人`;
-    if (on.length > e.maxPlayers) return `${e.name}最多 ${e.maxPlayers} 人，現在 ${on.length} 人，請改投其他遊戲`;
-    const wait = on.filter(m => !m.ready).length;
-    if (wait && now - this.d.since < FORCE_MS) return `還有 ${wait} 人沒按投票完成`;
-    return null;
+
+  // ---- 投票 ----
+  // 在場的人：連著的，加上剛斷線幾秒的（多半正在重連）
+  here(now) { return this.d.members.filter(m => !m.gone && (m.connected || now - m.lostAt < SEAT_MS)); }
+  // 人數合不合這個遊戲。人太多時，仍可玩容納最多人的那個，多的人等下一局
+  fits(e, n) { return n >= e.minPlayers && (n <= e.maxPlayers || e.maxPlayers === Math.max(...this.engines.map(x => x.maxPlayers))); }
+  startError() {
+    const n = this.d.members.filter(m => m.connected).length, min = Math.min(...this.engines.map(e => e.minPlayers));
+    return n < min ? `至少要 ${min} 人才能開始，現在 ${n} 人` : null;
   }
   start(pid, now) {
-    if (pid !== this.d.hostId) return fail('只有房主可以開始');
-    if (this.d.phase !== 'lobby') return fail('牌局已經開始了');
-    const err = this.startError(now); if (err) return fail(err);
-    const { gameId, rules } = this.results();
-    return this.deal(gameId, rules, this.d.members.filter(m => m.connected).map(m => m.pid), now);
+    const d = this.d;
+    if (pid !== d.hostId) return fail('只有房主可以開始');
+    if (d.phase === 'voting') return fail('已經在投票了');
+    if (d.phase === 'playing') return fail('牌局已經開始了');
+    const err = this.startError(); if (err) return fail(err);
+    d.phase = 'voting'; d.notice = '';
+    const n = this.here(now).length, ok = this.engines.filter(e => this.fits(e, n));
+    if (ok.length === 1) this.openModes(ok[0], now, this.engines.length > 1 ? `現在 ${n} 人，只能玩${ok[0].name}` : '');
+    else this.open({ round: 1, kind: 'game', gameId: null, options: this.engines.map(e => e.id), note: '' }, now);
+    return { ok: true };
   }
-  deal(gameId, rules, seats, now) {
-    const d = this.d, e = this.byId[gameId];
+  open(b, now) { this.d.ballot = { ...b, id: ++this.d.ballots, votes: {}, fullAt: now + ROUND_MS, endsAt: now + ROUND_MS, early: false, result: null }; }
+  openModes(e, now, note = '') { this.open({ round: 2, kind: 'mode', gameId: e.id, options: e.modes.map(m => m.id), note }, now); }
+  // 選遊戲時，人數不合的選項不能投
+  offReason(id, now) {
+    if (this.d.ballot.kind !== 'game') return '';
+    const e = this.byId[id], n = this.here(now).length;
+    return this.fits(e, n) ? '' : n < e.minPlayers ? `至少 ${e.minPlayers} 人` : `最多 ${e.maxPlayers} 人，現在 ${n} 人`;
+  }
+  vote(pid, value, now, ballot) {
+    const b = this.d.ballot;
+    if (!this.member(pid) || this.d.phase !== 'voting') return fail('現在不能投票');
+    if (b.result || (ballot !== undefined && ballot !== b.id)) return fail('這一輪投票已經結束');
+    if (typeof value !== 'string' || !b.options.includes(value)) return fail('沒有這個選項');
+    const off = this.offReason(value, now); if (off) return fail(off);
+    b.votes[pid] = value; this.hurry(now); return { ok: true };
+  }
+  // 所有在線的人都投了，就提早收尾
+  hurry(now) {
+    const b = this.d.ballot, on = this.d.members.filter(m => m.connected);
+    if (b.early || b.result || !on.length || !on.every(m => own(b.votes, m.pid) && !this.offReason(b.votes[m.pid], now))) return false;
+    b.early = true; b.endsAt = Math.min(b.endsAt, now + EARLY_MS); return true;
+  }
+  // 提早收尾途中有還沒投的人進來：把原本的時間還給他
+  welcome(pid, now) {
+    const b = this.d.ballot;
+    if (this.d.phase !== 'voting' || b.result || own(b.votes, pid)) return;
+    if (b.early) { b.early = false; b.endsAt = b.fullAt; }
+    if (this.d.members.filter(m => m.connected).length <= 2) b.endsAt = b.fullAt = Math.max(b.fullAt, now + BACK_MS); // 房主剛重新整理：路上的票還沒到
+  }
+  // 房主的裝置睡著或切到背景時，倒數跟著停
+  pause(ms) { const b = this.d.ballot; if (this.d.phase !== 'voting') return; if (b.result) b.result.startsAt += ms; else { b.endsAt += ms; b.fullAt += ms; } }
+  tallies(now) {
+    const b = this.d.ballot, out = Object.fromEntries(b.options.map(o => [o, []]));
+    for (const m of this.d.members) if (!m.gone && own(b.votes, m.pid) && !this.offReason(b.votes[m.pid], now)) out[b.votes[m.pid]].push(m.pid);
+    return out;
+  }
+  close(now) {
+    const b = this.d.ballot, t = this.tallies(now), max = Math.max(...Object.values(t).map(x => x.length));
+    const top = max ? b.options.filter(o => t[o].length === max) : [b.options.find(o => !this.offReason(o, now)) ?? b.options[0]];
+    b.result = { id: top[top.length > 1 ? randInt(top.length, this.rng) : 0], tied: top.length > 1 ? top : [], void: this.d.members.filter(m => !m.gone && !Object.values(t).some(x => x.includes(m.pid))).map(m => m.pid), startsAt: now + REVEAL_MS };
+  }
+  tickVote(now) {
+    const d = this.d, b = d.ballot, min = Math.min(...this.engines.map(e => e.minPlayers));
+    if (d.members.filter(m => m.connected).length < min) {
+      // 房主剛重新整理或大家同時斷線：先停著等人回來，等太久才放棄
+      if (d.members.filter(m => !m.gone && (m.connected || now - m.lostAt < GRACE_MS)).length >= min) return null;
+      Object.assign(d, { phase: 'lobby', ballot: null, notice: `人數不夠了，至少要 ${min} 人。等人到齊再開始。` });
+      return { events: [] };
+    }
+    if (!b.result) {
+      const hurried = this.hurry(now);
+      if (now < b.endsAt) return hurried ? { events: [] } : null;
+      this.close(now); return { events: [] };
+    }
+    if (now < b.result.startsAt) return null;
+    const n = this.here(now).length, e = this.byId[b.kind === 'game' ? b.result.id : b.gameId];
+    if (b.kind === 'mode') return this.deal(e.id, b.result.id, this.pickSeats(e, now), now);
+    if (this.fits(e, n)) this.openModes(e, now);
+    else { const x = this.engines.find(y => this.fits(y, n)); this.openModes(x, now, `現在 ${n} 人，${e.name}最多 ${e.maxPlayers} 人，改玩${x.name}`); }
+    return { events: [] };
+  }
+  // 人太多時，房主一定入座，其他人玩過比較少局的優先；座位順序盡量不變
+  pickSeats(e, now) {
+    const d = this.d, order = p => { const i = d.seats.indexOf(p); return i < 0 ? 100 + p : i; };
+    return this.here(now).sort((a, b) => (b.pid === d.hostId) - (a.pid === d.hostId) || a.played - b.played || order(a.pid) - order(b.pid))
+      .slice(0, e.maxPlayers).map(m => m.pid).sort((a, b) => order(a) - order(b));
+  }
+
+  // ---- 牌局 ----
+  deal(gameId, modeId, seats, now) {
+    const d = this.d, e = this.byId[gameId], mode = e.modes.find(m => m.id === modeId) ?? e.modes[0];
     let prev = null;
     const old = d.state && d.game === gameId && e.view(d.state, 0).result;
     if (old) {
       const w = seats.indexOf(d.seats[old.winner]);
-      if (w >= 0) prev = { winner: w, scores: seats.map(p => { const i = d.seats.indexOf(p); return i < 0 ? 0 : old.scores?.[i] ?? 0; }) };
+      prev = { winner: w < 0 ? null : w, scores: seats.map(p => { const i = d.seats.indexOf(p); return i < 0 ? 0 : old.scores?.[i] ?? 0; }) };
     }
-    const opt = { playerCount: seats.length, rules: { ...rules }, prev };
+    const opt = { playerCount: seats.length, rules: { ...mode.rules }, prev };
     if (this.rng) opt.rng = this.rng;
-    d.state = e.create(opt); d.game = gameId; d.rules = rules; d.seats = seats; d.phase = 'playing';
+    Object.assign(d, { state: e.create(opt), game: gameId, mode: mode.id, rules: mode.rules, seats, phase: 'playing', ballot: null, notice: '', roundNo: d.roundNo + 1 });
+    for (const p of seats) this.member(p).played++;
     this.after(now); return { ok: true, events: e.view(d.state, 0).notices ?? [] };
   }
   rematch(pid, now) {
     const d = this.d;
     if (pid !== d.hostId || d.phase !== 'over') return fail('等房主開下一局');
-    const e = this.byId[d.game], on = d.members.filter(m => m.connected).map(m => m.pid);
-    const seats = [...d.seats.filter(p => on.includes(p)), ...on.filter(p => !d.seats.includes(p))].slice(0, e.maxPlayers);
-    if (seats.length < e.minPlayers) return fail(`${e.name}至少要 ${e.minPlayers} 人`);
-    return this.deal(d.game, d.rules, seats, now);
+    const e = this.byId[d.game], seats = this.pickSeats(e, now);
+    if (seats.length < e.minPlayers) return fail(`${e.name}至少要 ${e.minPlayers} 人，現在 ${seats.length} 人`);
+    return this.deal(d.game, d.mode, seats, now);
   }
-  revote(pid, now) {
-    const d = this.d;
-    if (pid !== d.hostId || d.phase !== 'over') return fail('等房主決定');
-    d.phase = 'lobby'; d.since = now; for (const m of d.members) m.ready = false;
-    return { ok: true };
-  }
+  revote(pid, now) { return this.d.phase === 'over' ? this.start(pid, now) : fail('這局結束後才能重新投票'); }
   act(pid, raw, now) {
     const i = this.seatOf(pid);
     if (i < 0 || this.d.phase !== 'playing') return fail('現在不能出牌');
@@ -179,13 +210,13 @@ export class Room {
   }
   after(now) {
     const d = this.d, v = this.byId[d.game].view(d.state, 0);
-    const mark = v.turn + ':' + (v.window ? 'w' : '');
-    d.turn = mark; d.turnAt = now; // 只有成功的動作會走到這裡，重新計算發呆時間
+    d.turnAt = now; // 只有成功的動作會走到這裡，重新計算發呆時間
     if (v.phase === 'over') { d.phase = 'over'; d.members = d.members.filter(m => !m.gone || d.seats.includes(m.pid)); }
   }
   // 回傳 null 表示沒變化
   tick(now) {
     const d = this.d;
+    if (d.phase === 'voting') return this.tickVote(now);
     if (d.phase === 'lobby') {
       const n = d.members.length;
       d.members = d.members.filter(m => m.pid === d.hostId || (!m.gone && (m.connected || now - m.lostAt < LOBBY_DROP_MS)));
@@ -201,14 +232,22 @@ export class Room {
     return r;
   }
   lobbyFor(pid, now) {
-    const d = this.d, r = d.phase === 'lobby' ? this.results() : null;
+    const d = this.d, e = d.game && this.byId[d.game], idle = ['lobby', 'over'].includes(d.phase);
     return {
       t: 'lobby', code: d.code, phase: d.phase, me: pid, hostId: d.hostId, seats: d.seats,
-      members: d.members.map(m => ({ pid: m.pid, name: m.name, connected: m.connected, ready: m.ready, gone: !!m.gone })),
-      gameId: r ? r.gameId : d.game, rules: r ? r.rules : d.rules, gameTally: r?.game, tallies: r?.tallies,
-      startError: r ? this.startError(now) : null, forceIn: Math.max(0, FORCE_MS - (now - d.since)),
+      members: d.members.map(m => ({ pid: m.pid, name: m.name, avatar: m.avatar, connected: m.connected, gone: !!m.gone })),
+      gameId: d.game, rules: d.rules, modeId: d.mode, modeLabel: e?.modes.find(m => m.id === d.mode)?.label ?? '', roundNo: d.roundNo,
+      notice: d.notice, startError: idle ? this.startError() : null,
       nudgeIn: pid === d.hostId && d.phase === 'playing' ? this.nudgeIn(now) : null,
+      vote: d.phase === 'voting' ? this.voteFor(now) : null,
     };
+  }
+  voteFor(now) {
+    const b = this.d.ballot, r = b.result;
+    const options = b.kind === 'game' ? this.engines.map(e => ({ id: e.id, label: e.name, help: e.about ?? '', off: this.offReason(e.id, now) }))
+      : this.byId[b.gameId].modes.map(({ id, label, help }) => ({ id, label, help }));
+    return { ballot: b.id, round: b.round, kind: b.kind, gameId: b.gameId, note: b.note, options, votes: this.tallies(now),
+      remaining: Math.max(0, b.endsAt - now), result: r && { id: r.id, tied: r.tied, void: r.void, startsIn: Math.max(0, r.startsAt - now) } };
   }
   viewFor(pid, now) {
     const i = this.seatOf(pid); if (i < 0 || !this.d.state) return null;

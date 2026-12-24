@@ -1,19 +1,26 @@
-import { h, mount, toast, dialog } from './dom.js';
-import { showGuide, summary } from './rules.js';
+// 等候室：玩家就坐在桌邊，桌面中央放邀請。節點建一次，之後只更新內容。
+import './vote.css';
+import { h, toast, dialog } from './dom.js';
+import { showGuide } from './rules.js';
+import { getScene } from './scene.js';
 export function shareLink(code) { const u = new URL(location.href); u.searchParams.set('room', code); u.hash = ''; return u.href; }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('已複製連結'); } catch { dialog('邀請連結', h('p', {}, '請長按選取後複製：'), h('p', { class: 'link' }, text)); }
 }
+async function drawQr(c, code, width) {
+  try { const Q = (await import('qrcode')).default; await Q.toCanvas(c, shareLink(code), { width, margin: 2 }); return true; } catch { return false; }
+}
+const qrCanvas = () => h('canvas', { role: 'img', 'aria-label': '邀請連結 QR code' });
 async function qr(code) {
-  const c = h('canvas', { role: 'img', 'aria-label': '邀請連結 QR code' });
+  const c = qrCanvas();
   dialog(`房號 ${code}`, h('div', { class: 'qr' }, c, h('p', {}, '用手機相機掃描就能進房。')));
-  try { const Q = (await import('qrcode')).default; await Q.toCanvas(c, shareLink(code), { width: 240, margin: 2 }); } catch { toast('QR code 產生失敗，請改用複製連結'); }
+  if (!await drawQr(c, code, 240)) toast('QR code 產生失敗，請改用複製連結');
 }
 export function roomBar(app) {
-  const code = app.lobby.code;
+  const { code, phase } = app.lobby, plain = (t, f) => h('button', { class: 'plain', onclick: f }, t);
   return h('header', { class: 'bar' }, h('strong', { class: 'code', tid: 'room-code' }, code),
-    h('button', { class: 'plain', onclick: () => copy(shareLink(code)) }, '複製連結'), h('button', { class: 'plain', onclick: () => qr(code) }, 'QR code'),
-    h('button', { class: 'plain', onclick: () => app.leave() }, '離開'));
+    phase === 'lobby' && plain('規則說明', () => showGuide(app.engines)),
+    ['playing', 'over'].includes(phase) && [plain('複製連結', () => copy(shareLink(code))), plain('QR code', () => qr(code))], plain('離開', () => app.leave()));
 }
 // 小字說明目前走哪條線
 function netText(n) {
@@ -24,40 +31,41 @@ function netText(n) {
 }
 export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text)
   : app.status.net && h('p', { class: 'net', tid: 'net' }, netText(app.status.net));
+export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 export function memberList(app) {
   const l = app.lobby, host = l.me === l.hostId;
   return h('ul', { class: 'members' }, l.members.filter(m => !m.gone).map(m => h('li', { class: m.connected ? '' : 'off' },
-    h('b', {}, m.name), h('span', {}, [m.pid === l.me && '你', m.pid === l.hostId && '房主', !m.connected ? '斷線中' : l.phase === 'lobby' && (m.ready ? '投好了' : '投票中')].filter(Boolean).join('、')),
-    host && m.pid !== l.me && h('button', { class: 'plain', 'aria-label': `移出 ${m.name}`, onclick: () => { if (confirm(`要把 ${m.name} 移出房間嗎？`)) app.send({ t: 'kick', pid: m.pid }); } }, '移出'))));
+    h('b', {}, m.name), h('span', {}, [m.pid === l.me && '你', m.pid === l.hostId && '房主', !m.connected && '斷線中'].filter(Boolean).join('、')),
+    host && m.pid !== l.me && h('button', { class: 'plain', 'aria-label': `移出 ${m.name}`, onclick: e => { if (confirm(`要把 ${m.name} 移出房間嗎？`)) { app.send({ t: 'kick', pid: m.pid }); e.target.closest('li').remove(); } } }, '移出'))));
 }
-function choice(app, { tid, key, value, label, help, t }) {
-  const l = app.lobby, who = t.voters[value] || [], mine = who.includes(l.me), lead = t.winner === value;
-  const names = who.map(p => l.members.find(m => m.pid === p)?.name).filter(Boolean).join('、');
-  return h('button', { tid, class: `choice${mine ? ' mine' : ''}${lead ? ' lead' : ''}`, 'aria-pressed': String(mine), onclick: () => app.send({ t: 'vote', key, value }) },
-    h('span', { class: 'choice-top' }, h('b', {}, label), h('span', { class: 'votes' }, lead && h('em', {}, '目前採用'), ` ${t.counts[value]} 票`)),
-    help && h('small', {}, help), names && h('small', { class: 'who' }, names));
+let ui = null;
+export function clearLobby() { ui?.nodes.forEach(n => n.remove()); ui = null; }
+function build(app, sc, kind) {
+  clearLobby();
+  const l = app.lobby, host = l.me === l.hostId;
+  ui = { kind, code: l.code, me: l.me, sc, hint: h('p', { class: 'lb-hint', role: 'status' }) };
+  if (kind === 'wait') {
+    ui.nodes = [h('div', { class: 'lb lb-wait' }, ui.head = h('h1', {}), ui.hint)]; sc.center.append(ui.nodes[0]); return;
+  }
+  const c = qrCanvas(); drawQr(c, l.code, 320).then(ok => { if (!ok) c.remove(); });
+  ui.people = h('button', { class: 'lb-manage', tid: 'members', onclick: () => dialog('玩家', memberList(app)) });
+  const center = h('div', { class: 'lb' }, h('div', { class: 'lb-qr' }, c), h('div', { class: 'lb-text' }, h('p', {}, '房號'), h('strong', { class: 'code lb-code' }, l.code),
+    h('button', { onclick: () => copy(shareLink(l.code)) }, '複製連結'), ui.people));
+  ui.start = host && h('button', { tid: 'start-game', class: 'primary lb-start', onclick: () => app.send({ t: 'start' }) }, '開始遊戲');
+  const dock = h('div', { class: 'lb-dock' }, ui.hint, ui.start, h('p', { class: 'note' }, host ? '你的裝置負責發牌，技術上你能看到所有牌。玩的時候請讓這個網頁開著。' : '房主的裝置負責發牌，技術上房主能看到所有牌。'));
+  ui.nodes = [center, dock]; sc.center.append(center); sc.dock.append(dock);
 }
 export function renderLobby(app) {
-  const l = app.lobby, me = l.members.find(m => m.pid === l.me), host = l.me === l.hostId;
-  if (l.phase !== 'lobby') {
-    mount(roomBar(app), statusBar(app), h('main', { class: 'waiting' }, h('h1', {}, '這局打完就換你'), h('p', {}, '牌局正在進行。下一局開始時，你會自動入座；人數超過上限時要再等一局。'), memberList(app)));
+  const l = app.lobby, sc = getScene(app), kind = l.phase === 'lobby' ? 'lobby' : 'wait', host = l.me === l.hostId;
+  sc.update(app);
+  if (!ui || ui.sc !== sc || ui.kind !== kind || ui.code !== l.code || ui.me !== l.me || !ui.nodes[0].isConnected) build(app, sc, kind);
+  if (kind === 'wait') {
+    const over = l.phase === 'over';
+    put(ui.head, over ? '這局打完了' : '這局打完就換你');
+    put(ui.hint, over ? '房主按「再來一局」或「重新投票」後，你就會加入。' : '牌局正在進行。重新投票時你也能投，不用重新進房。');
     return;
   }
-  const e = app.engines.find(x => x.id === l.gameId), left = Math.max(0, app.forceAt - performance.now());
-  mount(roomBar(app), statusBar(app), h('main', { class: 'lobby' },
-    h('section', { class: 'people' }, h('h2', {}, `${l.members.length} 人在房裡`), memberList(app),
-      l.members.length < 2 && h('p', {}, '把連結傳給朋友，他們一進來就能投票。')),
-    h('section', { class: 'ballot' }, h('h2', {}, '玩哪個遊戲？'),
-      h('div', { class: 'choices games' }, app.engines.map(g => choice(app, { tid: `vote-game-${g.id}`, key: 'game', value: g.id, label: g.name, help: `${g.minPlayers} 到 ${g.maxPlayers} 人`, t: l.gameTally }))),
-      h('h2', {}, `${e.name}怎麼玩？`), h('p', {}, '選一套常見玩法，會一次投好所有規則。之後可以逐項改票。'),
-      h('div', { class: 'choices presets' }, e.presets.map(p => h('button', { tid: `preset-${p.id}`, class: 'choice', onclick: () => { app.send({ t: 'vote', key: `${e.id}.preset`, value: p.id }); toast(`已投給「${p.label}」整套規則`); } }, h('b', {}, p.label), h('small', {}, p.help)))),
-      e.rules.filter(r => !r.showIf || r.showIf(l.rules)).map(r => h('fieldset', {}, h('legend', {}, r.label), h('p', {}, r.help),
-        l.tallies[r.key].tied && h('p', { class: 'tie' }, '平手：以房主的票為準，房主沒投就用預設。'),
-        h('div', { class: 'choices' }, r.options.map(o => choice(app, { tid: `vote-${r.key}-${o.value}`, key: `${e.id}.${r.key}`, value: o.value, label: o.label, help: o.help, t: l.tallies[r.key] })))))),
-    h('section', { class: 'final' }, h('h2', {}, `會這樣玩：${e.name}`), summary(e, l.rules), h('button', { class: 'plain', onclick: () => showGuide(app.engines) }, '規則說明'),
-      host && h('p', { class: 'note' }, '你的裝置會負責發牌，技術上你能看到所有牌。牌局中請讓這個網頁保持開啟。'),
-      !host && h('p', { class: 'note' }, '房主的裝置會負責發牌，技術上房主能看到所有牌，請由信任的人開房。'))),
-  h('footer', { class: 'dock' }, h('p', {}, host ? (l.startError ? l.startError + (left > 0 && /投票完成/.test(l.startError) ? `，${Math.ceil(left / 1000)} 秒後可直接開始` : '') : '可以開始了') : me?.ready ? '等房主開始' : '投完票請按投票完成'),
-    h('div', { class: 'row' }, h('button', { tid: 'ready', class: me?.ready ? '' : 'primary', 'aria-pressed': String(!!me?.ready), onclick: () => app.send({ t: 'ready', ready: !me?.ready }) }, me?.ready ? '改票' : '投票完成'),
-      host && h('button', { tid: 'start', class: me?.ready ? 'primary' : '', disabled: !!l.startError, onclick: () => app.send({ t: 'start' }) }, '開始發牌'))));
+  put(ui.people, `玩家名單（${l.members.filter(m => !m.gone).length} 人）`);
+  put(ui.hint, l.notice || (l.startError ? `${l.startError}${host ? '。把連結傳給朋友吧。' : ''}` : host ? '人到齊就開始，接著大家一起投票。' : '等房主按「開始遊戲」，接著大家一起投票。'));
+  if (ui.start) ui.start.disabled = !!l.startError;
 }

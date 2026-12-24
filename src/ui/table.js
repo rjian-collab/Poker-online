@@ -1,80 +1,286 @@
-import { h, mount, toast } from './dom.js';
-import { card, back, face, tone, cardName, rankText, sortHand } from './cards.js';
-import { roomBar, statusBar, memberList } from './lobby.js';
+import { h, toast, dialog } from './dom.js';
+import { card, back, cardName, rankText, SUIT } from './cards.js';
+import { rankOf, suitOf } from '../engine/cards.js';
+import { getScene, slot } from './scene.js';
+import { callout, comboTier } from './callout.js';
 import { showCurrent } from './rules.js';
 import { jokerText, legalReason, reading, suggest } from '../engine/bigtwo.js';
+import { createHand, arrange, KINDS, kindText } from './hand.js';
+import { go, halt, flip, riffle, reduced, Scene, BOTH } from './motion.js';
 
-function handEl(app, v) {
-  const cards = sortHand(v.hand, v.game, app.sort), W = Math.min(innerWidth, 1000) - 32, wide = innerWidth >= 700;
-  const cw = wide ? 78 : 58, min = wide ? 36 : 30, per = Math.max(1, Math.floor((W - cw) / min) + 1), rows = Math.ceil(cards.length / per) || 1, size = Math.ceil(cards.length / rows);
-  return h('div', { class: 'hand', role: 'group', 'aria-label': `你的手牌，${cards.length} 張` }, Array.from({ length: rows }, (_, r) => {
-    const row = cards.slice(r * size, (r + 1) * size), step = row.length > 1 ? Math.min(cw * .72, (W - cw) / (row.length - 1)) : cw;
-    return h('div', { class: 'hand-row', style: `--step:${step}px` }, row.map((id, i) => {
-      const x = i - (row.length - 1) / 2, on = app.selected.has(id);
-      return h('button', { tid: 'hand-card', 'data-card': id, class: `card ${tone(id)}${on ? ' on' : ''}`, 'aria-pressed': String(on), 'aria-label': cardName(id), style: `--r:${x * .9}deg;--y:${x * x * .45}px`,
-        onclick: () => { on ? app.selected.delete(id) : app.selected.add(id); app.render(); } }, ...face(id));
-    }));
-  }));
+let S = null; // 目前這張牌桌：持久節點與動畫狀態
+const HOLD = 1300; // 質疑翻牌後停留多久再收牌
+const rnd = (id, k = 1) => { let n = 7 * k; for (const c of String(id)) n = (n * 31 + c.charCodeAt(0)) % 9973; return n / 9973 * 2 - 1; };
+const store = {
+  key: app => `rj-hand:${app.lobby.code}:${app.lobby.roundNo ?? 0}`,
+  read(app) { try { return JSON.parse(sessionStorage.getItem(this.key(app))); } catch { return null; } },
+  write(app, v) {
+    try {
+      const k = this.key(app); sessionStorage.setItem(k, JSON.stringify(v));
+      for (const x of Object.keys(sessionStorage)) if (x.startsWith('rj-hand:') && x !== k) sessionStorage.removeItem(x);
+    } catch { /* 無痕模式可能不給存 */ }
+  },
+};
+const fresh = v => v.phase === 'playing' && (v.game === 'bluff' ? !v.lastPlay && !v.window && !v.reveal && !v.pile && !v.discard : !v.table && !v.passed.some(Boolean) && v.notices?.length > 0);
+const save = () => S.hand && store.write(S.app, { order: S.hand.order, kind: S.kind, open: S.hand.open });
+
+const ICON = { sort: 'M4 6h7M4 12h5M4 18h3M17 5v13M13.5 14.500L17 18l3.5-3.5', shut: 'M5 9l7 7 7-7', open: 'M5 15l7-7 7 7', log: 'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1', rule: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1ZM12 6v14' };
+const tool = (icon, text, props) => { const b = h('button', { class: 'tool', ...props }, h('span', {}, text)); b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[icon]}"/></svg>`); return b; };
+
+function build(app) {
+  const sc = getScene(app), el = { arena: sc.arena, layer: sc.layer };
+  el.info = h('div', { class: 'felt-info' }, el.head = h('div', { class: 'head' }), el.spot = h('div', { class: 'spot' }), el.sub = h('div', { class: 'sub' }), el.foot = h('div', { class: 'foot' }));
+  el.tools = h('div', { class: 'tools' }); el.box = h('div', { class: 'hand', role: 'group' }); el.controls = h('div', { class: 'play-dock' }); el.live = h('p', { class: 'sr', role: 'status' }); el.over = h('div', { class: 'over-slot' });
+  sc.center.append(el.info); sc.dock.before(el.tools, el.box); sc.dock.append(el.controls); sc.root.append(el.live, el.over);
+  S = { app, sc, root: sc.root, el, view: null, round: undefined, kind: 'rank', cur: null, aside: null, pile: [], gone: new Set(), scene: null, bubbles: new Set(), n: 0 };
+  S.hand = createHand(el.box, el.live, { makeCard: id => card(id), makeBack: back, cardName, onSelect: () => { paintTools(); paintControls(); save(); }, onSave: save });
+  S.skip = () => S?.scene?.skippable && S.scene.finish();
+  sc.root.addEventListener('pointerdown', S.skip, true); addEventListener('keydown', S.skip, true);
+  S.ro = new ResizeObserver(() => { if (S?.view) { size(); S.hand.resize(); regroup(0); } }); S.ro.observe(sc.root); S.ro.observe(el.spot);
+  sc.onTable(unmountTable);
 }
-function seats(app, v, name) {
-  const n = v.counts.length;
-  return h('ol', { class: 'seats' }, Array.from({ length: n - 1 }, (_, k) => (v.me + k + 1) % n).map(i => {
-    const m = app.lobby.members.find(x => x.pid === app.lobby.seats[i]), turn = v.phase === 'playing' && v.turn === i && !v.window;
-    return h('li', { class: `${turn ? 'turn' : ''}${m?.connected ? '' : ' off'}`, 'aria-current': turn ? 'true' : null }, h('b', {}, name(i)), v.dealer === i && h('small', { class: 'dealer', tid: 'dealer' }, '發牌者'), h('span', { class: 'left' }, String(v.counts[i]), h('small', {}, '張')),
-      h('small', {}, !m?.connected ? '斷線，稍後代打' : turn ? '輪到他們' : v.passed?.[i] ? '不出' : ''));
-  }));
+/** 離開牌局時收掉手牌、桌上的牌與所有計時器；場景與座位留著。重複呼叫沒有關係。 */
+export function unmountTable() {
+  if (!S) return;
+  const s = S; s.scene?.finish(); s.call?.(); clearLayer(); S = null;
+  clearTimeout(s.overTimer); s.bubbles.forEach(clearTimeout); s.gone.forEach(clearTimeout); s.ro.disconnect();
+  s.root.removeEventListener('pointerdown', s.skip, true); removeEventListener('keydown', s.skip, true); s.root.classList.remove('my-turn');
+  s.hand.destroy(); for (const k of ['info', 'tools', 'box', 'controls', 'live', 'over']) s.el[k].remove();
 }
-function middle(app, v, name) {
-  if (v.game === 'bigtwo') return [v.table
-    ? [h('p', {}, `${name(v.table.player)}出了${v.table.combo?.label || ''}`), h('div', { class: 'played' }, v.table.cards.map(c => card(c))), v.table.as && h('p', { tid: 'joker-as' }, jokerText(v.table.as))]
-    : h('p', { class: 'big' }, v.turn === v.me ? '你先出，什麼牌型都可以' : `等${name(v.turn)}領出`),
-    v.notices?.length > 0 && h('ul', { class: 'notices', tid: 'notices' }, v.notices.map(x => h('li', {}, x.text.replace(/\{p(\d+)\}/g, (_, i) => name(+i)))))];
-  const p = v.lastPlay, r = v.reveal;
-  return [
-    r && h('div', { class: `reveal ${r.honest ? 'honest' : 'lie'}` }, h('p', { class: 'big' }, r.honest ? `${name(r.player)}說的是真的` : `${name(r.player)}在吹牛！`), h('div', { class: 'played' }, r.cards.map(c => card(c))), h('p', {}, r.loser === null || r.loser === undefined ? '' : `${name(r.loser)}收牌`)),
-    !r && p && [h('p', {}, `${name(p.player)}說`), h('p', { class: 'claim' }, `${p.count} 張 ${rankText(p.claim)}`)],
-    !r && !p && h('p', { class: 'big' }, v.turn === v.me ? '你先出，選牌再喊點數' : `等${name(v.turn)}先出`),
-    h('div', { class: 'pile' }, v.pile > 0 && Array.from({ length: Math.min(5, v.pile) }, back), h('span', {}, `桌上 ${v.pile} 張`)),
-    v.window && h('div', { class: 'timer' }, h('i', {}), h('span', {})),
-  ];
+function size() {
+  const { arena, spot, layer } = S.el, H = spot.clientHeight;
+  S.tw = arena.clientWidth >= 700 ? (H < 130 ? 58 : H < 230 ? 74 : 92) : H < 100 ? 48 : H < 150 ? 56 : 64; layer.style.setProperty('--w', `${S.tw}px`);
 }
-function controls(app, v) {
-  const act = action => app.send({ t: 'act', action }), sel = [...app.selected], mine = v.turn === v.me;
-  const pass = h('button', { tid: 'pass', disabled: !mine || !v.canPass || !!v.window, onclick: () => act({ type: 'pass' }) }, v.game === 'bluff' ? '跳過' : '不出');
-  const sort = h('button', { class: 'plain', onclick: () => { app.sort = app.sort === 'rank' ? 'suit' : 'rank'; app.render(); } }, app.sort === 'rank' ? '改依花色排' : '改依點數排');
+const center = el => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height }; };
+const pick = ({ x, y }) => ({ x, y });
+const seat = i => S.sc.seat(S.app.lobby.seats[i]);
+const seatAt = i => i === S.view.me || !seat(i) ? { ...pick(center(S.el.box)), s: .8 } : { ...pick(center(seat(i).backs)), s: .42, r: 0 };
+function counts(list) { list.forEach((c, i) => { const s = seat(i); if (s) { s.num.textContent = c; s.backs.dataset.n = Math.min(3, c); } }); }
+// ---- 桌面中央的牌 ----
+/** fl 可以是手牌帶過來的牌面；down 表示蓋著。 */
+function piece(id, { fl, down } = {}) {
+  const el = h('span', { class: 'pc' });
+  if (fl) fl.querySelector('.card')?.classList.remove('on'); else { fl = h('span', { class: 'fl' }, id && card(id)); if (down) fl.append(back()); }
+  el.append(fl); S.el.layer.append(el); return el;
+}
+function slots(n, where, key = '') {
+  const c = center(S.el.spot), w = S.tw, H = w * 1.4, up = Math.min(H * .55, Math.max(0, c.h - H * .9)), step = Math.min(w * .62, n > 1 ? (c.w - w - 6) / (n - 1) : 0);
+  const base = { x: c.x, y: c.y + up * .28 }, small = where === 'aside';
+  return Array.from({ length: n }, (_, i) => {
+    const d = i - (n - 1) / 2, t = rnd(key, 3) * 4;
+    if (where === 'pile') return { x: base.x + rnd(key + i, 5) * w * .3, y: base.y - w * .1 + rnd(key + i, 9) * w * .16, r: rnd(key + i, 13) * 38 };
+    if (where === 'last') return { x: base.x + d * Math.min(w * .42, step), y: base.y + w * .16 + Math.abs(d) * 2, r: d * 5 + rnd(key, 3) * 5 };
+    if (small) return { x: base.x - w * .5 + d * step * .7, y: base.y - H * .5 - up * .2, r: -5 + d, s: .72 };
+    return { x: base.x + d * step, y: base.y + d * t * .5 + rnd(key + i, 2) * 2, r: t + rnd(key + i) * 3 };
+  });
+}
+function regroup(dur = 260, only) {
+  for (const [g, w] of [[S.aside, 'aside'], [S.cur, 'cur'], [S.show, 'cur']]) if (g && (!only || only === g)) slots(g.els.length, w, g.key).forEach((p, i) => go(g.els[i], p, { dur }));
+  for (const g of S.pile) { const p = slots(g.els.length, g === S.pile.at(-1) && g.last ? 'last' : 'pile', g.key); g.els.forEach((el, i) => go(el, p[i], { dur })); }
+}
+function later(ms, fn) { const id = setTimeout(() => { S?.gone.delete(id); fn(); }, reduced() ? 0 : ms); S.gone.add(id); }
+/** 收走一疊：先攏在一起，再滑到 to；to 省略時滑出桌邊。 */
+function sweep(els, to, { delay = 0 } = {}) {
+  if (!els.length) return;
+  const c = center(S.el.spot), out = to || { x: innerWidth + 90, y: c.y - 60, r: 40, s: .8 };
+  els.forEach((el, i) => { const a = go(el, out, { dur: 480, delay: delay + Math.min(i, 12) * 14, ease: BOTH, via: { x: c.x + rnd(i) * 4, y: c.y - i * .4, r: rnd(i, 3) * 6 } }); if (!a) el.remove(); });
+  later(delay + 660, () => els.forEach(x => x.remove()));
+}
+const clearLayer = () => { S.cur = S.aside = S.show = null; S.pile = []; for (const e of S.el.layer.querySelectorAll('.pc,.bubble,.banner')) { halt(e); e.remove(); } };
+function bubble(i, text) {
+  const c = i === S.view.me || !seat(i) ? { x: innerWidth / 2, y: S.el.tools.getBoundingClientRect().top - 6 } : center(seat(i).li), el = h('span', { class: 'bubble' }, text);
+  S.el.layer.append(el);
+  const x = Math.max(50, Math.min(innerWidth - 50, c.x)), y = i === S.view.me ? c.y : c.y - 8;
+  go(el, { x, y }, { from: { x, y: y + 10, s: .5 }, dur: 220 });
+  const id = setTimeout(() => { S?.bubbles.delete(id); el.remove(); }, 1300); S.bubbles.add(id);
+}
+/** 出牌：自己的從手牌位置、別人的從座位飛到中央。down 蓋著飛，否則途中翻面。 */
+function throwCards(i, ids, gone, { down, where, key, still }) {
+  const n = ids.length, to = slots(n, where, key), mine = i === S.view.me, k = S.hand.cw / S.tw;
+  return ids.map((id, j) => {
+    const g = gone?.[id], el = piece(id, { fl: g?.fl, down: !g && !still && !mine || down && !g }), from = g ? { ...g.pose, s: k } : { ...seatAt(i), r: rnd(j, 7) * 20 };
+    go(el, to[j], still ? { dur: 0 } : { from, dur: 400, delay: j * 38 });
+    if (down && g) flip(el, back, { up: false, delay: 40, dur: 180 }); else if (!down && !g && !still) flip(el, back, { delay: 110 + j * 38, dur: 200 });
+    return el;
+  });
+}
+function bigtwo(v, p, gone) {
+  const key = t => t ? t.player + t.cards.join() : '', a = key(p?.table), b = key(v.table);
+  if (S.cur?.key === b || (!S.cur && !b)) return;
+  if (!v.table) { sweep([...S.aside?.els ?? [], ...S.cur.els]); S.aside = S.cur = null; return; }
+  if (S.aside) { const old = S.aside.els; old.forEach(e => go(e, { ...slots(1, 'aside', 'x')[0], s: .5 }, { dur: 260 })); later(260, () => old.forEach(e => e.remove())); }
+  S.aside = S.cur; S.aside?.els.forEach(e => e.classList.add('dim')); regroup(300, S.aside);
+  // 順照連號順序擺，A2345 不會排成 345A2
+  const t = v.table, seq = c => { const r = 'A23456789TJQK'.indexOf(rankOf(t.as?.[c] ?? c)); return !r && t.combo?.key?.endsWith('–A') ? 13 : r; };
+  const ids = /straight/.test(t.combo?.type) ? [...t.cards].sort((x, y) => seq(x) - seq(y)) : t.cards;
+  S.cur = { key: b, els: throwCards(v.table.player, ids, gone, { where: 'cur', key: b, still: !p || a === b }) };
+  const c = v.table.combo; if (p && c) shout(v.table.player, comboTier(c.type), '使用了', `${c.key ?? ''} ${c.label}`.trim(), S.cur.els, ids);
+}
+/** 出牌字幕：下一手出來時，前一個立刻讓位。 */
+function shout(i, tier, verb, text, els, ids) {
+  S.call?.(); const c = center(S.el.spot), low = S.view.game === 'bluff';
+  const box = { x: innerWidth / 2, y: tier > 3 ? Math.max(S.el.arena.getBoundingClientRect().top + 44, c.y - S.tw * .7 - (innerWidth < 700 ? 54 : 80)) : Math.max(S.el.spot.getBoundingClientRect().top + 14, c.y - (low ? 0 : S.tw * 1.2)), cards: { x: c.x, y: c.y } };
+  S.callEnd = performance.now() + 260 + callout.time[tier]; S.call = callout(S.el.layer, S.el.arena, { tier, who: S.app.seatName(i), verb, text, box, els, ids, delay: 260 });
+}
+function bluff(v, p, gone) {
+  const size = () => S.pile.reduce((n, g) => n + g.els.length, 0), news = v.reveal && JSON.stringify(v.reveal) !== JSON.stringify(p?.reveal) && p;
+  const lp = v.lastPlay || (news && !p.lastPlay ? { player: v.reveal.player, count: v.reveal.cards.length } : null);
+  if (p && lp && (v.pile > p.pile || (news && !p.lastPlay))) {
+    const mine = Object.keys(gone || {}), key = `p${S.n++}`, ids = mine.length === lp.count ? mine : Array(lp.count).fill(null);
+    S.pile.push({ key, last: true, els: throwCards(lp.player, ids, gone, { down: true, where: 'last', key }) }); regroup(260);
+    if (v.lastPlay) shout(lp.player, lp.count > 3 ? 3 : lp.count > 2 ? 2 : 1, '喊了', `${lp.count} 張 ${rankText(v.lastPlay.claim)}`);
+  }
+  if (news) return reveal(v);
+  if (!p || size() !== v.pile) {
+    if (v.pile < size()) { sweep(S.pile.flatMap(g => g.els)); S.pile = []; }
+    for (let k = size(); k < v.pile; k++) { const key = `p${S.n++}`, el = piece(null, { down: true }); go(el, slots(1, 'pile', key)[0], { dur: 0 }); S.pile.push({ key, els: [el] }); }
+  }
+}
+function reveal(v) {
+  const r = v.reveal, g = S.pile.pop(), rest = S.pile.flatMap(x => x.els), n = r.cards.length, light = v.pile > 0;
+  g?.els.forEach(e => e.remove());
+  const spread = slots(n, 'cur', 'rv'), up = r.cards.map((id, i) => { const el = piece(id, { down: true }); go(el, spread[i], { from: slots(n, 'last', g?.key ?? '')[i], dur: 260 }); flip(el, back, { delay: 160 + i * 70, dur: 260 }); return el; });
+  S.show = { key: 'rv', els: up };
+  const all = light ? up : [...rest, ...up]; if (!light) S.pile = [];
+  if (S.pile.length) S.pile.at(-1).last = false;
+  const sc = S.scene = new Scene(() => {
+    if (!S) return; if (S.scene === sc) S.scene = null; S.show = null;
+    if (r.loser === null || r.loser === undefined) return sweep(all);
+    if (r.loser === v.me) { all.forEach(e => e.remove()); if (sc.cut) S.hand.settle(); } else sweep(all, seatAt(r.loser));
+    counts(S.view.counts);
+  });
+  if (r.loser != null && r.loser !== v.me && seat(r.loser)) seat(r.loser).num.textContent = v.counts[r.loser] - all.length;
+  sc.at(HOLD, () => sc.finish());
+}
+// ---- 洗牌與發牌 ----
+function dealRound(v) {
+  const n = v.counts.length, w = S.tw, c = center(S.el.spot), at = { x: c.x, y: c.y }, draws = (v.notices || []).filter(x => x.type === 'draw'), again = (v.notices || []).filter(x => x.type === 'redeal');
+  const dealer = v.dealer ?? (v.turn + n - 1) % n, extra = Array(n).fill(0); draws.forEach(d => { extra[d.player] = d.count; });
+  S.dealing = true; S.el.box.classList.add('wait'); counts(Array(n).fill(0));
+  const flat = () => { const e = piece(null, { down: true }); e.classList.add('flat'); return e; }, temp = [], sc = S.scene = new Scene(() => {
+    S.dealing = false; if (S.scene === sc) S.scene = null;
+    temp.forEach(e => e.remove()); S.el.box.classList.remove('wait', 'flat'); S.hand.settle(); counts(S.view.counts); paintFoot();
+  }); sc.skippable = true;
+  const shuffle = () => { const els = Array.from({ length: 18 }, flat); temp.push(...els); riffle(els, at, w); sc.at(1190, () => els.forEach(e => e.remove())); };
+  let t = 60; sc.at(t, shuffle); t += 1210;
+  for (const x of again.slice(0, 1)) {
+    sc.at(t, () => { const b = h('span', { class: 'banner' }, x.text.includes('四張 2') ? '四張 2，重洗' : '補牌的牌被蓋住，重洗'); b.style.top = `${c.y - w * 1.15}px`; S.el.layer.append(b); temp.push(b); shuffle(); }); t += 1210;
+  }
+  sc.at(t, () => {
+    const base = v.counts.map((x, i) => x - extra[i]), total = base.reduce((a, b) => a + b, 0), gap = Math.min(52, (draws.length ? 1450 : 1850) / total), turn = [], got = Array(n).fill(0);
+    for (let i = (dealer + 1) % n; turn.length < total; i = (i + 1) % n) if (got[i] < base[i]) { got[i]++; turn.push(i); }
+    const mine = turn.flatMap((p, k) => p === v.me ? [k * gap] : []), end = total * gap + 260, more = [], fall = turn.map((p, k) => [p, k * gap + 260]);
+    draws.forEach(d => { for (let k = 0; k < d.count; k++) more.push(d.player); }); more.forEach((p, k) => fall.push([p, end + 420 + k * 260]));
+    // 引擎沒有說補到哪一張，補牌以自己手牌的最後幾張代表
+    const own = more.flatMap((p, k) => p === v.me ? [end + 120 + k * 260] : []);
+    temp.forEach(e => e.classList.contains('banner') && e.remove()); S.el.box.classList.remove('wait'); S.el.box.classList.add('flat');
+    S.hand.deal({ ...at, s: w / S.hand.cw }, (_, i) => i < mine.length ? mine[i] : own[i - mine.length] ?? 0);
+    const send = (p, d) => { const el = flat(); temp.push(el); const a = go(el, { ...seatAt(p), r: rnd(d) * 30 }, { from: { ...at, r: 0 }, delay: d, dur: 300 }); a?.addEventListener('finish', () => el.remove()); };
+    for (let k = turn.length - 1; k >= 0; k--) if (turn[k] !== v.me) send(turn[k], k * gap);
+    more.forEach((p, k) => p !== v.me && send(p, end + 120 + k * 260));
+    const t0 = performance.now(); sc.every(70, () => { const now = performance.now() - t0, c = Array(n).fill(0); for (const [p, d] of fall) if (d <= now) c[p]++; counts(c); });
+    sc.at((more.length ? end + 420 + (more.length - 1) * 260 : end) + 260, () => sc.finish());
+  });
+}
+// ---- 文字與按鈕 ----
+const short = id => id[0] === 'X' ? '鬼牌' : SUIT[suitOf(id)] + rankText(rankOf(id));
+const act = action => S.app.send({ t: 'act', action });
+function words(v, name) {
+  const { head, sub } = S.el, say = [], under = [];
   if (v.game === 'bigtwo') {
-    const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，請選牌' : legalReason(v, sel), as = why ? '' : jokerText(reading(v, sel)?.as);
-    return [h('p', { class: 'why', role: 'status' }, why || (as ? `可以出，${as}` : '可以出')), h('div', { class: 'row' }, sort,
-      h('button', { tid: 'hint', disabled: !mine, onclick: () => { const s = suggest(v); app.selected = new Set(s || []); app.render(); if (!s) toast('沒有能出的牌，可以按「不出」'); } }, '提示'), pass,
-      h('button', { tid: 'play', class: 'primary', disabled: !!why, onclick: () => act({ type: 'play', cards: sel }) }, sel.length ? `出 ${sel.length} 張` : '出牌'))];
+    if (v.table) { under.push(h('p', {}, `${name(v.table.player)}：${v.table.combo?.key ?? ''} ${v.table.combo?.label || ''}`)); if (v.table.as) under.push(h('p', { tid: 'joker-as' }, h('small', {}, jokerText(v.table.as)))); }
+    else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, v.turn !== v.me ? `等${name(v.turn)}先出` : v.mustInclude ? `你先出，要包含${cardName(v.mustInclude)}` : '你先出，什麼牌型都可以'));
+  } else {
+    const p = v.lastPlay, r = v.reveal;
+    if (r) { say.push(h('p', { class: 'lead' }, h('span', { class: r.honest ? '' : 'lie' }, r.honest ? `${name(r.player)}說的是真的` : `${name(r.player)}在吹牛！`))); under.push(h('p', {}, h('small', {}, `喊 ${r.cards.length} 張 ${rankText(r.claim)}，翻開 ${r.cards.map(short).join(' ')}`)), r.loser != null && h('p', {}, `${name(r.loser)}收牌`)); }
+    else if (p) say.push(h('p', {}, `${name(p.player)}說`), h('p', { class: 'claim' }, `${p.count} 張 ${rankText(p.claim)}`));
+    else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, v.turn === v.me ? '你先出，選牌再喊點數' : `等${name(v.turn)}先出`));
+    if (v.window) under.push(h('div', { class: 'timer' }, h('i', {}), h('span', {})));
+    if (v.pile) under.push(h('p', {}, h('small', {}, `桌上 ${v.pile} 張`)));
   }
-  if (v.window) {
-    const trusted = v.window.trusted?.includes(v.me);
-    return [h('p', { class: 'why', role: 'status' }, v.canChallenge && !trusted ? '你相信嗎？' : v.window.player === v.me ? '看有沒有人要抓你' : trusted ? '你選擇相信，等其他人' : '等其他人決定'),
-      v.canChallenge && !trusted && h('div', { class: 'row duel' }, h('button', { tid: 'trust', onclick: () => act({ type: 'trust' }) }, '相信'), h('button', { tid: 'challenge', class: 'danger', onclick: () => act({ type: 'challenge' }) }, '抓！'))];
-  }
-  const claims = v.allowedClaims || [];
-  if (!claims.includes(app.claim)) app.claim = claims.length === 1 ? claims[0] : null;
-  const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，選幾張蓋著出' : !app.claim ? '選一個要喊的點數' : `會喊「${sel.length} 張 ${rankText(app.claim)}」`;
-  return [h('p', { class: 'why', role: 'status' }, why),
-    mine && h('div', { class: 'claims', role: 'group', 'aria-label': '要喊的點數' }, claims.map(c => h('button', { tid: `claim-${c}`, class: c === app.claim ? 'on' : '', 'aria-pressed': String(c === app.claim), onclick: () => { app.claim = c; app.render(); } }, rankText(c)))),
-    h('div', { class: 'row' }, sort, pass, h('button', { tid: 'play', class: 'primary', disabled: !mine || !sel.length || !app.claim, onclick: () => act({ type: 'play', cards: sel, claim: app.claim }) }, '蓋牌出'))];
+  slot(head, say.filter(Boolean).map(e => e.outerHTML).join(), () => say); slot(sub, under.filter(Boolean).map(e => e.outerHTML).join(), () => under);
 }
-function over(app, v, name) {
+function paintFoot() {
+  const { app } = S, v = S.view, name = i => app.seatName(i), text = x => x.text.replace(/\{p(\d+)\}/g, (_, i) => name(+i)), notes = v.phase === 'playing' && !v.table ? v.notices || [] : [], told = notes.map(x => text(x)), nudge = app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me;
+  const log = app.log.filter(t => !told.includes(t)).slice(v.reveal ? 9e9 : -2);
+  slot(S.el.foot, JSON.stringify([notes, log, nudge && v.turn, app.lobby.members.map(m => m.name)]), () => [
+    nudge && h('button', { tid: 'nudge', class: 'nudge', hidden: performance.now() < app.nudgeAt, onclick: () => app.send({ t: 'nudge' }) }, `幫 ${name(v.turn)} 代打這一手`),
+    notes.length > 0 && h('ul', { class: 'notices', tid: 'notices' }, notes.map(x => h('li', {}, text(x)))),
+    h('ul', { class: 'log', 'aria-live': 'polite' }, (notes.length ? log.slice(-1) : log).map(t => h('li', {}, t)))]);
+  const n = S.el.foot.querySelector('.nudge'); if (n) n.hidden = performance.now() < app.nudgeAt;
+}
+function paintTools() {
+  const { app, hand } = S, v = S.view, next = KINDS[(KINDS.indexOf(S.kind) + 1) % 3];
+  slot(S.el.tools, `${v.phase}${next}${hand.open}${v.hand.length > 1}`, () => [
+    v.phase === 'playing' && [tool('sort', `依${kindText(next)}排`, { tid: 'sort', 'aria-label': `理牌：依${kindText(next)}`, disabled: v.hand.length < 2, onclick: () => { S.scene?.finish(); S.kind = next; hand.sort(arrange(hand.order, S.view.game, next, S.view.rules), kindText(next)); paintTools(); } }),
+      tool(hand.open ? 'shut' : 'open', hand.open ? '收合' : '展開', { tid: 'fan', 'aria-expanded': String(hand.open), 'aria-label': hand.open ? '收合手牌' : '展開手牌', onclick: () => hand.setOpen(!hand.open) })],
+    tool('log', '紀錄', { style: 'margin-left:auto', tid: 'log', onclick: () => dialog('出牌紀錄', app.log.length ? h('ol', { class: 'log-all' }, app.log.map(t => h('li', {}, t))) : h('p', {}, '還沒有人出牌。')) }),
+    tool('rule', '規則', { tid: 'rules', 'aria-label': '本局規則', onclick: () => showCurrent(app.engines.find(x => x.id === S.view.game), app.lobby.rules ?? S.view.rules, app.lobby) })]);
+}
+function paintControls() {
+  const { app } = S, v = S.view, sel = [...app.selected], mine = v.turn === v.me, claims = v.allowedClaims || [];
+  if (v.game === 'bluff' && !claims.includes(app.claim)) app.claim = claims.length === 1 ? claims[0] : null;
+  slot(S.el.controls, JSON.stringify([v.phase, v.turn, v.window && [v.window.player, v.window.trusted], v.canPass, v.canChallenge, claims, app.claim, sel, v.table, v.mustInclude, v.hand.length]), () => {
+    if (v.phase !== 'playing') return h('p', { class: 'why' }, '這局結束了');
+    const pass = h('button', { tid: 'pass', disabled: !mine || !v.canPass || !!v.window, onclick: () => act({ type: 'pass' }) }, v.game === 'bluff' ? '跳過' : '不出');
+    if (v.game === 'bigtwo') {
+      const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，請選牌' : legalReason(v, sel), as = why ? '' : jokerText(reading(v, sel)?.as);
+      return [h('p', { class: 'why', role: 'status' }, why || (as ? `可以出，${as}` : `可以出：${reading(v, sel)?.label ?? ''}`)), h('div', { class: 'row' },
+        h('button', { tid: 'hint', disabled: !mine, onclick: () => { const s = suggest(S.view); app.selected = new Set(s || []); S.hand.setOpen(true); S.hand.refresh(app.selected); paintControls(); if (!s) toast('沒有能出的牌，可以按「不出」'); } }, '提示'), pass,
+        h('button', { tid: 'play', class: 'primary', disabled: !!why, onclick: () => act({ type: 'play', cards: [...app.selected] }) }, sel.length ? `出 ${sel.length} 張` : '出牌'))];
+    }
+    if (v.window) {
+      const trusted = v.window.trusted?.includes(v.me);
+      return [h('p', { class: 'why', role: 'status' }, v.canChallenge && !trusted ? '你相信嗎？' : v.window.player === v.me ? '看有沒有人要抓你' : trusted ? '你選擇相信，等其他人' : '等其他人決定'),
+        v.canChallenge && !trusted && h('div', { class: 'row duel' }, h('button', { tid: 'trust', onclick: () => act({ type: 'trust' }) }, '相信'), h('button', { tid: 'challenge', class: 'danger', onclick: () => act({ type: 'challenge' }) }, '抓！'))];
+    }
+    const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，選幾張蓋著出' : !app.claim ? '選一個要喊的點數' : `會喊「${sel.length} 張 ${rankText(app.claim)}」`;
+    return [h('p', { class: 'why', role: 'status' }, why),
+      mine && h('div', { class: `claims${claims.length < 5 ? ' few' : ''}`, role: 'group', 'aria-label': '要喊的點數' }, claims.map(c => h('button', { tid: `claim-${c}`, class: c === app.claim ? 'on' : '', 'aria-pressed': String(c === app.claim), onclick: () => { app.claim = c; paintControls(); } }, rankText(c)))),
+      h('div', { class: 'row' }, pass, h('button', { tid: 'play', class: 'primary', disabled: !mine || !sel.length || !app.claim, onclick: () => act({ type: 'play', cards: [...app.selected], claim: app.claim }) }, '蓋牌出'))];
+  });
+}
+function paintOver(v, name) {
+  const { app } = S;
+  if (v.phase !== 'over' || app.lobby.phase === 'playing') { clearTimeout(S.overTimer); S.overTimer = null; S.el.over._key = ''; S.el.over.replaceChildren(); return; }
+  if (S.overTimer) return;
   const r = v.result, host = app.lobby.me === app.lobby.hostId, order = r.scores.map((_, i) => i).sort((a, b) => r.delta[b] - r.delta[a]);
-  return h('section', { class: 'over' }, h('h1', {}, r.winner === v.me ? '你贏了' : `${name(r.winner)}贏了`),
+  slot(S.el.over, JSON.stringify([r, host, app.lobby.members]), () => h('section', { class: 'over', tid: 'result', role: 'dialog', 'aria-label': '這局結果' }, h('h1', {}, r.winner === v.me ? '你贏了' : `${name(r.winner)}贏了`),
     h('table', {}, h('thead', {}, h('tr', {}, ['玩家', '這局', '累計'].map(t => h('th', {}, t)))), h('tbody', {}, order.map(i => h('tr', {}, h('th', {}, name(i)), h('td', {}, `${r.delta[i] > 0 ? '+' : ''}${r.delta[i]}`), h('td', {}, String(r.scores[i])))))),
-    r.hands && h('details', {}, h('summary', {}, '看大家剩的牌'), order.filter(i => r.hands[i]?.length).map(i => h('div', {}, h('p', {}, name(i)), h('div', { class: 'played small' }, sortHand(r.hands[i], v.game, 'rank').map(c => card(c)))))),
-    host ? h('div', { class: 'row' }, h('button', { tid: 'revote', onclick: () => app.send({ t: 'revote' }) }, '重新投票'), h('button', { tid: 'rematch', class: 'primary', onclick: () => app.send({ t: 'rematch' }) }, '再來一局')) : h('p', {}, '等房主決定再來一局，或重新投票。'));
+    host ? h('div', { class: 'row' }, h('button', { tid: 'revote', onclick: () => app.send({ t: 'revote' }) }, '重新投票'), h('button', { tid: 'rematch', class: 'primary', onclick: () => app.send({ t: 'rematch' }) }, '再來一局')) : h('p', {}, '等房主決定再來一局，或重新投票。'),
+    r.hands && h('details', { class: 'hands' }, h('summary', {}, '看大家剩的牌'), order.filter(i => r.hands[i]?.length).map(i => h('div', {}, h('p', {}, name(i)), h('div', { class: 'played' }, arrange(r.hands[i], v.game).map(c => card(c))))))));
 }
+// ---- 入口：每次收到新狀態都呼叫，只改有變的地方 ----
 export function renderTable(app) {
-  const v = app.view, e = app.engines.find(x => x.id === v.game), name = i => app.seatName(i);
+  if (S && !S.root.isConnected) unmountTable();
+  if (!S) build(app);
+  const v = app.view, name = i => app.seatName(i), p = S.view; S.app = app; S.view = v;
   for (const c of app.selected) if (!v.hand.includes(c)) app.selected.delete(c);
-  const mine = v.phase === 'playing' && v.turn === v.me && !v.window;
-  mount(roomBar(app), statusBar(app), h('main', { class: `table${mine ? ' my-turn' : ''}` }, seats(app, v, name),
-    h('section', { class: 'cloth felt' }, v.phase === 'over' ? over(app, v, name) : middle(app, v, name)),
-    h('div', { class: 'under' }, h('ul', { class: 'log', 'aria-live': 'polite' }, app.log.slice(-2).map(t => h('li', {}, t))), h('button', { class: 'plain', onclick: () => showCurrent(e, app.lobby.rules) }, '本局規則')),
-    app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me && h('button', { tid: 'nudge', class: 'nudge', hidden: performance.now() < app.nudgeAt, onclick: () => app.send({ t: 'nudge' }) }, `幫 ${name(v.turn)} 代打這一手`),
-    v.phase === 'playing' ? [v.dealer === v.me && h('p', { class: 'dealer mine', tid: 'dealer' }, '你是這局的發牌者'), handEl(app, v), h('section', { class: 'controls' }, controls(app, v))] : memberList(app)));
-  app.paintTimer();
+  S.sc.update(app);
+  S.root.classList.toggle('my-turn', v.phase === 'playing' && v.turn === v.me && !v.window);
+  const newRound = v.phase === 'playing' && (S.round === undefined || (app.lobby.roundNo !== S.round && v !== p) || (p && v !== p && fresh(v) && !fresh(p)));
+  const moved = !p || JSON.stringify([p.counts, p.table, p.lastPlay, p.pile, p.reveal]) !== JSON.stringify([v.counts, v.table, v.lastPlay, v.pile, v.reveal]);
+  if ((moved || newRound) && S.scene) { S.scene.cut = true; S.scene.finish(); }
+  if (newRound || !p) {
+    const old = store.read(app); S.round = app.lobby.roundNo; clearLayer(); S.kind = old?.kind || 'rank';
+    S.sc.place(); counts(v.counts); words(v, name); paintFoot(); paintTools(); paintControls(); size();
+    S.hand.set(v.hand, app.selected, { fresh: true, first: old?.order ?? arrange(v.hand, v.game) }); if (old && old.open === false) S.hand.setOpen(false);
+    save(); paintTools();
+    v.game === 'bluff' ? bluff(v, null) : bigtwo(v, null);
+    if (!old && fresh(v) && !reduced()) { S.el.arena.getBoundingClientRect(); dealRound(v); }
+  } else {
+    if (!S.dealing) counts(v.counts);
+    const from = { ...pick(center(S.el.spot)), s: S.tw / S.hand.cw };
+    const taken = v.game === 'bluff' && v.hand.some(c => !p.hand.includes(c));
+    if (v !== p) {
+      const gone = S.hand.set(v.hand, app.selected, taken ? { from, delay: reduced() ? 0 : HOLD } : {});
+      words(v, name); v.game === 'bluff' ? bluff(v, p, gone) : bigtwo(v, p, gone);
+      if (v.phase === 'playing') v.passed?.forEach((x, i) => { if (x && !p.passed?.[i]) bubble(i, '不出'); });
+      if (v.game === 'bigtwo' && p.table && !v.table) bubble(p.turn, '不出');
+      if (v.game === 'bluff' && p.turn !== v.turn && !p.window && !v.window && v.pile <= p.pile && !v.reveal) bubble(p.turn, '跳過');
+      if (v.phase === 'over' && p.phase === 'playing') { clearTimeout(S.overTimer); S.overTimer = setTimeout(() => { if (S) { S.overTimer = null; paintOver(S.view, name); } }, reduced() ? 0 : v.reveal ? HOLD + 700 : Math.max(1000, (S.callEnd || 0) - performance.now() + 250)); }
+    } else { S.hand.refresh(app.selected); words(v, name); }
+    paintFoot(); paintTools(); paintControls();
+  }
+  paintOver(v, name); app.paintTimer?.();
 }

@@ -2,29 +2,27 @@ import { makeDeck, randInt, rankOf, suitOf, shuffle } from './cards.js';
 
 const o = (value, label, help) => ({ value, label, help });
 const rules = [
-  { key: 'straight', label: '順子大小', help: '順子是五張連號的牌。同花順和小順也照這個規則比大小。', default: 'tw', options: [
+  { key: 'straight', label: '順大小', help: '順是五張連號的牌。同花順和小順也照這個規則比大小。', default: 'tw', options: [
     o('tw', '台式：23456 最大', 'A2345 最小，10JQKA 第二大。'), o('hk', '港式：A2345 最大', '23456 第二大，10JQKA 第三大。'),
-    o('pure', '單純：10JQKA 最大', '2 不能放進順子，34567 最小。')] },
-  { key: 'straightAllowed', label: '出順子', help: '不同花色的五張連號能不能出。同花順不受影響，永遠可以出。', default: 'yes', options: [
+    o('pure', '單純：10JQKA 最大', '2 不能放進順，34567 最小。')] },
+  { key: 'straightAllowed', label: '出順', help: '不同花色的五張連號能不能出。同花順不受影響，永遠可以出。', default: 'yes', options: [
     o('yes', '可以', '五張連號就能出。'), o('no', '不行', '連號要同花色，變成同花順才能出。')] },
   { key: 'miniStraight', label: '小順', help: '小順是三張同花色的連號，例如 ♠5 ♠6 ♠7。', default: 'no', options: [
     o('no', '不行', '不能出三張連號。'), o('yes', '可以', '要用更大的小順壓，不能和三條互壓；怪物牌看「怪物牌」規則。')] },
-  { key: 'twoPair', label: '兩對', help: '兩個對子加一張單張，共五張。', default: 'no', options: [
-    o('no', '不行', '對子只能一對一對出。'), o('yes', '可以', '先比大的對子，再比小的對子，最後比大對子的花色。')] },
+  { key: 'twoPair', label: '兩對', help: '兩個配再加一張，共五張。', default: 'no', options: [
+    o('no', '不行', '配只能一個一個出。'), o('yes', '可以', '先比大的配，再比小的配，最後比大配的花色。')] },
   { key: 'jokers', label: '鬼牌', help: '要不要加 2 張鬼牌當百搭。', default: 'none', options: [
     o('none', '不加', '只用一般的 52 張牌。'), o('wild', '加 2 張百搭', '鬼牌可以當任何一張牌，系統會自動選最大的用法。單出時當最大的 2，但壓不過真的那張。')] },
   { key: 'flush', label: '同花', help: '同花是五張同花色的牌。同花順不受影響，永遠可以出。', default: 'no', options: [
     o('no', '不能單獨出', '只有同花順可以出。'), o('suit', '可以，先比花色', '花色一樣再比點數。'), o('rank', '可以，先比點數', '從最大張比起，全一樣再比花色。')] },
   { key: 'triple', label: '三條', help: '可不可以只出三張同點數的牌。', default: 'no', options: [
-    o('no', '不行', '三張要配一對，變成葫蘆才能出。'), o('yes', '可以', '別人要用更大的三條來壓。')] },
-  { key: 'bombs', label: '怪物牌', help: '鐵支（四張同點加一張單張）和同花順特別大。同花順大於鐵支。', default: 'any', options: [
-    o('any', '什麼牌都能壓', '單張、對子、三條、小順也能用怪物壓。'), o('five', '只能壓五張牌', '桌上是單張、對子、三條、小順時不能用。')] },
+    o('no', '不行', '三張要再加一個配，變成胡才能出。'), o('yes', '可以', '別人要用更大的三條來壓。')] },
+  { key: 'bombs', label: '怪物牌', help: '鐵支（四張同點再加一張）和同花順特別大。同花順大於鐵支。', default: 'any', options: [
+    o('any', '什麼牌都能壓', '一張、配、三條、小順也能用怪物壓。'), o('five', '只能壓五張牌', '桌上是一張、配、三條、小順時不能用。')] },
   { key: 'fiveRank', label: '五張牌互壓', help: '不同種類的五張牌能不能互相壓。', default: 'same', options: [
-    o('same', '要同一種', '順子壓順子、葫蘆壓葫蘆；怪物牌例外。'), o('cross', '可以跨種類', '兩對<順子<同花<葫蘆<鐵支<同花順。')] },
+    o('same', '要同一種', '順壓順、胡壓胡；怪物牌例外。'), o('cross', '可以跨種類', '兩對<順<同花<胡<鐵支<同花順。')] },
   { key: 'passLock', label: '不出之後', help: '喊「不出」後，同一輪還能不能再出。', default: 'lock', options: [
     o('lock', '這輪不能再出', '要等下一輪開始。'), o('free', '還能再出', '再輪到你時可以出牌。')] },
-  { key: 'firstLead', label: '下一局誰先出', help: '第一局一定是拿最小牌的人先出，而且要出那張牌。', default: 'winner', options: [
-    o('winner', '上局贏家', '想出什麼都可以。'), o('lowest', '拿最小牌的人', '第一手要包含最小那張。')] },
   { key: 'lastTwo', label: '最後一手有 2', help: '能不能靠含有 2 的牌出完獲勝。', default: 'allow', options: [
     o('allow', '可以', '沒有限制。'), o('ban', '不可以', '要先把 2 出掉；但輪到你先出、手上又只剩 2 時可以出。')] },
   { key: 'scoring', label: '計分', help: '輸家依剩牌扣分，贏家拿走全部。', default: 'tw', options: [
@@ -32,22 +30,34 @@ const rules = [
     o('hk', '港式加倍', '剩 8–9 張×2、10–12 張×3、13 張以上×4。')] },
 ];
 const fixedRules = [
-  '點數一樣時比花色，用台式順序：♣<♦<♥<♠，黑桃最大。',
-  'JQKA2、QKA23、KA234 都不算順子，KA2 也不算小順。',
-  '每局隨機選一人發牌，從發牌者的下一家開始，一張一張輪流發。發牌者不影響誰先出牌。',
-  '三人局每人先發 17 張，剩下 1 張補給有梅花 3 的人。剩下的剛好是梅花 3，就整副重洗。',
+  '每一局都由有梅花 3 的人先出，第一手一定要包含梅花 3。',
+  '52 張牌全部發完：2 人各 26 張，3 人各 17 張，4 人各 13 張。每局隨機選一人發牌，從他的下一家開始輪流發。',
+  '三人局剩下的 1 張，補給有梅花 3 的人。如果剩下的剛好是梅花 3，就整副重洗。',
   '發完牌後，如果有人拿到四張 2，就整副重洗。鬼牌不算 2。',
-  '有加鬼牌時，三人局每人 18 張，不補牌。四人局剩下 2 張，有梅花 3 和方塊 3 的人各補 1 張；這兩張如果在剩牌裡，就整副重洗。',
-  '鬼牌不能當同一手裡已經有的牌。第一手要出最小牌時，也不能用鬼牌代替。',
+  '點數一樣時比花色：♣<♦<♥<♠，黑桃最大。',
+  '順 23456 最大，10JQKA 第二大，A2345 最小。JQKA2、QKA23、KA234 都不算順，KA2 也不算小順。',
+  '三條和同花不能單獨出。三條要再加一個配變成胡；同花要連號變成同花順。',
+  '五張牌要同一種才能互壓，例如順壓順、胡壓胡。',
+  '鐵支和同花順是怪物牌，什麼牌都能壓。同花順大於鐵支。',
+  '喊「不出」之後，這一輪就不能再出牌，要等下一輪。',
+  '輸家剩幾張牌扣幾分，剩 10 張以上×2，13 張以上×3；每剩一張 2 再×2。贏家拿走全部。',
 ];
 const defaults = Object.fromEntries(rules.map((r) => [r.key, r.default]));
-const presets = [
-  { id: 'tw', label: '台灣通行', help: '台灣常見玩法，怪物牌可以壓任何牌。', rules: { ...defaults } },
-  { id: 'hk', label: '港式鋤大D', help: '可出同花和三條，五張牌能跨種類互壓。花色照台式。', rules: {
-    straight: 'hk', straightAllowed: 'yes', miniStraight: 'no', twoPair: 'no', jokers: 'none', flush: 'suit', triple: 'yes', bombs: 'five', fiveRank: 'cross',
-    passLock: 'free', firstLead: 'winner', lastTwo: 'allow', scoring: 'hk' } },
-  { id: 'easy', label: '簡單新手', help: '順子最單純，一張一分，不出之後還能再出。', rules: {
-    ...defaults, straight: 'pure', fiveRank: 'cross', passLock: 'free', firstLead: 'lowest', scoring: 'one' } },
+const mode = (id, label, help, extra) => ({ id, label, help, rules: { ...defaults, ...extra } });
+const modes = [
+  mode('classic', '經典台灣', '一張、配、順、胡、怪物牌'),
+  mode('twopair', '開放兩對', '兩個配再加一張，五張一起出', { twoPair: 'yes' }),
+  mode('mini', '開放小順', '同花色的三張連號也能出', { miniStraight: 'yes' }),
+  mode('fancy', '兩對＋小順', '兩種牌型都開放，更容易出完', { twoPair: 'yes', miniStraight: 'yes' }),
+  mode('nostraight', '不准出順子', '五張連號要同花色才能出', { straightAllowed: 'no' }),
+  mode('joker', '鬼牌亂鬥', '2 張百搭，兩對和小順都能出', { twoPair: 'yes', miniStraight: 'yes', jokers: 'wild' }),
+];
+// 只有鬼牌模式會用到，規則頁另外列出
+const jokerRules = [
+  '共 54 張：2 人各 27 張，3 人各 18 張，都不補牌。4 人各 13 張，剩下 2 張由有梅花 3 和方塊 3 的人各補 1 張；這兩張如果在剩牌裡，就整副重洗。',
+  '鬼牌可以當任何一張牌，但不能和同一手裡的牌重複。系統會自動選最大的用法。',
+  '鬼牌單出時當黑桃 2，可以壓過其他的 2，但壓不過真的黑桃 2。',
+  '第一手的梅花 3 要用真的那張，不能用鬼牌代替。',
 ];
 const fill = (r) => Object.fromEntries(rules.map((d) =>
   [d.key, d.options.some((x) => x.value === r?.[d.key]) ? r[d.key] : d.default]));
@@ -71,7 +81,7 @@ const STRAIGHTS = {
 // 小順（三張同花連號）同樣由小到大
 const MID3 = Array.from({ length: 10 }, (_, i) => ORDER.slice(i, i + 3));
 const MINIS = { tw: ['3A2', ...MID3, '342'], hk: [...MID3, '342', '3A2'], pure: MID3 };
-const LABEL = { single: '單張', pair: '對子', triple: '三條', ministraight: '小順', twopair: '兩對', straight: '順子', flush: '同花', fullhouse: '葫蘆', quads: '鐵支', straightflush: '同花順' };
+const LABEL = { single: '一張', pair: '配', triple: '三條', ministraight: '小順', twopair: '兩對', straight: '順', flush: '同花', fullhouse: '胡', quads: '鐵支', straightflush: '同花順' };
 const POWER = { ministraight: 1, triple: 2, twopair: 3, straight: 4, flush: 5, fullhouse: 6, quads: 7, straightflush: 8 };
 const isBomb = (c) => c.type === 'quads' || c.type === 'straightflush';
 
@@ -95,7 +105,7 @@ function identify(cards, r) {
     return make(cnt[big] === 4 ? 'quads' : 'fullhouse', ORDER.indexOf(big));
   }
   if (ks.length === 3) {
-    const pairs = c.filter((x) => cnt[rankOf(x)] === 2); // 由小到大，最後一張是大對子的最大花色
+    const pairs = c.filter((x) => cnt[rankOf(x)] === 2); // 由小到大，最後一張是大配的最大花色
     return pairs.length === 4 ? make('twopair', (rv(pairs[3]) * 13 + rv(pairs[0])) * 4 + sv(pairs[3])) : null;
   }
   if (ks.length < 5) return null;
@@ -108,7 +118,7 @@ function identify(cards, r) {
 // 要看規則才能出的牌型：[規則, 不能出的值, 提示]
 const GATED = {
   triple: ['triple', 'no', '這局不能單獨出三條'], flush: ['flush', 'no', '這局不能單獨出同花'],
-  straight: ['straightAllowed', 'no', '這局不能出順子'], ministraight: ['miniStraight', 'no', '這局不能出小順'],
+  straight: ['straightAllowed', 'no', '這局不能出順'], ministraight: ['miniStraight', 'no', '這局不能出小順'],
   twopair: ['twoPair', 'no', '這局不能出兩對'],
 };
 const banned = (type, r) => (GATED[type] && r[GATED[type][0]] === GATED[type][1] ? GATED[type][2] : null);
@@ -143,7 +153,7 @@ function fills(real, k, r) {
     if (same) out.push(miss.map((x) => x + suit));
     if (n === 5) {
       out.push(miss.map((x) => x + t));
-      if (same && suit === t) for (const x of miss) out.push(miss.map((y) => y + (y === x ? u : t))); // 避開同花順，才是一般順子
+      if (same && suit === t) for (const x of miss) out.push(miss.map((y) => y + (y === x ? u : t))); // 避開同花順，才是一般順
     }
   }
   // 湊同花：補最大的幾個點數；多試幾個以避開同花順
@@ -198,6 +208,16 @@ function beats(a, b, r) {
 const NAME = { C: '♣', D: '♦', H: '♥', S: '♠' };
 const show = (c) => (isJoker(c) ? '鬼牌' : NAME[suitOf(c)] + (rankOf(c) === 'T' ? '10' : rankOf(c)));
 
+/** 字幕用的代表點數：順、小順、同花順是「最小–最大」，兩對大的在前，胡取三張的點數。cards 要先換掉鬼牌。 */
+function keyText(type, cards) {
+  const say = (x) => (x === 'T' ? '10' : x), c = sorted(cards).map(rankOf), cnt = (x) => c.filter((y) => y === x).length;
+  if (type === 'twopair') return [...new Set(c.filter((x) => cnt(x) === 2))].reverse().map(say).join('、');
+  if (type === 'fullhouse' || type === 'quads') return say(c.find((x) => cnt(x) >= 3));
+  if (!['straight', 'ministraight', 'straightflush'].includes(type)) return say(c.at(-1));
+  const low = [...c].sort((a, b) => 'A23456789TJQK'.indexOf(a) - 'A23456789TJQK'.indexOf(b)), high = low[0] === 'A' && low.at(-1) === 'K'; // 10JQKA、QKA 的 A 在最後
+  return high ? `${say(low[1])}–A` : `${say(low[0])}–${say(low.at(-1))}`;
+}
+
 const tableCombo = (t, r) => identify(t.cards.map((c) => t.as?.[c] ?? c), r); // 桌上的鬼牌沿用出牌時的解讀
 
 /** 回 { combo } 或 { why:中文原因 }。跟牌時取壓得過桌面的最強解讀。b 可傳入算好的桌面牌型。 */
@@ -205,7 +225,7 @@ function resolve(v, cards, r = { ...defaults, ...v.rules }, b = v.table && table
   const ok = all.filter((c) => !banned(c.type, r));
   if (!all.length) {
     const wrap = WRAP[sorted(cards).map(rankOf).join('')];
-    return { why: wrap ? `${wrap} 不算${wrap.length === 3 ? '小順' : '順子'}` : '這些牌湊不成牌型' };
+    return { why: wrap ? `${wrap} 不算${wrap.length === 3 ? '小順' : '順'}` : '這些牌湊不成牌型' };
   }
   if (!ok.length) return { why: banned(all[0].type, r) };
   if (v.mustInclude && !cards.includes(v.mustInclude)) return { why: `第一手要包含 ${show(v.mustInclude)}` };
@@ -276,7 +296,7 @@ const MAX_REDEALS = 200;
  * 重洗超過上限（只會發生在注入的假 rng）時改用固定的換牌方式，保證條件成立。
  */
 export function deal({ playerCount: n, deckHasJokers = false, rng, dealer = n - 1 } = {}) {
-  const per = n === 3 ? (deckHasJokers ? 18 : 17) : 13, cut = n * per;
+  const per = Math.floor((deckHasJokers ? 54 : 52) / n), cut = n * per; // 牌全部發完，除不盡的當補牌
   const takers = n === 3 && !deckHasJokers ? ['3C'] : n === 4 && deckHasJokers ? ['3C', '3D'] : [];
   const redeals = { twos: 0, left: 0 };
   for (let round = 0; ; round++) {
@@ -314,14 +334,8 @@ function create({ playerCount: n, rules: inRules, rng, prev } = {}) {
     redeals.left && { type: 'redeal', text: `剩下的牌有${names(takers, ' 或')}，已重洗` },
     ...drawn.map((count, player) => count && { type: 'draw', player, count, text: `{p${player}} 有${names(takers.filter((c) => hands[player].includes(c)), ' 和')}，補 ${count} 張` }),
   ].filter(Boolean);
-  const holder = () => {
-    const low = sorted(hands.flat())[0];
-    return hands.findIndex((h) => h.includes(low));
-  };
-  let turn = holder();
-  const byWinner = r.firstLead === 'winner' && Number.isInteger(prev?.winner) && prev.winner >= 0 && prev.winner < n;
-  const mustInclude = byWinner ? null : sorted(hands[turn])[0];
-  if (byWinner) turn = prev.winner;
+  // 牌全部發完，所以梅花 3 一定在某人手上；每一局都由他先出
+  const mustInclude = '3C', turn = hands.findIndex((h) => h.includes(mustInclude));
   return {
     game: 'bigtwo', phase: 'playing', rules: r, hands: hands.map((h) => sorted(h)), turn, table: null,
     passed: Array(n).fill(false), mustInclude, dealer, notices, result: null,
@@ -374,10 +388,11 @@ function act(state, p, action) {
   const { type, label, as } = combo, real = (c) => as?.[c] ?? c;
   const cards = [...action.cards].sort((a, b) => cv(real(a)) - cv(real(b)));
   s.hands[p] = s.hands[p].filter((c) => !cards.includes(c));
-  s.table = { player: p, cards, combo: { type, label }, ...(as && { as }) };
+  const shown = { type, label, key: keyText(type, cards.map(real)) };
+  s.table = { player: p, cards, combo: shown, ...(as && { as }) };
   s.mustInclude = null;
   if (s.rules.passLock === 'free') s.passed.fill(false);
-  events.push({ type: 'play', player: p, cards, combo: { type, label }, text: `{p${p}} 出${label} ${cards.map(show).join(' ')}${as ? `（${jokerText(as)}）` : ''}` });
+  events.push({ type: 'play', player: p, cards, combo: shown, ...(as && { as }), text: `{p${p}} 出${label} ${cards.map(show).join(' ')}${as ? `（${jokerText(as)}）` : ''}` });
   if (!s.hands[p].length) {
     finish(s, p);
     events.push({ type: 'over', player: p, text: `{p${p}} 出完牌，贏了這局！` });
@@ -400,4 +415,4 @@ function autoAct(s, p) {
   return { type: 'play', cards: [s.mustInclude ?? sorted(s.hands[p])[0]] };
 }
 
-export default { id: 'bigtwo', name: '大老二', minPlayers: 2, maxPlayers: 4, rules, fixedRules, presets, create, act, tick: () => null, view, autoAct };
+export default { id: 'bigtwo', name: '大老二', about: '比大小，最先出完手牌就贏', minPlayers: 2, maxPlayers: 4, rules, fixedRules, jokerRules, modes, create, act, tick: () => null, view, autoAct };

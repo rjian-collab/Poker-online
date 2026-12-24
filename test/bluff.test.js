@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import E from '../src/engine/bluff.js';
 import { rankOf } from '../src/engine/cards.js';
 
-const base = E.presets[0].rules;
+const base = E.modes[0].rules;
+const variants = [...E.modes, { label: '相鄰點數', rules: { ...base, sequence: 'adjacent' } }];
 // 手工擺牌，方便測規則
 const mk = (hands, rules = {}, extra = {}) => ({
   ...E.create({ playerCount: hands.length, rules: { ...base, ...rules } }), hands, turn: 0, leader: 0, ...extra });
@@ -14,9 +15,10 @@ const T = { type: 'trust' }, C = { type: 'challenge' }, P = { type: 'pass' };
 const H = () => [['3C', '4C', '5C'], ['3D', '4D', '5D'], ['3H', '4H', '5H']];
 const settle = (s) => E.tick(s, s.window.until).state;
 
-test('規則資料完整，preset 值都合法', () => {
+test('規則資料完整，modes 的值都合法', () => {
   for (const r of E.rules) assert.ok(r.label && r.help && r.options.some((x) => x.value === r.default) && r.options.every((x) => x.label && x.help));
-  for (const p of E.presets) for (const r of E.rules) assert.ok(r.options.some((x) => x.value === p.rules[r.key]));
+  assert.deepEqual(E.modes.map((m) => [m.id, m.rules.sequence, m.rules.jokers]), [['classic', 'same', 'none'], ['sequence', 'up', 'none'], ['joker', 'same', 'wild']]);
+  for (const p of variants) for (const r of E.rules) assert.ok(r.options.some((x) => x.value === p.rules[r.key]));
 });
 test('同點：跟同點、pass 清牌堆、領出者不可 pass', () => {
   let s = mk(H());
@@ -157,9 +159,13 @@ function run(n, rules, seed, auto) {
   assert.equal(s.result.delta.reduce((a, b) => a + b, 0), 0);
   assert.equal(s.hands[s.result.winner].length, 0);
 }
-for (const p of E.presets) for (const n of [2, 4, 6, 8])
+for (const p of variants) for (const n of [2, 4, 6, 8])
   test(`模擬 ${p.label} ${n} 人 30 局`, () => { for (let i = 0; i < 30; i++) run(n, p.rules, i * 97 + n, false); });
 test('全員 autoAct：所有喊法、pass、最後一手組合都會結束', () => {
   for (const sequence of ['same', 'up', 'adjacent', 'near']) for (const pass of ['no', 'yes']) for (const lastCard of ['challenge', 'flip'])
     for (const n of [2, 3, 5, 8]) for (const jokers of ['none', 'wild']) run(n, { ...base, sequence, pass, lastCard, jokers }, n, true);
+});
+test('出牌事件只帶喊的內容，看不出真假', () => {
+  const ev = (cards) => E.act(mk([['TC', 'TD', '4C', '5C'], ['3D']]), 0, play('T', ...cards), 0).events[0];
+  assert.deepEqual(ev(['TC', 'TD']), ev(['4C', '5C'])); assert.deepEqual([ev(['TC']).combo, ev(['TC']).count], [{ type: 'claim', key: '10' }, 1]);
 });

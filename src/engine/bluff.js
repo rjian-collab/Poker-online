@@ -37,11 +37,21 @@ const rules = [
     o('5', '5 秒', '節奏快。'), o('8', '8 秒', '一般速度。'), o('15', '15 秒', '新手慢慢想。') ] },
 ];
 const defaults = Object.fromEntries(rules.map((r) => [r.key, r.default]));
-const presets = [
-  { id: 'chinese', label: '中式吹牛', help: '大家跟同一個點數，可以跳過。', rules: { ...defaults } },
-  { id: 'bs', label: '英美 BS', help: '從 A 往上輪流喊，不能跳過。', rules: { ...defaults, sequence: 'up' } },
-  { id: 'adjacent', label: '相鄰點數', help: '每手喊上一級或下一級，不能跳過。', rules: { ...defaults, sequence: 'adjacent' } },
+const fixedRules = [
+  '4 人以下用一副牌，5 人以上用兩副，全部發完。',
+  '每次出 1 到 4 張。張數一定要說真的，點數可以說謊。',
+  '出牌後有 8 秒可以質疑。除了出牌的人，誰都能喊「抓！」，先喊的算。',
+  '說謊被抓，或是抓錯人，都要收走桌上全部的牌。',
+  '最後一手也可以被質疑，沒被抓到說謊才算贏。',
+  '贏家下一局先出。輸家剩幾張牌扣幾分，贏家拿走全部。',
 ];
+const mode = (id, label, help, extra) => ({ id, label, help, rules: { ...defaults, ...extra } });
+const modes = [
+  mode('classic', '經典吹牛', '第一個人喊點數，大家都跟著喊同一點'),
+  mode('sequence', '依序喊牌', '從 A 開始，2、3……輪流往上喊', { sequence: 'up' }),
+  mode('joker', '鬼牌吹牛', '跟經典一樣，多 2 張鬼牌當任何點數', { jokers: 'wild' }),
+];
+const jokerRules = ['整場共 2 張鬼牌，可以當任何點數，不算說謊。'];
 
 const next = (s, p) => (p + 1) % s.hands.length;
 const eligible = (s, p) => !!s.window && Number.isInteger(p) && p >= 0 && p < s.hands.length && p !== s.window.player
@@ -104,7 +114,7 @@ function resolve(s, challenger, events) {
 const fail = (error) => ({ ok: false, error });
 
 export default {
-  id: 'bluff', name: '吹牛', minPlayers: 2, maxPlayers: 8, rules, presets,
+  id: 'bluff', name: '吹牛', about: '蓋牌喊點數，看誰敢說謊', minPlayers: 2, maxPlayers: 8, rules, fixedRules, jokerRules, modes,
 
   create({ playerCount: n, rules: given, rng, prev }) {
     if (!Number.isInteger(n) || n < 2 || n > 8) throw new Error('吹牛需要 2 到 8 人');
@@ -173,7 +183,7 @@ export default {
     s.leader = p;
     s.turn = next(s, p);
     s.reveal = null;
-    events.push({ type: 'play', player: p, count: cards.length, claim, text: `{p${p}} 出了 ${cards.length} 張，說是 ${label(claim)}` });
+    events.push({ type: 'play', player: p, count: cards.length, claim, combo: { type: 'claim', key: label(claim) }, text: `{p${p}} 出了 ${cards.length} 張，說是 ${label(claim)}` });
     if (!s.hands[p].length && s.rules.lastCard === 'flip') resolve(s, null, events);
     else s.window = { player: p, count: cards.length, claim, until: now + Number(s.rules.window) * 1000, trusted: [] };
     return { ok: true, state: s, events };

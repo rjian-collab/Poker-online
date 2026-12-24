@@ -13,15 +13,19 @@ export function h(tag, props, ...kids) {
   return el;
 }
 const $ = id => document.getElementById(id);
+// 牌桌是持久節點；換到別的畫面時先讓它收掉計時器與事件。
+let leave = null;
+export const onLeave = fn => { leave = fn; };
 export function mount(...nodes) {
+  const bye = leave; leave = null; bye?.();
   const app = $('app'), a = document.activeElement, key = app.contains(a) && (a.dataset.card || a.dataset.testid);
   app.replaceChildren(...nodes.filter(Boolean));
   if (key) [...app.querySelectorAll('[data-testid]')].find(x => (x.dataset.card || x.dataset.testid) === key)?.focus({ preventScroll: true });
 }
 let timer;
 export function toast(text) {
-  const t = $('toast'), log = document.querySelector('.under'); t.textContent = text; t.className = 'on';
-  t.style.top = log ? `${Math.max(64, Math.min(log.getBoundingClientRect().top, innerHeight - 70))}px` : ''; // 牌局中放在手牌上方的紀錄列
+  const t = $('toast'), log = document.querySelector('.tools'); t.textContent = text; t.className = 'on';
+  t.style.top = log ? `${Math.max(64, Math.min(log.getBoundingClientRect().top - 48, innerHeight - 70))}px` : ''; // 牌局中放在手牌上方
   clearTimeout(timer); timer = setTimeout(clearToast, 2000);
 }
 export function clearToast() { clearTimeout(timer); $('toast').className = ''; }

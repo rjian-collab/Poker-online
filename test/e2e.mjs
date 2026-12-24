@@ -1,211 +1,211 @@
-// 多裝置端對端測試。執行：NODE_PATH=$(npm root -g) node test/e2e.mjs
-// 需要 playwright（全域或本機）；會自行啟動 PeerServer(9000)、MQTT broker(9001) 與 vite(5199)，結束時關閉。
+// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|relay]
+// 需要 playwright；會自行啟動 PeerServer、MQTT broker 與 vite（埠號見 PORT），結束時關閉。
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { startBroker } from './broker.mjs';
-const req = createRequire(import.meta.url);
-const { chromium } = req(process.env.PLAYWRIGHT || 'playwright');
-const SHOTS = process.env.SHOTS || '/home/claude/shots';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
+const SHOTS = process.env.SHOTS || '/home/claude/shots3', ONLY = process.argv[2], PORT = Number(process.env.PORT) || 5301;
 mkdirSync(SHOTS, { recursive: true });
-const BASE = 'http://127.0.0.1:5199/', Q = 'peerhost=127.0.0.1&peerport=9000';
-const procs = [['peerjs', '--port', '9000', '--host', '127.0.0.1'], ['vite', '--port', '5199', '--strictPort', '--host', '127.0.0.1']]
-  .map(([bin, ...a]) => spawn(`node_modules/.bin/${bin}`, a, { stdio: 'ignore' }));
+const BASE = `http://127.0.0.1:${PORT}/`, PEER = PORT + 1, MQ = PORT + 2, DIRECT = `peerhost=127.0.0.1&peerport=${PEER}`, RELAY = `relay=ws://127.0.0.1:${MQ}&forcerelay=1`;
+const procs = [['peerjs', '--port', PEER, '--host', '127.0.0.1'], ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1']]
+  .map(([bin, ...a]) => spawn(`node_modules/.bin/${bin}`, a.map(String), { stdio: 'ignore' }));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const errors = [], failures = [];
-const T = (p, id) => p.locator(`[data-testid="${id}"]`);
-const see = async (p, id) => { const l = T(p, id).first(); return await l.isVisible().catch(() => false) && await l.isEnabled().catch(() => false); };
-const hand = (p) => T(p, 'hand-card').evaluateAll((e) => e.map((x) => x.dataset.card));
-const tap = (p, id) => T(p, id).first().click({ timeout: 3000 });
+const errors = [], failures = [], open = [];
+const T = (p, id) => p.locator(`[data-testid="${id}"]`).first();
+const see = async (p, id) => await T(p, id).isVisible().catch(() => false) && await T(p, id).isEnabled().catch(() => false);
+const hand = (p) => p.locator('[data-testid="hand-card"]').evaluateAll((e) => e.map((x) => x.dataset.card));
+const tap = (p, id) => T(p, id).tap({ timeout: 4000 });
 async function until(fn, what, ms = 15000) {
   const end = Date.now() + ms; let last;
-  while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(120); }
+  while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(60); }
   throw new Error(`逾時：${what}（${last}）`);
 }
-let pages = [];
+let browser, pages = [];
 async function shot(name) {
   for (const [i, p] of pages.entries()) {
-    await p.screenshot({ path: `${SHOTS}/${name}-${['host', 'm1', 'm2'][i]}.png` });
+    await p.screenshot({ path: `${SHOTS}/${name}-${i}.png` });
     const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (over > 0) failures.push(`${name} 玩家${i} 水平捲動 ${over}px`);
   }
 }
-async function step(name, fn) {
-  const t = Date.now();
-  try { await fn(); console.log(`PASS ${name} ${Date.now() - t}ms`); }
-  catch (e) { failures.push(`${name}: ${e.message}`); console.log(`FAIL ${name}: ${e.stack}`); await shot('fail-' + name).catch(() => {}); throw e; }
+async function step(kind, name, fn) {
+  if (ONLY && ONLY !== kind) return;
+  const t = Date.now(), n = errors.length;
+  try { await fn(); console.log(`PASS ${name} ${Date.now() - t}ms${errors.length > n ? `（主控台錯誤 ${errors.length - n}）` : ''}`); }
+  catch (e) { failures.push(`${name}: ${e.message.split('\n')[0]}`); console.log(`FAIL ${name}: ${e.message.slice(0, 900)} ${e.stack.match(/e2e\.mjs:\d+/g)?.slice(0, 3)}`); await shot('fail-' + name).catch(() => {}); }
+  for (const c of open.splice(0)) await c.close(); pages = [];
 }
-async function startGame() {
-  for (const p of pages) await tap(p, 'ready');
-  await until(() => see(pages[0], 'start'), '房主可以開始');
-  await tap(pages[0], 'start');
+async function phone(vp = [390, 844], mute) {
+  const c = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: true, isMobile: vp[0] < 700 }); open.push(c);
+  return watch(await c.newPage(), mute);
+}
+function watch(p, mute) {
+  p.on('console', (m) => m.type() === 'error' && !(mute && /ERR_CONNECTION_REFUSED/.test(m.text() + m.location().url)) && errors.push(m.text()));
+  p.on('pageerror', (e) => errors.push(e.stack)); return p;
+}
+async function enter(p, name, code, q = DIRECT) {
+  if (code) { await p.goto(`${BASE}?room=${code}&${q}`); await T(p, 'name').fill(name); await tap(p, 'join-room'); return p; }
+  await p.goto(`${BASE}?${q}`); await T(p, 'name').fill(name); await tap(p, 'create-room');
+  return until(() => new URL(p.url()).searchParams.get('room'), '網址出現房號');
+}
+const names = ['阿明', '小美', '大華', '志豪', '雅婷'];
+const inRoom = (p, name) => until(async () => (await p.locator('.seat').allInnerTexts()).some((t) => t.includes(name)), `看到${name}入座`, 25000);
+async function table(n, q = DIRECT, sizes = []) {
+  pages = []; let code;
+  for (let i = 0; i < n; i++) { const p = await phone(sizes[i]); pages.push(p); const r = await enter(p, names[i], code, q); if (!i) code = r; else await inRoom(p, names[0]); }
+  for (const p of pages) for (const x of names.slice(0, n)) await inRoom(p, x);
+  pages.code = code; return pages;
+}
+const cards = (p) => p.locator('[data-testid^="vote-card-"]');
+const votes = async (p, id) => Number((await T(p, `vote-card-${id}`).getAttribute('aria-label')).match(/(\d+) 票/)[1]);
+const tallied = (id, n) => until(async () => { const r = await Promise.all(pages.map((p) => votes(p, id))); return r.every((x) => x === n) || Promise.reject(new Error(r.join())); }, `${id} 有 ${n} 票`, 4000);
+const round = (id) => until(async () => (await Promise.all(pages.map((p) => T(p, `vote-card-${id}`).isVisible()))).every(Boolean), `出現 ${id}`, 9000);
+// 手動觸控：按下、停一下、放開；mid 是按住途中做的事
+async function press(p, id, ms, mid) {
+  const c = await p.context().newCDPSession(p), r = await T(p, id).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await mid?.(); await sleep(ms); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+async function freeze(p, ms) { const c = await p.context().newCDPSession(p); await c.send('Page.setWebLifecycleState', { state: 'frozen' }); await sleep(ms); await c.send('Page.setWebLifecycleState', { state: 'active' }); }
+async function startGame(game, mode, name) {
+  await until(() => see(pages[0], name ? 'revote' : 'start-game'), '房主可以開始'); await tap(pages[0], name ? 'revote' : 'start-game');
+  if (game) { await round(game); await Promise.all(pages.map((p) => tap(p, `vote-card-${game}`))); }
+  await round(mode); await Promise.all(pages.map((p) => tap(p, `vote-card-${mode}`)));
   await until(async () => (await Promise.all(pages.map(hand))).every((h) => h.length), '所有人拿到手牌');
 }
-const select = (p, card) => p.locator(`[data-testid="hand-card"][data-card="${card}"]`).click({ position: { x: 10, y: 30 }, timeout: 3000 });
+async function finish(list, max = 600) {
+  for (let n = 0; n < max && !await see(list[0], 'rematch'); n++) {
+    for (const p of list) if (await see(p, 'hint')) {
+      await tap(p, 'hint').catch(() => {}); await sleep(30);
+      if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else await tap(p, 'pass').catch(() => {});
+    }
+    await sleep(30);
+  }
+  await until(() => see(list[0], 'rematch'), '結算', 8000);
+}
+const select = (p, card) => p.locator(`[data-testid="hand-card"][data-card="${card}"]`).tap({ position: { x: 8, y: 30 }, timeout: 3000 });
 
 const exe = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find(existsSync);
-let browser, mq;
+let mq;
 try {
-  await until(async () => (await fetch(BASE)).ok && (await fetch('http://127.0.0.1:9000/')).ok, '本機伺服器');
+  await until(async () => (await fetch(BASE)).ok && (await fetch(`http://127.0.0.1:${PEER}/`)).ok, '本機伺服器', 60000);
+  mq = await startBroker(MQ);
   browser = await chromium.launch({ executablePath: exe, args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
-  for (const [i, vp] of [[1280, 800], [390, 844], [390, 844]].entries()) {
-    const c = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: i > 0, isMobile: i > 0 });
-    const p = await c.newPage();
-    p.on('console', (m) => m.type() === 'error' && errors.push(`P${i} ${m.text()}`));
-    p.on('pageerror', (e) => errors.push(`P${i} ${e.message}`));
-    pages.push(p);
+
+  for (const [line, q] of [['直連', DIRECT], ['備援', RELAY]]) {
+    await step('vote', `${line}：交錯投票、改票，三台票數一致`, async () => {
+      const [a, b, c] = await table(3, q); await shot(`lobby-${line}`); await tap(a, 'start-game'); await round('bluff');
+      await tap(b, 'vote-card-bluff'); await tallied('bluff', 1); await tap(a, 'vote-card-bluff'); await tap(b, 'vote-card-bigtwo'); await tallied('bigtwo', 1); await tallied('bluff', 1);
+      await tap(c, 'vote-card-bigtwo'); await round('twopair'); assert.equal(await cards(a).count(), 6);
+      await Promise.all([a, b, c].map((p) => tap(p, 'vote-card-twopair'))); await tallied('twopair', 3);
+      await until(async () => (await Promise.all(pages.map(hand))).flat().length === 52, '自動發牌，共 52 張');
+    });
+    await step('vote', `${line}：按住 250ms，途中別人投票，點擊不遺失`, async () => {
+      const [a, b] = await table(2, q); await tap(a, 'start-game'); await round('bluff');
+      await press(b, 'vote-card-bluff', 150, () => tap(a, 'vote-card-bigtwo')); await tallied('bluff', 1); await tallied('bigtwo', 1);
+    });
   }
-  const [h, a, b] = pages;
-  await step('join', async () => {
-    await h.goto(`${BASE}?${Q}`);
-    await shot('0-home');
-    await T(h, 'name').fill('房主阿明'); await tap(h, 'create-room');
-    const code = await until(() => new URL(h.url()).searchParams.get('room'), '網址出現房號');
-    for (const [i, p] of [a, b].entries()) {
-      await p.goto(i ? `${BASE}?room=${code}&${Q}` : `${BASE}?${Q}`);
-      await T(p, 'name').fill(['小美', '大華'][i]);
-      if (!i) await T(p, 'join-code').fill(code);
-      await tap(p, 'join-room');
-    }
-    for (const p of pages) await until(async () => { const t = await p.locator('body').innerText(); return ['房主阿明', '小美', '大華'].every((n) => t.includes(n)); }, '三人都出現在名單');
+  await step('vote', '平手隨機：兩台結果相同', async () => {
+    const [a, b] = await table(2); await tap(a, 'start-game'); await round('bluff'); await tap(a, 'vote-card-bigtwo'); await tap(b, 'vote-card-bluff');
+    const win = (p) => until(async () => (await p.locator('.vt-card.win').getAttribute('data-testid', { timeout: 300 })), '揭曉', 7000);
+    const [x, y] = await Promise.all([win(a), win(b)]); assert.equal(x, y); await until(async () => /抽到/.test(await b.locator('.vt-say').innerText()), '說明是抽的', 2500);
   });
-  await step('vote', async () => {
-    await tap(h, 'vote-game-bigtwo'); await tap(a, 'vote-game-bigtwo'); await tap(b, 'vote-game-bluff');
-    await until(() => T(b, 'vote-triple-yes').count(), '大老二領先後顯示其規則');
-    await tap(h, 'vote-triple-no'); await tap(a, 'vote-triple-yes'); await tap(b, 'vote-triple-yes');
-    // 三台裝置的選項文字（含票數）一致且兩個選項票數不同
-    const txt = (p, v) => T(p, `vote-triple-${v}`).first().textContent();
-    await until(async () => {
-      const r = await Promise.all(pages.map(async (p) => [(await txt(p, 'no')).match(/(\d+)\s*票/)?.[1], (await txt(p, 'yes')).match(/(\d+)\s*票/)?.[1]].join()));
-      return r.every((x) => x === '1,2') || Promise.reject(new Error(JSON.stringify(r)));
-    }, '票數 1:2 同步');
-    await shot('1-vote');
+  await step('vote', '沒投算廢票，座位上看得到', async () => {
+    const [a, b] = await table(2); await tap(a, 'start-game'); await round('bluff'); await tap(b, 'vote-card-bluff');
+    await until(async () => /廢票/.test(await b.locator('.seat', { hasText: '阿明' }).innerText()), '房主座位標廢票', 8000); await round('sequence');
+    assert.equal(await b.locator('.seat', { hasText: '廢票' }).count(), 0);
   });
-  await step('bigtwo', async () => {
-    await startGame(); await shot('2-bigtwo');
-    const hs = await Promise.all(pages.map(hand));
-    assert.equal(new Set(hs.flat()).size, 52, '三人共 52 張不重複');
-    for (let n = 0; n < 300; n++) {
-      if (await see(h, 'rematch')) break;
-      for (const p of pages) {
-        if (await see(p, 'hint')) { await tap(p, 'hint').catch(() => {}); await sleep(40); }
-        if (await see(p, 'play')) await tap(p, 'play').catch(() => {});
-        else if (await see(p, 'pass')) await tap(p, 'pass').catch(() => {});
-      }
-      if (n === 6) await shot('3-bigtwo-mid');
-      await sleep(60);
-    }
-    await until(() => see(h, 'rematch'), '大老二結算', 5000);
-    await sleep(500); await shot('4-result');
+  await step('vote', '訪客投票中重新整理，回來還能投', async () => {
+    const [a, b] = await table(2, RELAY); await tap(a, 'start-game'); await round('bluff'); await b.reload(); await until(() => T(b, 'vote-card-bluff').isVisible(), '回到投票', 12000);
+    const id = 'bluff'; await tap(b, `vote-card-${id}`); await tallied(id, 1);
   });
-  await step('rematch', async () => {
-    await tap(h, 'rematch');
-    await until(async () => (await Promise.all(pages.map(hand))).flat().length === 52, '再來一局重新發牌');
-    let who;
-    for (let n = 0; n < 10 && !who; n++) { // 讓回合落到非房主
-      if (await see(h, 'hint')) { await tap(h, 'hint'); await tap(h, await see(h, 'play') ? 'play' : 'pass'); await sleep(200); } else who = true;
-    }
-    await until(() => see(h, 'nudge'), '30 秒後出現代打按鈕', 36000);
-    await shot('4b-nudge');
-    const turn = () => T(h, 'nudge').textContent().catch(() => '');
-    const old = await turn(); await tap(h, 'nudge');
-    await until(async () => !await see(h, 'nudge') && (await see(h, 'hint') || await turn() !== old), '代打後換下一位');
-    for (let n = 0; n < 300 && !await see(h, 'revote'); n++) for (const p of pages) {
-      if (await see(p, 'hint')) { await tap(p, 'hint').catch(() => {}); await sleep(30); }
-      if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else if (await see(p, 'pass')) await tap(p, 'pass').catch(() => {});
-    }
+  await step('vote', '房主投票中重新整理，票與倒數接續', async () => {
+    const [a, b] = await table(2, RELAY); await tap(a, 'start-game'); await round('bluff'); await tap(a, 'vote-card-bluff'); await tallied('bluff', 1); await a.reload();
+    await until(() => T(a, 'vote-card-bluff').isVisible(), '房主回到投票', 12000); await tap(b, 'vote-card-bluff'); await until(async () => await votes(a, 'bluff') === 2, '兩票都在', 20000); await round('sequence');
   });
-  await step('bluff', async () => {
-    await tap(h, 'revote');
-    for (const p of pages) await until(() => see(p, 'vote-game-bluff'), '回到投票');
-    for (const p of pages) await tap(p, 'vote-game-bluff');
-    await until(() => T(h, 'vote-sequence-same').count(), '吹牛規則');
-    await startGame(); await shot('5-bluff');
-    let caught = 0, trusted = 0;
-    for (let n = 0; n < 8; n++) {
-      const p = await until(async () => { for (const x of pages) if (await T(x, 'play').count() && await T(x, 'claim-A').count() + await T(x, 'claim-K').count() + await x.locator('[data-testid^="claim-"]').count() > 0) return x; }, '輪到某人', 20000);
-      const cards = await hand(p), claims = await p.locator('[data-testid^="claim-"]:not([disabled])').evaluateAll((e) => e.map((x) => x.dataset.testid.slice(6)));
-      const claim = claims[0], lie = cards.find((c) => c[0] !== claim);
-      await select(p, lie);
-      await p.locator(`[data-testid="claim-${claim}"]`).click({ timeout: 3000 }).catch(() => {});
-      await tap(p, 'play');
-      const others = pages.filter((x) => x !== p);
-      await until(() => see(others[0], 'challenge'), '質疑窗');
-      if (n === 1) await shot('6-window');
-      if (n % 2) {
-        await tap(others[0], 'challenge'); caught++;
-        await until(async () => (await hand(p)).length > cards.length - 1, '說謊者收牌');
-        await sleep(300); if (n === 1) await shot('7-reveal');
-      } else { for (const x of others) await tap(x, 'trust'); trusted++; await until(async () => !await see(others[0], 'challenge'), '窗關閉'); }
-    }
-    console.log(`  抓到 ${caught}、相信 ${trusted}`);
+  await step('vote', '房主畫面凍結 7 秒，期間訪客的票不會作廢', async () => {
+    const [a, b] = await table(2); await tap(a, 'start-game'); await round('bluff'); const f = freeze(a, 7000); f.catch(() => {}); await sleep(400); await tap(b, 'vote-card-bluff');
+    await until(async () => await votes(b, 'bluff') === 1, '訪客立刻看到自己的票', 1000); await f; await until(async () => await votes(a, 'bluff') === 1, '房主收到', 4000);
   });
-  await step('reload', async () => {
-    for (const [who, p] of [['玩家', a], ['房主', h]]) {
-      const before = await Promise.all(pages.map(hand));
-      await p.reload();
-      await until(async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort())) === JSON.stringify(before.map((x) => x.sort())), `${who}重新整理後手牌還原`, 40000);
-    }
-    await sleep(500); await shot('8-reloaded');
-    // 還原後真的再打一手，確認連線與狀態都活著（不是只剩舊畫面）
-    const p = await until(async () => { for (const x of pages) if (await x.locator('[data-testid^="claim-"]').count()) return x; }, '還原後輪到某人', 20000);
-    const cards = await hand(p), others = pages.filter((x) => x !== p);
-    await until(async () => {
-      if (await see(others[0], 'challenge')) return true;
-      if (!await p.locator('[data-testid="hand-card"][aria-pressed="true"]').count()) await select(p, cards[0]);
-      await p.locator('[data-testid^="claim-"]').first().click({ timeout: 1000 });
-      if (await see(p, 'play')) await tap(p, 'play');
-      await sleep(300); return false;
-    }, '還原後可出牌', 30000);
-    for (const x of others) await until(() => see(x, 'trust'), '其他人看到質疑窗');
-    for (const x of others) await tap(x, 'trust');
-    await until(async () => (await hand(p)).length === cards.length - 1, '還原後手牌減一');
+  await step('vote', '訪客凍結 20 秒斷線，重連後能投', async () => {
+    const [a, b] = await table(2); await freeze(b, 20000); await until(async () => !await b.locator('.status').count() && !await a.locator('.seat.off').count(), '接回', 30000);
+    await tap(a, 'start-game'); await round('bluff'); await tap(b, 'vote-card-bluff'); await tallied('bluff', 1);
   });
-  // 直連不通：房主停用直連，玩家的牽線服務指向沒人聽的埠，靠自動備援進房
-  await step('relay', async () => {
-    mq = await startBroker(9001);
-    const ctx = await Promise.all(pages.map(p => p.context())); for (const c of ctx) await c.close();
-    pages = [];
-    for (const [i, vp] of [[1280, 800], [360, 740]].entries()) {
-      const c = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: i > 0, isMobile: i > 0 }), p = await c.newPage();
-      p.on('console', (m) => { if (m.type() === 'error' && !(i && /ERR_CONNECTION_REFUSED/.test(m.text() + m.location().url))) errors.push(`R${i} ${m.text()}`); if (/備援|直連/.test(m.text())) console.log(`  R${i} ${m.text()}`); });
-      p.on('pageerror', (e) => errors.push(`R${i} ${e.message}`));
-      pages.push(p);
+  await step('vote', '複製分頁：變成另一位玩家，兩邊都能投；複製房主分頁也一樣', async () => {
+    const [a, b] = await table(2);
+    for (const [i, src] of [b, a].entries()) {
+      const [d] = await Promise.all([src.context().waitForEvent('page'), src.evaluate(() => { window.open(location.href); })]); watch(d);
+      await until(() => T(d, 'join-room').isVisible(), '複製的分頁回到進房畫面'); await T(d, 'name').fill(names[2 + i]); await tap(d, 'join-room'); await inRoom(d, names[0]); pages.push(d);
     }
-    const [h, a] = pages, R = 'relay=ws://127.0.0.1:9001';
-    await h.goto(`${BASE}?${R}&forcerelay=1`);
-    await T(h, 'name').fill('房主'); await tap(h, 'create-room');
-    const code = await until(() => new URL(h.url()).searchParams.get('room'), '備援：房號');
-    await a.goto(`${BASE}?room=${code}&${R}&peerhost=127.0.0.1&peerport=9009`);
-    await T(a, 'name').fill('玩家'); await tap(a, 'join-room');
-    for (const p of pages) await until(async () => /2 人在房裡/.test(await p.locator('body').innerText()), '備援：兩人都在名單', 20000);
-    for (const p of pages) assert.match(await T(p, 'net').innerText(), /備援線路.*資料已加密，經公開伺服器轉送/);
-    await shot('9-relay-lobby');
-    for (const p of pages) await tap(p, 'vote-game-bigtwo');
-    await until(() => T(a, 'vote-triple-yes').count(), '備援：規則'); await tap(a, 'vote-triple-yes');
-    await until(async () => /1\s*票/.test(await T(h, 'vote-triple-yes').textContent()), '備援：票數同步');
-    await startGame();
-    const total = async () => (await Promise.all(pages.map(hand))).flat().length;
-    const plays = async (n) => {
-      for (let done = 0, t = 0; done < n && t < 60 && !await see(h, 'rematch'); t++) for (const p of pages) {
-        if (!await see(p, 'hint')) continue;
-        await tap(p, 'hint').catch(() => {}); await sleep(40);
-        await tap(p, await see(p, 'play') ? 'play' : 'pass').catch(() => {}); done++;
-        await until(async () => !await see(p, 'hint') || await see(p, 'play') === false, '備援：動作送達', 8000);
-        await sleep(120);
-      }
+    for (const p of pages) await inRoom(p, names[3]);
+    for (const p of pages) assert.equal(await p.locator('.status').count(), 0);
+    await tap(a, 'start-game'); await round('bluff'); for (const p of pages) { await p.bringToFront(); await tap(p, 'vote-card-bluff'); } await round('sequence');
+  });
+  await step('vote', '沒入座的連線送任何訊息，房主都會請它重新進房', async () => {
+    const [a] = await table(1); const p = await phone(); await p.goto(`${BASE}?${DIRECT}`);
+    const got = await p.evaluate(async ([code, port]) => {
+      const { Peer } = await import('/@id/peerjs'); const me = new Peer({ host: '127.0.0.1', port, path: '/', secure: false }); await new Promise((r) => me.on('open', r));
+      const c = me.connect('rjpoker-v1-' + code, { reliable: true }); await new Promise((r) => c.on('open', r));
+      const next = () => new Promise((r) => c.once('data', (x) => r(JSON.parse(x).t))); const out = [];
+      for (const m of [{ t: 'vote', value: 'bluff', n: 1 }, { t: 'act' }]) { const w = next(); c.send(JSON.stringify(m)); out.push(await w); } me.destroy(); return out;
+    }, [pages.code, PEER]);
+    assert.deepEqual(got, ['rejoin', 'rejoin']); assert.ok(await a.isVisible('body'));
+  });
+  for (const [name, size] of [['390x844', [390, 844]], ['360x640', [360, 640]], ['1280x800', [1280, 800]]]) await step('vote', `投票畫面不用捲動 ${name}`, async () => {
+    const ps = await table(4, DIRECT, [size, size, [390, 844], [390, 844]]); const pic = (n) => ps[1].screenshot({ path: `${SHOTS}/vote-${name}-${n}.png` });
+    const fits = async () => { // 每張卡都在畫面內，而且不被別的東西蓋住
+      const bad = await ps[1].evaluate(() => [...document.querySelectorAll('.vt-card')].filter((e) => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.height < 60) return true;
+        return [[.5, .12], [.5, .9], [.08, .5], [.92, .5]].some(([x, y]) => !e.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y))); }).map((e) => e.dataset.testid)); assert.deepEqual(bad, []);
     };
-    const start = await total(); await plays(4); assert.ok(await total() < start, '備援：手牌有減少');
-    await shot('10-relay-table');
-    for (const [who, p] of [['玩家', a], ['房主', h]]) {
-      const before = JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort()));
-      await p.reload();
-      await until(async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort())) === before && await T(a, 'net').count() && !await a.locator('.status').count(), `備援：${who}重新整理後接回`, 40000);
-      const n = await total(); await until(async () => { await plays(1); return await total() < n; }, `備援：${who}接回後能出牌`, 30000);
-    }
+    await pic('0-lobby'); await tap(ps[0], 'start-game'); await round('bigtwo'); await sleep(900); await pic('1-game'); await fits();
+    for (const p of ps) await tap(p, 'vote-card-bigtwo'); await round('mini'); await sleep(700);
+    await Promise.all([tap(ps[1], 'vote-card-mini'), tap(ps[2], 'vote-card-mini'), tap(ps[3], 'vote-card-joker')]); await sleep(550); await pic('2-mode'); await fits();
+    await tap(ps[0], 'vote-card-joker'); await sleep(1650); await pic('3-draw'); await sleep(1000); await pic('4-win'); await sleep(650); await pic('5-deck'); await sleep(900); await pic('6-deal');
   });
-} catch (e) { if (!failures.length) failures.push(e.stack); }
+
+  await step('vote', '6 人只能玩吹牛：跳過選遊戲並說明，小手機與減少動態也放得下', async () => {
+    names.push('家豪'); const ps = await table(6, DIRECT, [[360, 640]]); await ps[0].emulateMedia({ reducedMotion: 'reduce' }); await shot('six-lobby'); await tap(ps[0], 'start-game'); await round('sequence');
+    assert.equal(await cards(ps[0]).count(), 3); assert.match(await ps[0].locator('.vt-say').innerText(), /現在 6 人，只能玩吹牛/); await tap(ps[0], 'vote-card-joker'); await shot('six-vote');
+    const low = await cards(ps[0]).evaluateAll((e) => Math.max(...e.map((x) => x.getBoundingClientRect().bottom))); assert.ok(low <= 640); await until(async () => /joker/.test(await ps[0].locator('.win').getAttribute('data-testid', { timeout: 300 })), '直接揭曉', 8000);
+  });
+
+  await step('game', '大老二完整一局；中途進房的人重新投票就能投', async () => {
+    const [h, a, b] = await table(3); await startGame('bigtwo', 'fancy'); await sleep(4500); await shot('bigtwo');
+    const hs = await Promise.all(pages.map(hand)); assert.equal(new Set(hs.flat()).size, 52); assert.deepEqual(hs.map((x) => x.length).sort(), [17, 17, 18]);
+    const late = await phone(); await enter(late, names[3], pages.code); await until(async () => /打完就換你/.test(await late.innerText('body')), '晚到的人看到說明');
+    await finish([h, a, b]); await sleep(2500); await shot('result'); await until(async () => /這局打完了/.test(await late.innerText('body')), '結算時的說明');
+    pages.push(late); await startGame('bigtwo', 'classic', 'revote'); assert.deepEqual((await Promise.all(pages.map(hand))).map((x) => x.length), [13, 13, 13, 13]);
+  });
+  await step('game', '再來一局、代打', async () => {
+    const [h, a] = await table(2); await startGame('bigtwo', 'classic'); await finish([h, a]); await tap(h, 'rematch');
+    await until(async () => (await Promise.all(pages.map(hand))).flat().length === 52, '重新發牌 52 張');
+    if (await until(async () => await see(h, 'hint') ? 'h' : await see(a, 'hint') ? 'a' : 0, '輪到某人', 20000) === 'h') { await tap(h, 'hint'); await tap(h, 'play'); }
+    await until(() => see(h, 'nudge'), '30 秒後出現代打按鈕', 40000); await tap(h, 'nudge'); await until(() => see(h, 'hint'), '代打後輪到房主', 8000);
+  });
+  await step('game', '吹牛、重新整理', async () => {
+    const [h, a, b] = await table(3); await startGame('bluff', 'classic');
+    const turn = () => until(async () => { for (const x of pages) if (await x.locator('[data-testid^="claim-"]').count()) return x; }, '輪到某人', 25000);
+    const lay = async (lie) => {
+      const p = await turn(), had = await hand(p), claim = await p.locator('[data-testid^="claim-"]').first().getAttribute('data-testid'), c = had.find((x) => (x[0] !== claim.slice(6)) === lie) ?? had[0];
+      if (!await p.locator('[data-testid="hand-card"][aria-pressed="true"]').count()) await select(p, c); await p.locator(`[data-testid="${claim}"]`).tap().catch(() => {}); await tap(p, 'play');
+      const others = pages.filter((x) => x !== p); for (const x of others) await until(() => see(x, 'challenge'), '質疑窗'); return { p, n: had.length, others };
+    };
+    let r = await lay(true); await shot('bluff'); await tap(r.others[0], 'challenge'); await until(async () => (await hand(r.p)).length >= r.n, '說謊者收牌');
+    r = await lay(true); for (const x of r.others) await tap(x, 'trust'); await until(async () => !await see(r.others[0], 'challenge'), '窗關閉');
+    const all = async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort()));
+    for (const [who, p] of [['玩家', a], ['房主', h]]) { const before = await all(); await p.reload(); await until(async () => await all() === before && !await b.locator('.status').count(), `${who}重新整理後手牌還原`, 45000); }
+    r = await lay(false); for (const x of r.others) await tap(x, 'trust'); await until(async () => (await hand(r.p)).length === r.n - 1, '還原後能繼續出牌');
+  });
+  // 直連不通：玩家的牽線服務指向沒人聽的埠，靠自動備援進房
+  await step('relay', '直連不通，自動走備援', async () => {
+    const h = await phone([1280, 800]), a = await phone([360, 740], true); pages = [h, a];
+    const code = await enter(h, names[0], null, RELAY); await enter(a, names[1], code, `relay=ws://127.0.0.1:${MQ}&peerhost=127.0.0.1&peerport=${PORT + 9}`);
+    for (const p of pages) { await inRoom(p, names[1]); assert.match(await T(p, 'net').innerText(), /備援線路.*資料已加密，經公開伺服器轉送/); }
+    await startGame('bigtwo', 'classic'); await finish(pages, 12).catch(() => {}); const all = async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort())), before = await all();
+    await a.reload(); await until(async () => await all() === before && !await a.locator('.status').count(), '備援：重新整理後接回', 45000);
+  });
+} catch (e) { failures.push(e.stack); }
 finally { await browser?.close(); mq?.close(); procs.forEach((p) => p.kill()); }
 console.log('console errors:', errors); console.log('failures:', failures);
 process.exit(failures.length || errors.length ? 1 : 0);

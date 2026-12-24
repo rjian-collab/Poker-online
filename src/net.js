@@ -45,7 +45,8 @@ export function hostNet({ code, restoring, onMessage, onLost, onStatus, onTaken 
     if (!conns.has(c)) return;
     conns.set(c, Date.now());
     const m = parse(raw, 4000); if (!m) return;
-    if (m.t === 'ping') put(c, { t: 'pong' }); else onMessage(c, m);
+    if (m.t === 'ping') put(c, { t: 'pong' });
+    onMessage(c, m); // ping 也往上送：沒入座的連線要請它重新 join
   }
   const again = ms => { clearTimeout(timer); if (!dead) timer = setTimeout(boot, ms); };
   function boot() {

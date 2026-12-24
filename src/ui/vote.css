@@ -1,0 +1,66 @@
+/* 投票卡：深木框的地圖卡，上半是打著燈的小桌面，示範玩法；下半是名牌。 */
+.vt,.lb{position:relative;z-index:2}
+.arena .seats{pointer-events:none} /* 座位層鋪滿桌面，不能擋住中央的按鈕（投票卡、代打） */
+.vt{height:100%;display:flex;flex-direction:column;gap:10px}
+.vt-head{display:flex;align-items:center;justify-content:center;gap:16px}
+.vt h1{font-size:1.9rem;color:#ffe9b0;text-shadow:0 2px 0 #2a1404,0 4px 10px #000a}
+.vt-say{font-weight:700;font-size:1.05rem;line-height:1.35;text-shadow:0 1px 3px #000c}
+.vt-num{flex:none;width:76px;height:76px;border-radius:50%;display:grid;place-items:center;font:900 2.9rem/1 var(--face);color:var(--ink);background:radial-gradient(circle at 50% 30%,#fff3cf,#f0c766 60%,#b9852d);box-shadow:0 0 0 4px #3a2010,0 0 0 6px #c89a4a,0 0 34px #ffd98a80,0 8px 16px #000a}
+.vt-num.hot{color:#fff;background:radial-gradient(circle at 50% 30%,#ff8b8b,var(--red) 60%,#7d1022);animation:vt-beat 1s infinite}@keyframes vt-beat{0%{transform:scale(1.14)}35%{transform:none}}
+.vt-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:14px;width:100%;max-width:860px;max-height:520px;margin:auto}
+[data-kind=game] .vt-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:680px;max-height:340px}.vt[data-n="3"] .vt-grid{max-height:300px}
+.vt-card{--w:64px;--lap:31px;position:relative;display:flex;flex-direction:column;padding:4px;min-width:0;min-height:0;border:0;border-radius:15px;background:var(--rail);box-shadow:0 0 0 1px #1d0f06,inset 0 1.5px 1px #ffd9a880,0 5px 0 #2a160a,0 10px 18px #0009;transition:transform .4s cubic-bezier(.3,1.3,.5,1),opacity .3s}
+.vt-card:active{transform:translateY(3px)}
+.vt-stage{flex:1;min-height:0;position:relative;overflow:hidden;border-radius:11px 11px 5px 5px;background:var(--nap),radial-gradient(70% 90% at 50% 25%,#48b698,#15705d 55%,#083a31);box-shadow:inset 0 2px 9px #000a}
+.vt-name{display:block;padding:4px 4px 3px;text-align:center;line-height:1.25}.vt-name b{display:block;font:800 1.24rem/1.2 var(--face);color:#ffe9b0;text-shadow:0 1px 2px #000c}
+.vt-name small{display:block;font-weight:500;font-size:.88rem;color:#fff;text-shadow:0 1px 2px #000;text-wrap:balance}
+.vt-card.mine{box-shadow:0 0 0 4px var(--gold),0 0 26px 4px #ffd36e99,0 10px 18px #0009}.vt-card.mine .vt-name b::before{content:"✓ "}
+.vt-card.off .vt-stage{filter:grayscale(1) brightness(.6)}
+.vt-chips{position:absolute;right:8px;top:8px;display:flex;pointer-events:none}
+.vt-token{display:block;width:32px;height:32px;flex:none;border-radius:50%;padding:3.5px;background:repeating-conic-gradient(#fff 0 18deg,#b3263c 18deg 60deg);box-shadow:0 2px 5px #000b}.vt-token.me{background:repeating-conic-gradient(#fff 0 18deg,#d99a22 18deg 60deg)}
+.vt-token .avatar{display:block;width:100%;height:100%;box-shadow:none}.vt-token+.vt-token{margin-left:clamp(-20px,calc((3 - var(--n,1))*5px),2px)}.vt-token.fly{position:fixed;margin:0;z-index:20}
+/* 圖解：一輪 2.6 秒，--t 是第幾拍 */
+.vt-demo{position:absolute;inset:0;pointer-events:none}
+.dm{--at:calc(var(--t)*.13s);position:absolute;left:50%;top:50%;margin:calc(var(--w)*-.7) 0 0 calc(var(--w)*-.5);transform:translateX(calc(var(--x)*var(--lap)));animation:2.6s var(--at) infinite both}
+.dm .card,.vt-deck .card{--w:inherit}
+.dm>.card,.dm-flip>.card{display:block;box-shadow:-1px 2px 4px #0008}
+.vt-demo[style*="--n:3"],.vt-demo[style*="--n:2"]{--lap:calc(var(--w)*.68)}.vt-demo[style*="--n:4"]{--lap:calc(var(--w)*.6)}
+.from-left{animation-name:dm-l}.from-right{animation-name:dm-r}.from-up{animation-name:dm-u}.from-slam{animation-name:dm-s}
+@keyframes dm-l{0%{opacity:0;transform:translateX(calc(var(--x)*var(--lap) - 90px)) rotate(-14deg)}14%,80%{opacity:1;transform:translateX(calc(var(--x)*var(--lap)))}88%,to{opacity:0;transform:translateX(calc(var(--x)*var(--lap)))}}
+@keyframes dm-r{0%{opacity:0;transform:translateX(calc(var(--x)*var(--lap) + 90px)) rotate(14deg)}14%,80%{opacity:1;transform:translateX(calc(var(--x)*var(--lap)))}88%,to{opacity:0;transform:translateX(calc(var(--x)*var(--lap)))}}
+@keyframes dm-u{0%{opacity:0;transform:translate(calc(var(--x)*var(--lap)),60px)}14%,80%{opacity:1;transform:translateX(calc(var(--x)*var(--lap)))}88%,to{opacity:0;transform:translateX(calc(var(--x)*var(--lap)))}}
+@keyframes dm-s{0%{opacity:0;transform:translateX(calc(var(--x)*var(--lap))) scale(2.1) rotate(9deg)}11%{opacity:1;transform:translateX(calc(var(--x)*var(--lap))) scale(.93)}16%,80%{opacity:1;transform:translateX(calc(var(--x)*var(--lap)))}88%,to{opacity:0;transform:translateX(calc(var(--x)*var(--lap)))}}
+.dm-flip{display:block;position:relative}.dm-flip>.card+.card{position:absolute;inset:0;opacity:0;animation:dm-to 2.6s var(--at) infinite both}.dm-flip>.card:first-child{animation:dm-off 2.6s var(--at) infinite both}
+@keyframes dm-off{0%,34%{transform:none}42%,to{transform:scaleX(0)}}@keyframes dm-to{0%,42%{opacity:1;transform:scaleX(0)}50%{opacity:1;transform:scale(1.14)}56%,to{opacity:1;transform:none}}
+.dm-set{position:absolute;inset:0}.dm-set.s1{opacity:0}.dm-set .dm{animation-duration:3.4s;animation-name:dm-half}.dm-set.s1{opacity:1}.dm-set.s1 .dm{opacity:0;animation-delay:calc(1.7s + var(--at))}
+@keyframes dm-half{0%{opacity:0;transform:translateX(calc(var(--x)*var(--lap) - 70px))}10%,42%{opacity:1;transform:translateX(calc(var(--x)*var(--lap)))}48%,to{opacity:0;transform:translateX(calc(var(--x)*var(--lap)))}}
+.dm-ban{position:absolute;left:50%;top:50%;width:0;height:0;animation:dm-ban 2.6s infinite both}.dm-ban::before,.dm-ban::after{content:"";position:absolute;width:calc(var(--w)*1.9);height:calc(var(--w)*.2);left:calc(var(--w)*-.95);top:calc(var(--w)*-.1);border-radius:9px;background:#e3203f;box-shadow:0 0 0 2.5px #fff,0 3px 8px #000a;transform:rotate(35deg)}.dm-ban::after{transform:rotate(-35deg);box-shadow:none}
+@keyframes dm-ban{0%,34%{opacity:0;transform:scale(2.6)}42%,80%{opacity:1;transform:none}88%,to{opacity:0}}
+.dm-say{position:absolute;left:50%;top:9%;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:var(--paper);color:var(--ink);font:800 1.05rem/1.2 var(--face);white-space:nowrap;box-shadow:0 3px 8px #0009;animation:dm-say 2.6s calc(var(--t)*.13s) infinite both}
+@keyframes dm-say{0%{opacity:0;transform:translateX(-50%) scale(.4)}9%{opacity:1;transform:translateX(-50%) scale(1.14)}14%,68%{opacity:1;transform:translateX(-50%)}76%,to{opacity:0;transform:translateX(-50%)}}
+.vt-demo.glow .card{animation:dm-glow 2.6s .3s infinite}@keyframes dm-glow{0%,30%,85%{box-shadow:-1px 2px 4px #0008}45%,70%{box-shadow:0 0 0 2px #ffe08a,0 0 16px 4px #ffd36e}}
+/* 揭曉 */
+.vt-card.hop{box-shadow:0 0 0 5px #fff,0 0 30px 6px #ffe9b0}
+.vt.done .vt-card{opacity:0;pointer-events:none}.vt.done .vt-card.win{opacity:1;z-index:5;box-shadow:0 0 0 4px var(--gold),0 0 70px 14px #ffd36e99}
+.vt.done .win :is(.dm,.dm .card,.dm-ban,.dm-say){animation:none}.vt.done .win .dm-set.s1{display:none}
+.vt-deck{--w:76px;position:absolute;inset:0;display:grid;place-items:center;opacity:0}.vt-deck .card{grid-area:1/1}.vt-deck .card:nth-child(1){translate:-4px 4px}.vt-deck .card:nth-child(3){translate:4px -4px}
+.vt-card.turn{animation:vt-turn .46s both}.vt-card.turn>:not(.vt-deck){animation:vt-hide .46s both}.vt-card.turn .vt-deck{animation:vt-show .46s both}
+@keyframes vt-turn{0%{scale:1}45%{scale:.04 1}46%,to{background:none;box-shadow:none}46%{scale:.04 1}to{scale:1}}@keyframes vt-hide{0%,45%{opacity:1}46%,to{opacity:0}}@keyframes vt-show{0%,45%{opacity:0}46%,to{opacity:1}}
+/* 手機：標題和倒數放到自己座位右邊的空位，中央全部留給卡片 */
+@media(max-width:699px){
+.vt-head{position:absolute;top:100%;left:calc(var(--sw) - 2px);right:2px;height:calc(var(--sh) + 6px);gap:10px;justify-content:space-between;flex-direction:row-reverse}.vt-head>div{flex:1;text-align:left;padding-left:8px}
+.vt h1{font-size:1.4rem}.vt-say{font-size:.92rem;line-height:1.3}.vt-num{width:62px;height:62px;font-size:2.3rem}
+.vt-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 9px;max-height:none}[data-kind=game] .vt-grid,.vt[data-n="3"] .vt-grid{grid-template-columns:1fr;max-width:330px;max-height:470px}
+.vt-card{--w:50px;--lap:26px}[data-kind=game] .vt-card{--w:66px;--lap:44px}.vt-name b{font-size:1.1rem}.vt-name small{font-size:.76rem}.vt[data-n="6"] small{white-space:nowrap}[data-kind=game] .vt-name b{font-size:1.5rem}:is([data-kind=game],[data-n="3"]) .vt-name small{font-size:.92rem}
+.vt-token{width:27px;height:27px;padding:3px}.vt-chips{right:6px;top:6px}}
+@media(max-width:699px) and (max-height:720px){.vt-card{--w:35px;--lap:20px;padding:3px}[data-kind=game] .vt-card{--w:52px;--lap:36px}.vt-grid{gap:8px 7px}.vt-name{padding:1px 2px 2px}.vt-name b{font-size:1rem}.vt-name small{font-size:.72rem}.vt h1{font-size:1.2rem}.vt-say{font-size:.84rem}.vt-num{width:54px;height:54px;font-size:2rem}.dm-say{font-size:.84rem;padding:3px 9px;top:5%}}
+@media(min-width:700px){[data-kind=game] .vt-card{--w:96px}}
+@media(min-width:700px) and (max-height:700px){.vt-card{--w:40px;--lap:22px}[data-kind=game] .vt-card{--w:56px}.vt-num{width:56px;height:56px;font-size:2.1rem}}
+/* 等候室：桌面中央的邀請 */
+.lb{height:100%;display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;gap:16px 30px;text-align:center}
+.lb-qr{width:min(200px,24dvh);aspect-ratio:1;padding:7px;border-radius:14px;background:var(--rail);box-shadow:0 0 0 1px #1d0f06,inset 0 1.5px 1px #ffd9a880,0 6px 16px #000a}.lb-qr canvas{width:100%!important;height:100%!important;border-radius:8px;display:block}
+.lb-text{display:grid;gap:8px;justify-items:stretch}.lb-text p{font-weight:700;line-height:1.2}.lb-code.lb-code{font-size:clamp(2.3rem,11vw,3.6rem);letter-spacing:.06em;margin:0 0 4px;line-height:1.1;padding:8px 14px;color:var(--ink);text-shadow:none}
+.lb-dock{display:grid;gap:7px;text-align:center;padding-top:4px}.lb-hint{font-weight:700;text-shadow:0 1px 2px #000a}.lb-dock .lb-start{min-height:56px;font:800 1.35rem/1 var(--face)}.lb-dock .note{font-size:.8rem;line-height:1.4;color:#fff;text-shadow:0 1px 2px #000}
+.lb-wait{flex-direction:column;flex-wrap:nowrap}.lb-wait h1{font-size:2rem;color:#ffe9b0;text-shadow:0 2px 0 #2a1404}
+@media(max-width:349px){.vt[data-n="6"] small{white-space:normal}}
+@media(max-height:720px){.lb{gap:8px 18px}.lb-text{gap:5px}.lb-code.lb-code{font-size:2rem}.lb-qr{width:112px}}
