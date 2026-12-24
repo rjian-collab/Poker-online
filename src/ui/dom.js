@@ -20,9 +20,11 @@ export function mount(...nodes) {
 }
 let timer;
 export function toast(text) {
-  const t = $('toast'); t.textContent = text; t.className = 'on';
-  clearTimeout(timer); timer = setTimeout(() => { t.className = ''; }, 3600);
+  const t = $('toast'), log = document.querySelector('.under'); t.textContent = text; t.className = 'on';
+  t.style.top = log ? `${Math.max(64, Math.min(log.getBoundingClientRect().top, innerHeight - 70))}px` : ''; // 牌局中放在手牌上方的紀錄列
+  clearTimeout(timer); timer = setTimeout(clearToast, 2000);
 }
+export function clearToast() { clearTimeout(timer); $('toast').className = ''; }
 export function dialog(title, ...body) {
   const d = $('dialog');
   d.setAttribute('aria-label', title);

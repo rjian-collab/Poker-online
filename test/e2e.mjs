@@ -98,6 +98,23 @@ try {
     await until(() => see(h, 'rematch'), '大老二結算', 5000);
     await sleep(500); await shot('4-result');
   });
+  await step('rematch', async () => {
+    await tap(h, 'rematch');
+    await until(async () => (await Promise.all(pages.map(hand))).flat().length === 52, '再來一局重新發牌');
+    let who;
+    for (let n = 0; n < 10 && !who; n++) { // 讓回合落到非房主
+      if (await see(h, 'hint')) { await tap(h, 'hint'); await tap(h, await see(h, 'play') ? 'play' : 'pass'); await sleep(200); } else who = true;
+    }
+    await until(() => see(h, 'nudge'), '30 秒後出現代打按鈕', 36000);
+    await shot('4b-nudge');
+    const turn = () => T(h, 'nudge').textContent().catch(() => '');
+    const old = await turn(); await tap(h, 'nudge');
+    await until(async () => !await see(h, 'nudge') && (await see(h, 'hint') || await turn() !== old), '代打後換下一位');
+    for (let n = 0; n < 300 && !await see(h, 'revote'); n++) for (const p of pages) {
+      if (await see(p, 'hint')) { await tap(p, 'hint').catch(() => {}); await sleep(30); }
+      if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else if (await see(p, 'pass')) await tap(p, 'pass').catch(() => {});
+    }
+  });
   await step('bluff', async () => {
     await tap(h, 'revote');
     for (const p of pages) await until(() => see(p, 'vote-game-bluff'), '回到投票');
@@ -130,7 +147,19 @@ try {
       await until(async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort())) === JSON.stringify(before.map((x) => x.sort())), `${who}重新整理後手牌還原`, 40000);
     }
     await sleep(500); await shot('8-reloaded');
-    await until(async () => { for (const x of pages) if (await x.locator('[data-testid^="claim-"]').count()) return true; }, '還原後可繼續');
+    // 還原後真的再打一手，確認連線與狀態都活著（不是只剩舊畫面）
+    const p = await until(async () => { for (const x of pages) if (await x.locator('[data-testid^="claim-"]').count()) return x; }, '還原後輪到某人', 20000);
+    const cards = await hand(p), others = pages.filter((x) => x !== p);
+    await until(async () => {
+      if (await see(others[0], 'challenge')) return true;
+      if (!await p.locator('[data-testid="hand-card"][aria-pressed="true"]').count()) await select(p, cards[0]);
+      await p.locator('[data-testid^="claim-"]').first().click({ timeout: 1000 });
+      if (await see(p, 'play')) await tap(p, 'play');
+      await sleep(300); return false;
+    }, '還原後可出牌', 30000);
+    for (const x of others) await until(() => see(x, 'trust'), '其他人看到質疑窗');
+    for (const x of others) await tap(x, 'trust');
+    await until(async () => (await hand(p)).length === cards.length - 1, '還原後手牌減一');
   });
 } catch (e) { if (!failures.length) failures.push(e.stack); }
 finally { await browser?.close(); procs.forEach((p) => p.kill()); }

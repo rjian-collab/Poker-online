@@ -73,6 +73,7 @@ export function renderTable(app) {
   mount(roomBar(app), statusBar(app), h('main', { class: `table${mine ? ' my-turn' : ''}` }, seats(app, v, name),
     h('section', { class: 'cloth felt' }, v.phase === 'over' ? over(app, v, name) : middle(app, v, name)),
     h('div', { class: 'under' }, h('ul', { class: 'log', 'aria-live': 'polite' }, app.log.slice(-2).map(t => h('li', {}, t))), h('button', { class: 'plain', onclick: () => showCurrent(e, app.lobby.rules) }, '本局規則')),
+    app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me && h('button', { tid: 'nudge', class: 'nudge', hidden: performance.now() < app.nudgeAt, onclick: () => app.send({ t: 'nudge' }) }, `幫 ${name(v.turn)} 代打這一手`),
     v.phase === 'playing' ? [handEl(app, v), h('section', { class: 'controls' }, controls(app, v))] : memberList(app)));
   app.paintTimer();
 }

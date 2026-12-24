@@ -1,5 +1,5 @@
 // 房主權威邏輯：不碰 DOM 與網路，時間一律由外部傳入。
-export const FORCE_MS = 60000, GRACE_MS = 20000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12;
+export const FORCE_MS = 60000, GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const fail = error => ({ ok: false, error });
 
@@ -137,7 +137,7 @@ export class Room {
     const opt = { playerCount: seats.length, rules: { ...rules }, prev };
     if (this.rng) opt.rng = this.rng;
     d.state = e.create(opt); d.game = gameId; d.rules = rules; d.seats = seats; d.phase = 'playing';
-    this.after(now, true); return { ok: true, events: [] };
+    this.after(now); return { ok: true, events: [] };
   }
   rematch(pid, now) {
     const d = this.d;
@@ -164,10 +164,23 @@ export class Room {
     if (!r.ok) return r;
     this.d.state = r.state; this.after(now); return { ok: true, events: r.events || [] };
   }
-  after(now, fresh) {
+  // 房主替發呆的玩家代打一手
+  nudgeIn(now) { return Math.max(0, NUDGE_MS - (now - this.d.turnAt)); }
+  nudge(pid, now) {
+    const d = this.d;
+    if (pid !== d.hostId) return fail('只有房主可以幫人代打');
+    if (d.phase !== 'playing') return fail('現在不能代打');
+    const e = this.byId[d.game], v = e.view(d.state, 0);
+    if (v.window) return fail('請等質疑時間結束');
+    if (d.seats[v.turn] === pid) return fail('現在輪到你自己');
+    if (this.nudgeIn(now) > 0) return fail('再等一下，對方可能還在想');
+    const a = e.autoAct(d.state, v.turn);
+    return a ? this.apply(v.turn, a, now) : fail('現在沒有可以代打的動作');
+  }
+  after(now) {
     const d = this.d, v = this.byId[d.game].view(d.state, 0);
     const mark = v.turn + ':' + (v.window ? 'w' : '');
-    if (fresh || mark !== d.turn) { d.turn = mark; d.turnAt = now; }
+    d.turn = mark; d.turnAt = now; // 只有成功的動作會走到這裡，重新計算發呆時間
     if (v.phase === 'over') { d.phase = 'over'; d.members = d.members.filter(m => !m.gone || d.seats.includes(m.pid)); }
   }
   // 回傳 null 表示沒變化
@@ -194,6 +207,7 @@ export class Room {
       members: d.members.map(m => ({ pid: m.pid, name: m.name, connected: m.connected, ready: m.ready, gone: !!m.gone })),
       gameId: r ? r.gameId : d.game, rules: r ? r.rules : d.rules, gameTally: r?.game, tallies: r?.tallies,
       startError: r ? this.startError(now) : null, forceIn: Math.max(0, FORCE_MS - (now - d.since)),
+      nudgeIn: pid === d.hostId && d.phase === 'playing' ? this.nudgeIn(now) : null,
     };
   }
   viewFor(pid, now) {

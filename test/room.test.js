@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, tally, cleanAction, FORCE_MS, GRACE_MS } from '../src/room.js';
+import { Room, tally, cleanAction, FORCE_MS, GRACE_MS, NUDGE_MS } from '../src/room.js';
 const engine = id => ({
   id, name: id, minPlayers: 2, maxPlayers: 4,
   rules: [{ key: 'r', label: 'r', help: '', default: 'a', options: ['a', 'b', 'c'].map(value => ({ value, label: value })) }],
@@ -44,4 +44,16 @@ test('座位資料不外洩 token，動作格式嚴格', () => {
   assert.ok(!JSON.stringify(setup().lobbyFor(2, 0)).includes('token-'));
   for (const a of [null, { type: 'x' }, { type: 'play', cards: [] }, { type: 'play', cards: ['3C', '3C'] }, { type: 'play', cards: ['ZZ'] }, { type: 'play', cards: ['3C'], claim: 7 }]) assert.equal(cleanAction(a), null);
   assert.deepEqual(cleanAction({ type: 'play', cards: ['3C#2'], claim: 'T', evil: 1 }), { type: 'play', cards: ['3C#2'], claim: 'T' });
+});
+test('房主可替發呆滿 30 秒的玩家代打，其他情況一律拒絕', () => {
+  const r = setup(3), t = FORCE_MS; r.start(1, t);
+  assert.equal(r.nudge(1, t + NUDGE_MS).ok, false); // 輪到房主自己
+  r.act(1, { type: 'pass' }, t);
+  assert.equal(r.nudge(1, t + NUDGE_MS - 1).ok, false);
+  assert.equal(r.nudge(3, t + NUDGE_MS).ok, false);
+  assert.equal(r.lobbyFor(1, t).nudgeIn, NUDGE_MS); assert.equal(r.lobbyFor(3, t).nudgeIn, null);
+  const auto = r.byId.one.autoAct; r.byId.one.autoAct = () => null;
+  assert.equal(r.nudge(1, t + NUDGE_MS).ok, false); r.byId.one.autoAct = auto;
+  assert.equal(r.nudge(1, t + NUDGE_MS).ok, true); assert.equal(r.d.state.turn, 2);
+  assert.equal(r.nudge(1, t + NUDGE_MS + 1).ok, false); // 換下一位後重新計時
 });

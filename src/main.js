@@ -2,7 +2,7 @@ import bigtwo from './engine/bigtwo.js';
 import bluff from './engine/bluff.js';
 import { Room, cleanName } from './room.js';
 import { hostNet, clientNet, newCode, normCode, validCode } from './net.js';
-import { toast, closeDialog, mount, h } from './ui/dom.js';
+import { toast, clearToast, closeDialog, mount, h } from './ui/dom.js';
 import { renderHome } from './ui/home.js';
 import { renderLobby } from './ui/lobby.js';
 import { renderTable } from './ui/table.js';
@@ -18,7 +18,7 @@ const setUrl = code => { const u = new URL(location.href); code ? u.searchParams
 
 const app = {
   engines: [bigtwo, bluff], name: store.get('rj-name') || '', wanted: normCode(new URLSearchParams(location.search).get('room')),
-  lobby: null, view: null, status: { state: 'ok', text: '' }, session: null, selected: new Set(), claim: null, sort: 'rank', log: [], forceAt: 0, windowEnd: 0, windowTotal: 1,
+  lobby: null, view: null, status: { state: 'ok', text: '' }, session: null, selected: new Set(), claim: null, sort: 'rank', log: [], forceAt: 0, nudgeAt: Infinity, windowEnd: 0, windowTotal: 1,
   send(m) { this.session?.send(m); },
   seatName(i) { const l = this.lobby; const pid = l.seats[i]; return pid === l.me ? '你' : l.members.find(m => m.pid === pid)?.name || `玩家 ${i + 1}`; },
   takeName(raw) { const n = cleanName(raw); if (!n) { toast('請先輸入你的名字'); document.getElementById('name')?.focus(); return false; } this.name = n; store.set('rj-name', n); return true; },
@@ -41,11 +41,14 @@ const app = {
   receive(m) {
     if (m.t === 'lobby') {
       if (this.lobby && m.phase === 'playing' && this.lobby.phase !== 'playing') { this.log = []; this.selected.clear(); closeDialog(); }
-      this.lobby = m; this.forceAt = performance.now() + m.forceIn;
+      if (this.lobby?.phase !== m.phase) clearToast();
+      this.lobby = m; this.forceAt = performance.now() + m.forceIn; this.nudgeAt = m.nudgeIn == null ? Infinity : performance.now() + m.nudgeIn;
       if (m.phase === 'lobby' || !m.seats.includes(m.me)) this.view = null;
       if (m.seats.includes(m.me) && m.phase !== 'lobby' && !this.view) return; // 等 view 一起畫
     } else if (m.t === 'view') {
-      this.view = m.view;
+      const o = this.view, n = m.view;
+      if (o && (o.turn !== n.turn || o.phase !== n.phase || !o.window !== !n.window)) clearToast();
+      this.view = n;
       if (m.view.window) { this.windowEnd = performance.now() + m.view.window.remaining; this.windowTotal = Math.max(1000, (Number(this.lobby?.rules?.window) || m.view.window.remaining / 1000) * 1000); }
     } else if (m.t === 'events') { for (const e of m.events) if (e.text) this.log.push(e.text.replace(/\{p(\d+)\}/g, (_, i) => this.seatName(+i))); this.log = this.log.slice(-20); }
     else if (m.t === 'error') { toast(String(m.text)); if (m.fatal) { this.session?.leave(); this.reset(String(m.text)); } return; }
@@ -82,6 +85,7 @@ function hostSession(code, saved) {
       case 'ready': r = room.ready(pid, m.ready); break;
       case 'act': r = room.act(pid, m.action, now); break;
       case 'start': r = room.start(pid, now); break;
+      case 'nudge': r = room.nudge(pid, now); break;
       case 'rematch': r = room.rematch(pid, now); break;
       case 'revote': r = room.revote(pid, now); break;
       case 'kick': r = room.kick(pid, m.pid);
@@ -126,6 +130,8 @@ queueMicrotask(() => {
   app.render();
 });
 setInterval(() => app.paintTimer(), 200);
+// 有人發呆滿 30 秒，房主畫面才出現代打按鈕
+setInterval(() => { const n = document.querySelector('.nudge'); if (n) n.hidden = performance.now() < app.nudgeAt; }, 500);
 // 房主等 60 秒強制開始：每秒更新倒數，時間到就解鎖按鈕
 setInterval(() => {
   const l = app.lobby;
