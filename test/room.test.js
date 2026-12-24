@@ -29,7 +29,7 @@ function toDeal(r, t = 0, game = 'small', mode = 'a', finish = 'first') {
 test('完整流程：等候室 → 選遊戲 → 選玩法 → 自動發牌', () => {
   const r = setup(3); assert.equal(r.d.phase, 'lobby'); assert.equal(r.start(2, 0).ok, false);
   assert.ok(r.start(1, 0).ok); let v = V(r, 0);
-  assert.deepEqual([v.round, v.kind, v.remaining, v.result], [1, 'game', ROUND_MS, null]); assert.equal(ROUND_MS, 5000);
+  assert.deepEqual([v.round, v.kind, v.remaining, v.result], [1, 'game', ROUND_MS, null]); assert.equal(ROUND_MS, 10000);
   r.vote(2, 'big', 100); r.vote(3, 'big', 100); r.vote(1, 'small', 100);
   assert.deepEqual(V(r, 100).votes, { small: [1], big: [2, 3] });
   assert.equal(r.tick(100 + EARLY_MS - 1), null); assert.ok(r.tick(100 + EARLY_MS));
@@ -43,14 +43,14 @@ test('完整流程：等候室 → 選遊戲 → 選玩法 → 自動發牌', ()
   for (const p of [1, 2, 3]) r.vote(p, 'last', 7200); r.tick(8200); const x = r.tick(8200 + REVEAL_MS); assert.equal(x.events[0].type, 'dealer');
   const l = r.lobbyFor(2, 11000); assert.equal(l.finish, 'last'); assert.equal(r.d.state.rules.finish, 'last'); assert.deepEqual([l.phase, l.gameId, l.modeId, l.modeLabel, l.roundNo, l.vote, l.rules.r], ['playing', 'big', 'c', 'c', 1, null, 'c']);
 });
-test('每輪 5 秒；沒投的人是廢票', () => {
+test('每輪 10 秒；沒投的人是廢票', () => {
   const r = setup(3); r.start(1, 0); r.vote(2, 'big', 10);
   assert.equal(r.tick(ROUND_MS - 1), null); r.tick(ROUND_MS);
   assert.deepEqual([V(r, ROUND_MS).result.id, V(r, ROUND_MS).result.void], ['big', [1, 3]]);
 });
 test('全部廢票就用第一個選項', () => {
-  const r = setup(2); r.start(1, 0); r.tick(5000); assert.deepEqual([V(r, 5000).result.id, V(r, 5000).result.void, V(r, 5000).result.tied], ['small', [1, 2], []]);
-  r.tick(7500); r.tick(12500); r.tick(15000); assert.deepEqual([r.d.phase, r.d.game, r.d.mode], ['playing', 'small', 'a']);
+  const r = setup(2); r.start(1, 0); r.tick(10000); assert.deepEqual([V(r, 10000).result.id, V(r, 10000).result.void, V(r, 10000).result.tied], ['small', [1, 2], []]);
+  r.tick(12500); r.tick(22500); r.tick(25000); assert.deepEqual([r.d.phase, r.d.game, r.d.mode], ['playing', 'small', 'a']);
 });
 test('平手隨機抽，房主沒有特權，只從平手的選項抽', () => {
   const hit = { small: 0, big: 0 };
@@ -74,7 +74,7 @@ test('人數：太少不能開始；只適合一個遊戲就跳過選遊戲', ()
 test('選遊戲時有第 5 人進來：人數不合的選項標出原因、不能投、已投的不算', () => {
   const r = setup(4); r.start(1, 0); r.vote(1, 'small', 0); r.vote(2, 'small', 0); add(r, 5, 100);
   const v = V(r, 100); assert.match(v.options[0].off, /最多 4 人，現在 5 人/); assert.deepEqual(v.votes.small, []); assert.match(r.vote(5, 'small', 100).error, /最多 4 人/);
-  r.tick(5000); assert.equal(V(r, 5000).result.id, 'big');
+  r.tick(10000); assert.equal(V(r, 10000).result.id, 'big');
 });
 test('揭曉後才超過人數：改玩合適的遊戲並說明', () => {
   const r = setup(4); r.start(1, 0); for (const p of [1, 2, 3, 4]) r.vote(p, 'small', 0); r.tick(1000); add(r, 5, 1500); r.tick(3500);
@@ -82,7 +82,7 @@ test('揭曉後才超過人數：改玩合適的遊戲並說明', () => {
 });
 test('投票期間進房能投；提早收尾中進來的人拿回原本的時間', () => {
   const r = setup(2); r.start(1, 0); r.vote(1, 'small', 100); r.vote(2, 'small', 100); assert.equal(V(r, 100).remaining, EARLY_MS);
-  add(r, 3, 500); assert.equal(V(r, 500).remaining, 4500); assert.ok(r.vote(3, 'big', 600).ok); assert.deepEqual(V(r, 600).votes, { small: [1, 2], big: [3] }); assert.equal(V(r, 600).remaining, EARLY_MS);
+  add(r, 3, 500); assert.equal(V(r, 500).remaining, 9500); assert.ok(r.vote(3, 'big', 600).ok); assert.deepEqual(V(r, 600).votes, { small: [1, 2], big: [3] }); assert.equal(V(r, 600).remaining, EARLY_MS);
 });
 test('還沒投的人離線，剩下的人都投了就提早收尾', () => {
   const r = setup(3); r.start(1, 0); r.vote(1, 'big', 0); r.vote(2, 'big', 0); assert.equal(r.tick(200), null);
@@ -95,18 +95,18 @@ test('投票中途人走光：回等候室並說明', () => {
 test('房主重新整理：倒數接續、票還在，玩家接回前不會揭曉', () => {
   const r = setup(2); r.start(1, 0); r.vote(1, 'big', 1000);
   const load = (x, now) => { const b = new Room({ engines: r.engines, saved: x.serialize(), now }); b.join(tok(1), 'P1', now); return b; };
-  const b = load(r, 2000); assert.equal(V(b, 2000).remaining, 3000); assert.deepEqual(V(b, 2000).votes.big, [1]);
-  assert.equal(b.tick(6000), null); assert.equal(V(b, 6000).result, null); // 玩家還沒接回，先等
-  b.join(tok(2), 'P2', 7000); assert.equal(V(b, 7000).remaining, BACK_MS); assert.ok(b.vote(2, 'big', 7300).ok); b.tick(8300); b.tick(10800); assert.equal(V(b, 10800).kind, 'mode');
-  const c = load(b, 13000); assert.equal(c.tick(15500), null); c.tick(13000 + GRACE_MS); assert.equal(c.d.phase, 'lobby'); // 等太久就放棄
+  const b = load(r, 2000); assert.equal(V(b, 2000).remaining, 8000); assert.deepEqual(V(b, 2000).votes.big, [1]);
+  assert.equal(b.tick(11000), null); assert.equal(V(b, 11000).result, null); // 玩家還沒接回，先等
+  b.join(tok(2), 'P2', 12000); assert.equal(V(b, 12000).remaining, BACK_MS); assert.ok(b.vote(2, 'big', 12300).ok); b.tick(13300); b.tick(15800); assert.equal(V(b, 15800).kind, 'mode');
+  const c = load(b, 18000); assert.equal(c.tick(20500), null); c.tick(18000 + GRACE_MS); assert.equal(c.d.phase, 'lobby'); // 等太久就放棄
 });
 test('房主裝置睡著：倒數停住，醒來接著數', () => {
   const r = setup(2); r.start(1, 0); r.pause(60000); assert.equal(r.tick(60000), null); assert.equal(V(r, 60000).remaining, ROUND_MS); r.vote(1, 'big', 60000); r.vote(2, 'big', 60000); r.tick(61000);
   r.pause(9000); assert.equal(r.tick(70000), null); assert.ok(r.tick(61000 + REVEAL_MS + 9000)); assert.equal(V(r, 73000).kind, 'mode');
 });
 test('座位：剛斷線幾秒的人仍入座', () => {
-  const r = setup(3); r.start(1, 0); r.tick(5000); r.tick(7500); r.tick(12500); r.tick(15000); r.tick(20000); r.disconnect(3, 21500); r.tick(22500); assert.deepEqual(r.d.seats, [1, 2, 3]);
-  const q = setup(3); q.start(1, 0); q.disconnect(3, 100); q.tick(5000); q.tick(7500); q.tick(12500); q.tick(15000); q.tick(20000); q.tick(22500); assert.ok(15000 - 100 > SEAT_MS); assert.deepEqual(q.d.seats, [1, 2]);
+  const r = setup(3); r.start(1, 0); r.tick(10000); r.tick(12500); r.tick(22500); r.tick(25000); r.tick(35000); r.disconnect(3, 36500); r.tick(37500); assert.deepEqual(r.d.seats, [1, 2, 3]);
+  const q = setup(3); q.start(1, 0); q.disconnect(3, 100); q.tick(10000); q.tick(12500); q.tick(22500); q.tick(25000); q.tick(35000); q.tick(37500); assert.ok(25000 - 100 > SEAT_MS); assert.deepEqual(q.d.seats, [1, 2]);
 });
 test('牌局中與結算時進房：不能出牌，重新投票就能投', () => {
   const r = setup(2), t = toDeal(r); add(r, 3, t); assert.equal(r.viewFor(3, t), null); assert.equal(r.act(3, { type: 'pass' }, t).ok, false);
@@ -194,8 +194,8 @@ test('結束後只有房主能帶大家回等候室；回去後能再開始', ()
 
 // ---- 第三輪：有人出完後 ----
 test('第三輪：平手隨機、廢票採第一個；2 人局不問，一律第一名就結束', () => {
-  const r = setup(3); r.start(1, 0); for (const t of [5000, 7500, 12500, 15000]) r.tick(t); assert.equal(V(r, 15000).kind, 'finish'); assert.deepEqual(V(r, 15000).options.map(o => o.label), ['第一名就結束', '打到剩一人']);
-  assert.equal(r.vote(1, 'a', 15000).ok, false); r.tick(20000); assert.deepEqual([V(r, 20000).result.id, V(r, 20000).result.void], ['first', [1, 2, 3]]); r.tick(22500); assert.equal(r.d.rules.finish, 'first');
+  const r = setup(3); r.start(1, 0); for (const t of [10000, 12500, 22500, 25000]) r.tick(t); assert.equal(V(r, 25000).kind, 'finish'); assert.deepEqual(V(r, 25000).options.map(o => o.label), ['第一名就結束', '打到剩一人']);
+  assert.equal(r.vote(1, 'a', 25000).ok, false); r.tick(35000); assert.deepEqual([V(r, 35000).result.id, V(r, 35000).result.void], ['first', [1, 2, 3]]); r.tick(37500); assert.equal(r.d.rules.finish, 'first');
   const q = setup(2), t = toDeal(q, 0, 'small', 'b', 'last'); assert.deepEqual([q.d.phase, q.d.rules.finish, t], ['playing', 'first', 2 * (EARLY_MS + REVEAL_MS)]); assert.equal(q.lobbyFor(1, t).finish, 'first');
   const hit = { first: 0, last: 0 }; for (let k = 0; k < 100; k++) { const x = setup(4); x.d.phase = 'voting'; x.openFinish(x.byId.small, 'a', 0); x.vote(1, 'first', 0); x.vote(2, 'first', 0); x.vote(3, 'last', 0); x.vote(4, 'last', 0); x.tick(1000); hit[V(x, 1000).result.id]++; } assert.ok(hit.first > 20 && hit.last > 20);
 });

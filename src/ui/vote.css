@@ -70,3 +70,9 @@
 html.lite .vt :is(.vt-card,.vt-stage,.vt-token,.dm .card,.dm-flip .card){box-shadow:none!important}
 html.lite .vt-card.mine,html.lite .vt.done .vt-card.win{box-shadow:0 0 0 4px var(--gold)!important}html.lite .vt-card.hop{box-shadow:0 0 0 5px #fff!important}
 html.lite .vt :is(.dm,.dm *,.dm-ban,.dm-say,.vt-num){animation:none!important}
+/* 倒數：固定在畫面最上方正中央，房號與「離開」之間 */
+.vt-clock{position:absolute;z-index:6;top:8px;left:50%;transform:translateX(-50%);width:clamp(140px,42vw,260px);padding:5px 10px 7px;border-radius:12px;text-align:center;color:#3a2205;background:linear-gradient(#ffe7a6,#e0ae4c);box-shadow:0 2px 0 #6d4514,0 4px 8px #0008;pointer-events:none}
+.vt-clock[hidden]{display:none}.vt-clock b{display:block;font:900 1.12rem/1.25 var(--face);white-space:nowrap}
+.vt-clock i{display:block;height:7px;margin-top:3px;border-radius:9px;background:#5a3a1455;overflow:hidden}.vt-clock u{display:block;height:100%;border-radius:9px;background:#176b57;transform-origin:left}
+.vt-clock.hot{color:#fff;background:linear-gradient(#f0505f,#b3182d)}.vt-clock.hot u{background:#fff}
+@media(max-width:699px){.vt-clock{left:136px;right:66px;width:auto;transform:none;padding-inline:8px}}

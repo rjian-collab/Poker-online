@@ -4,7 +4,7 @@ import { randInt } from './engine/cards.js';
 import { FINISH } from './engine/finish.js';
 export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
 export const PROXY_MS = 700; // 代打的節奏，讓大家看得清楚
-export const ROUND_MS = 5000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000, EASE_MS = 3000;
+export const ROUND_MS = 10000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000, EASE_MS = 3000;
 export const AVATARS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const fail = (error, code) => ({ ok: false, error, code });

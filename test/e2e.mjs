@@ -116,7 +116,7 @@ try {
   });
   await step('vote', '沒投算廢票，座位上看得到', async () => {
     const [a, b] = await table(2); await tap(a, 'start-game'); await round('bluff'); await tap(b, 'vote-card-bluff');
-    await until(async () => /廢票/.test(await b.locator('.seat', { hasText: '阿明' }).innerText()), '房主座位標廢票', 8000); await round('sequence');
+    await until(async () => /廢票/.test(await b.locator('.seat', { hasText: '阿明' }).innerText()), '房主座位標廢票', 13000); await round('sequence');
     assert.equal(await b.locator('.seat', { hasText: '廢票' }).count(), 0);
   });
   await step('vote', '訪客投票中重新整理，回來還能投', async () => {
@@ -171,7 +171,7 @@ try {
   await step('vote', '6 人只能玩吹牛：跳過選遊戲並說明，小手機與減少動態也放得下', async () => {
     names.push('家豪'); const ps = await table(6, DIRECT, [[360, 640]]); await ps[0].emulateMedia({ reducedMotion: 'reduce' }); await shot('six-lobby'); await tap(ps[0], 'start-game'); await round('sequence');
     assert.equal(await cards(ps[0]).count(), 3); assert.match(await ps[0].locator('.vt-say').innerText(), /現在 6 人，只能玩吹牛/); await tap(ps[0], 'vote-card-joker'); await shot('six-vote');
-    const low = await cards(ps[0]).evaluateAll((e) => Math.max(...e.map((x) => x.getBoundingClientRect().bottom))); assert.ok(low <= 640); await until(async () => /joker/.test(await ps[0].locator('.win').getAttribute('data-testid', { timeout: 300 })), '直接揭曉', 8000);
+    const low = await cards(ps[0]).evaluateAll((e) => Math.max(...e.map((x) => x.getBoundingClientRect().bottom))); assert.ok(low <= 640); await until(async () => /joker/.test(await ps[0].locator('.win').getAttribute('data-testid', { timeout: 300 })), '直接揭曉', 14000);
   });
 
   await step('game', '大老二完整一局；中途進房的人重新投票就能投', async () => {

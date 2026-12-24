@@ -6,6 +6,7 @@ import { avatar } from './avatars.js';
 import { getScene } from './scene.js';
 import { reduced, lite, onHide } from './motion.js';
 import { put } from './lobby.js';
+import { ROUND_MS } from '../room.js';
 
 // ---- 會動的圖解。每張牌 = [牌, 第幾格, 從哪裡來, 第幾拍出現, 額外]；預設狀態就是看得懂的定格（減少動態時用） ----
 const row = (list, from, t0 = 0, gap = 1) => list.split(' ').map((c, i, a) => ({ c, x: i - (a.length - 1) / 2, from, t: t0 + i * gap }));
@@ -47,14 +48,14 @@ function demo(kind, id) {
 let ui = null;
 export function clearVote(app) {
   if (!ui) return; const u = ui; ui = null;
-  u.off(); clearInterval(u.clock); u.timers.forEach(clearTimeout); u.root.remove(); u.flying.forEach(f => f.remove());
+  u.off(); clearInterval(u.beat); u.clock.remove(); u.timers.forEach(clearTimeout); u.root.remove(); u.flying.forEach(f => f.remove());
   for (const p of u.marked) u.sc.mark(p, '');
 }
 function build(app, sc) {
   clearVote(app);
-  ui = { sc, app, ballot: null, timers: [], flying: new Set(), marked: [], tiles: new Map(), tokens: new Map(), num: h('strong', { tid: 'vote-timer', class: 'vt-num', role: 'timer' }), title: h('h1', {}), say: h('p', { class: 'vt-say', role: 'status' }), grid: h('div', { class: 'vt-grid', role: 'group' }) };
+  ui = { sc, app, ballot: null, timers: [], flying: new Set(), marked: [], tiles: new Map(), tokens: new Map(), num: h('strong', { tid: 'vote-timer', class: 'vt-num', role: 'timer' }), title: h('h1', {}), clock: h('div', { class: 'vt-clock', tid: 'vote-clock', 'aria-hidden': 'true' }, h('b', {}), h('i', {}, h('u', {}))), say: h('p', { class: 'vt-say', role: 'status' }), grid: h('div', { class: 'vt-grid', role: 'group' }) };
   ui.root = h('div', { class: 'vt' }, h('div', { class: 'vt-head' }, ui.num, h('div', {}, ui.title, ui.say)), ui.grid);
-  sc.center.append(ui.root); ui.clock = setInterval(tick, 100); ui.off = onHide(() => light(null, 'play'));
+  sc.center.append(ui.root); sc.root.append(ui.clock); ui.beat = setInterval(tick, 100); ui.off = onHide(() => light(null, 'play'));
 }
 function deal(app, v) {
   ui.timers.forEach(clearTimeout); ui.flying.forEach(f => f.remove()); ui.flying.clear();
@@ -124,8 +125,10 @@ export function renderVote(app) {
 }
 function tick() {
   if (!ui) return; const left = ui.endsAt - performance.now();
+  ui.clock.hidden = ui.shown;
   if (ui.shown) { if (left < -3000) put(ui.say, '等其他人連回來，馬上發牌'); return; }
-  const s = Math.max(0, Math.ceil(left / 1000)); put(ui.num, String(s)); ui.num.classList.toggle('hot', s <= 2);
+  const s = Math.max(0, Math.ceil(left / 1000)); put(ui.num, String(s)); ui.num.classList.toggle('hot', s <= 3);
+  put(ui.clock.firstChild, s ? `投票剩 ${s} 秒` : '時間到'); ui.clock.classList.toggle('hot', s <= 3); ui.clock.lastChild.firstChild.style.transform = `scaleX(${Math.min(1, Math.max(0, left / ROUND_MS))})`;
   if (left < -2500) put(ui.say, '等房主的畫面回來');
 }
 function light(id, cls) { for (const [k, t] of ui.tiles) t.el.classList.toggle(cls, k === id); }

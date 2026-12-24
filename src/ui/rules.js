@@ -19,7 +19,7 @@ export function showCurrent(e, rules, lobby) {
     rules?.jokers === 'wild' && [h('h3', {}, '鬼牌'), list(e.jokerRules)]);
 }
 export function showGuide(engines) {
-  dialog('規則說明', h('p', {}, '先投票選遊戲，再選玩法，3 人以上再選有人出完後要不要繼續。每輪 5 秒，沒選算廢票；票數一樣就隨機抽一個。'), h('h3', {}, '有人出完後呢？'), pairs(FINISH.map(f => [f.label, f.help])), engines.map(e => h('section', { class: 'guide' },
+  dialog('規則說明', h('p', {}, '先投票選遊戲，再選玩法，3 人以上再選有人出完後要不要繼續。每輪 10 秒，沒選算廢票；票數一樣就隨機抽一個。'), h('h3', {}, '有人出完後呢？'), pairs(FINISH.map(f => [f.label, f.help])), engines.map(e => h('section', { class: 'guide' },
     h('h3', {}, `${e.name}（${e.minPlayers} 到 ${e.maxPlayers} 人）`), h('p', {}, HOW[e.id]), combos(e),
     h('h3', {}, '可以投票的玩法'), pairs(e.modes.map(m => [m.label, m.help])),
     h('details', {}, h('summary', {}, '固定規則'), list(e.fixedRules)),
