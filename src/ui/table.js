@@ -2,6 +2,7 @@ import { h, toast, dialog } from './dom.js';
 import { card, back, cardName, rankText, SUIT } from './cards.js';
 import { rankOf, suitOf } from '../engine/cards.js';
 import { getScene, slot } from './scene.js';
+import { invite } from './lobby.js';
 import { callout, comboTier } from './callout.js';
 import { showCurrent } from './rules.js';
 import { jokerText, legalReason, reading, suggest } from '../engine/bigtwo.js';
@@ -260,7 +261,8 @@ function paintOver(v, name) {
   const r = v.result, host = app.lobby.me === app.lobby.hostId, order = r.scores.map((_, i) => i).sort((a, b) => r.delta[b] - r.delta[a]);
   slot(S.el.over, JSON.stringify([r, host, app.lobby.members]), () => h('section', { class: 'over', tid: 'result', role: 'dialog', 'aria-label': '這局結果' }, h('h1', {}, r.winner === v.me ? '你贏了' : `${name(r.winner)}贏了`),
     h('table', {}, h('thead', {}, h('tr', {}, ['玩家', '這局', '累計'].map(t => h('th', {}, t)))), h('tbody', {}, order.map(i => h('tr', {}, h('th', {}, name(i)), h('td', {}, `${r.delta[i] > 0 ? '+' : ''}${r.delta[i]}`), h('td', {}, String(r.scores[i])))))),
-    host ? h('div', { class: 'row' }, h('button', { tid: 'revote', onclick: () => app.send({ t: 'revote' }) }, '重新投票'), h('button', { tid: 'rematch', class: 'primary', onclick: () => app.send({ t: 'rematch' }) }, '再來一局')) : h('p', {}, '等房主決定再來一局，或重新投票。'),
+    host ? h('div', { class: 'row' }, h('button', { tid: 'revote', onclick: () => app.send({ t: 'revote' }) }, '重新投票'), h('button', { tid: 'rematch', class: 'primary', onclick: () => app.send({ t: 'rematch' }) }, '再來一局')) : h('p', {}, '等房主決定下一步。你也可以先邀朋友進來。'),
+    h('div', { class: 'row' }, h('button', { tid: 'go-home', onclick: () => app.leave() }, '回首頁'), host ? h('button', { tid: 'to-lobby', onclick: () => app.send({ t: 'lobby' }) }, '回等候室邀人') : h('button', { tid: 'invite', onclick: () => invite(app) }, '邀請朋友')),
     r.hands && h('details', { class: 'hands' }, h('summary', {}, '看大家剩的牌'), order.filter(i => r.hands[i]?.length).map(i => h('div', {}, h('p', {}, name(i)), h('div', { class: 'played' }, arrange(r.hands[i], v.game).map(c => card(c))))))));
 }
 // ---- 入口：每次收到新狀態都呼叫，只改有變的地方 ----

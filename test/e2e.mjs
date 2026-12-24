@@ -178,6 +178,14 @@ try {
     await finish([h, a, b]); await sleep(2500); await shot('result'); await until(async () => /這局打完了/.test(await late.innerText('body')), '結算時的說明');
     pages.push(late); await startGame('bigtwo', 'classic', 'revote'); assert.deepEqual((await Promise.all(pages.map(hand))).map((x) => x.length), [13, 13, 13, 13]);
   });
+  await step('game', '結束後回等候室邀人，新朋友加入再開局；玩家可回首頁', async () => {
+    const [h, a, b] = await table(3); await startGame('bigtwo', 'classic'); await finish([h, a, b]); await sleep(2500); await shot('result3');
+    assert.ok(await see(a, 'invite') && await see(a, 'go-home') && !await see(a, 'to-lobby'));
+    await tap(b, 'go-home'); await tap(b, 'leave-yes'); await until(() => see(b, 'create-room'), '玩家回到首頁');
+    await tap(h, 'to-lobby'); await until(async () => await see(h, 'start-game') && await see(a, 'members'), '兩台都回到等候室'); await shot('back-lobby');
+    const late = await phone(); await enter(late, names[4], pages.code); await until(async () => /3 人/.test(await h.innerText('[data-testid=members]')), '新朋友進房');
+    pages.splice(0, pages.length, h, a, late); await startGame('bigtwo', 'classic'); assert.equal((await Promise.all(pages.map(hand))).flat().length, 52);
+  });
   await step('game', '再來一局、代打', async () => {
     const [h, a] = await table(2); await startGame('bigtwo', 'classic'); await finish([h, a]); await tap(h, 'rematch');
     await until(async () => (await Promise.all(pages.map(hand))).flat().length === 52, '重新發牌 52 張');

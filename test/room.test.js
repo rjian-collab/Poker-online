@@ -184,3 +184,8 @@ test('進房被拒時帶原因代碼，玩家端才知道該不該回首頁', ()
   const r = setup(12, [engine('small'), engine('big', 12)]); assert.equal(add(r, 20).code, 'full'); assert.equal(r.join('短', 'x', 0).code, 'token'); assert.equal(r.join(tok(21), ' ', 0).code, 'name');
   r.kick(1, 2); assert.equal(add(r, 2).code, 'banned');
 });
+test('結束後只有房主能帶大家回等候室；回去後能再開始', () => {
+  const r = setup(3), t = toDeal(r); assert.equal(r.toLobby(1).ok, false); r.d.phase = 'over';
+  assert.equal(r.toLobby(2).ok, false); assert.ok(r.toLobby(1).ok); assert.equal(r.d.phase, 'lobby'); assert.equal(r.viewFor(1, t), null); assert.equal(r.lobbyFor(2, t).phase, 'lobby');
+  assert.ok(add(r, 9, t).ok); assert.ok(r.start(1, t).ok);
+});

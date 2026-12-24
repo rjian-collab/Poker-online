@@ -167,9 +167,9 @@ try {
     await until(async () => (await Promise.all(t.ps.slice(1).map(hand))).every(Boolean), '玩家拿到手牌', 20000); console.log(`     投票到發牌 ${Date.now() - t0} 毫秒`);
     await t.ps[0].evaluate(() => window.__hide(false)); await playOn(t);
   }, { inGame: false });
-  await scene('直連：只有牽線服務中斷 8 秒，已連上的人不受影響', DIRECT, async (t, b) => { peer.kill(); await sleep(8000); startPeer(); await sleep(15000); await quiet(t, '牽線中斷後'); await same(t, b); });
+  await scene('直連：只有牽線服務中斷 8 秒，已連上的人不受影響', DIRECT, async (t, b) => { peer.kill('SIGKILL'); await sleep(8000); startPeer(); await sleep(15000); await quiet(t, '牽線中斷後'); await same(t, b); });
   for (const [via, q] of LINES) await scene(`${via}：玩家離線 5 秒，牽線與轉送同時中斷`, q, async (t, b) => {
-    await t.ctx[1].setOffline(true); peer.kill(); blocked = true; cutBroker(); await sleep(5000);
+    await t.ctx[1].setOffline(true); peer.kill('SIGKILL'); blocked = true; cutBroker(); await sleep(5000);
     startPeer(); blocked = false; await t.ctx[1].setOffline(false); await sleep(2000); await same(t, b);
   });
   for (const [via, q] of LINES) for (const [who, i] of [['玩家', 1], ['房主', 0]]) {
@@ -207,6 +207,6 @@ try {
   await scene('長局：直連 6 分鐘', DIRECT, t => longGame(t));
   await scene('長局：只有備援 6 分鐘，每 60 秒強制斷線', RELAY, t => longGame(t, cutBroker));
 } catch (e) { console.log(e.stack); results.push(['執行', false]); }
-finally { await browser?.close(); web.close(); peer.kill(); gate.close(); cutBroker(); rmSync(out, { recursive: true, force: true }); }
+finally { await browser?.close(); web.close(); peer.kill('SIGKILL'); gate.close(); cutBroker(); rmSync(out, { recursive: true, force: true }); }
 console.log(`通過 ${results.filter(r => r[1]).length}／${results.length}；頁面例外 ${errors.length}`, errors.slice(0, 5)); console.log('失敗：', results.filter(r => !r[1]).map(r => r[0]));
 process.exit(results.length && results.every(r => r[1]) ? 0 : 1);

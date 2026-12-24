@@ -35,13 +35,15 @@ export function callout(layer, desk, { tier, who, verb, text, box, els = [], ids
   if (tier >= 4) {
     run(q('.ring'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: .9, transform: 'scale(.4)', offset: .05 }, { opacity: 0, transform: 'scale(2)' }], { duration: 520, delay: hit });
     const k = tier === 4 ? 6 : tier === 5 ? 8 : 4;
-    if (!less) run(desk, [0, k, -k * .8, k * .5, -k * .3, 0].map((v, i) => ({ transform: `translate(${v}px,${i % 2 ? -v * .5 : v * .5}px)` })), { duration: 340, delay: hit, fill: 'none', easing: 'linear' });
     const at = q('.call-at'), dy = box.cards.y - box.y;
-    later = setTimeout(() => { for (let i = 0, n = (less ? [0, 0, 0, 0, 6, 10, 14] : [0, 0, 0, 0, 12, 18, 24])[tier]; i < n; i++) {
+    // 震動與粒子到撞擊那一刻才建立：開頭不擠，提早讓位時也不會留下沒播的動畫
+    later = setTimeout(() => {
+      if (!less) run(desk, [0, k, -k * .8, k * .5, -k * .3, 0].map((v, i) => ({ transform: `translate(${v}px,${i % 2 ? -v * .5 : v * .5}px)` })), { duration: 340, delay: 30 - delay, fill: 'none', easing: 'linear' });
+      for (let i = 0, n = (less ? [0, 0, 0, 0, 6, 10, 14] : [0, 0, 0, 0, 12, 18, 24])[tier]; i < n; i++) {
       const a = i / n * Math.PI * 2 + Math.random() * .4, far = (tier === 4 ? 110 : 150) + Math.random() * 90, s = h('b', { class: 'bit', style: `background:${TINT[tier][i % TINT[tier].length]}` }), x = Math.cos(a) * far, y = dy * .5 + Math.sin(a) * far * .8;
       at.append(s);
       run(s, [{ opacity: 0, transform: `translate(0,${dy * .5}px) scale(.2)` }, { opacity: 1, transform: `translate(${x * .6}px,${y * .6}px) scale(1.2) rotate(120deg)`, offset: .3 }, { opacity: 0, transform: `translate(${x}px,${y + (tier === 5 ? -30 : 46)}px) scale(.3) rotate(320deg)` }], { duration: ms * (.5 + Math.random() * .35), delay: 30 - delay + (tier === 6 ? i * 16 : Math.random() * 90) });
-    } }, delay + hit - 30); // 粒子到撞擊那一刻才建立
+    } }, delay + hit - 30);
   }
   return stop;
 }

@@ -25,6 +25,7 @@ async function qr(code) {
   dialog(`房號 ${code}`, h('div', { class: 'qr' }, c, h('p', {}, '用手機相機掃描就能進房。')));
   if (!await drawQr(c, code, 240)) toast('QR code 產生失敗，請改用複製連結');
 }
+export const invite = app => copy(shareLink(app.lobby.code));
 export function roomBar(app) {
   const { code, phase } = app.lobby, plain = (t, f) => h('button', { class: 'plain', onclick: f }, t);
   return h('header', { class: 'bar' }, h('strong', { class: 'code', tid: 'room-code' }, code),

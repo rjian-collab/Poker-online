@@ -173,6 +173,7 @@ function hostSession(code, saved) {
       case 'start': r = room.start(pid, now); break;
       case 'nudge': r = room.nudge(pid, now); break;
       case 'rematch': r = room.rematch(pid, now); break;
+      case 'lobby': r = room.toLobby(pid); break;
       case 'revote': r = room.revote(pid, now); break;
       case 'kick': r = room.kick(pid, m.pid);
         if (r.ok) for (const [c, p] of pids) if (p === m.pid) { net.send(c, { t: 'kicked', text: '房主把你移出房間了' }); pids.delete(c); after(() => net.drop(c), 500); }

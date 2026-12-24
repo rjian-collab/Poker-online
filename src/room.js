@@ -189,6 +189,11 @@ export class Room {
     if (seats.length < e.minPlayers) return fail(`${e.name}至少要 ${e.minPlayers} 人，現在 ${seats.length} 人`);
     return this.deal(d.game, d.mode, seats, now);
   }
+  // 結束後回等候室邀人。分數留著，下次玩同一個遊戲會接著算
+  toLobby(pid) {
+    if (pid !== this.d.hostId || this.d.phase !== 'over') return fail('這局結束後，由房主帶大家回等候室');
+    this.d.phase = 'lobby'; this.d.ballot = null; this.d.notice = ''; return { ok: true };
+  }
   revote(pid, now) { return this.d.phase === 'over' ? this.start(pid, now) : fail('這局結束後才能重新投票'); }
   // n：玩家端的動作編號，只會變大。換線後補送的同一個動作不會做第二次
   act(pid, raw, now, n) {
