@@ -15,7 +15,15 @@ export function roomBar(app) {
     h('button', { class: 'plain', onclick: () => copy(shareLink(code)) }, '複製連結'), h('button', { class: 'plain', onclick: () => qr(code) }, 'QR code'),
     h('button', { class: 'plain', onclick: () => app.leave() }, '離開'));
 }
-export const statusBar = app => app.status.state !== 'ok' && h('p', { class: 'status', role: 'alert' }, app.status.text);
+// 小字說明目前走哪條線
+function netText(n) {
+  const safe = '，資料已加密，經公開伺服器轉送';
+  if (!n.host) return n.via === 'relay' ? `連線：備援線路${safe}` : '連線：直連';
+  const used = [n.direct && `${n.direct} 人直連`, n.relay && `${n.relay} 人走備援線路`].filter(Boolean).join('、');
+  return used ? `連線：${used}${n.relay ? safe : ''}` : `可用線路：${[n.canDirect && '直連', n.canRelay && '備援線路'].filter(Boolean).join('、')}`;
+}
+export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text)
+  : app.status.net && h('p', { class: 'net', tid: 'net' }, netText(app.status.net));
 export function memberList(app) {
   const l = app.lobby, host = l.me === l.hostId;
   return h('ul', { class: 'members' }, l.members.filter(m => !m.gone).map(m => h('li', { class: m.connected ? '' : 'off' },

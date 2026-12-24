@@ -137,7 +137,7 @@ export class Room {
     const opt = { playerCount: seats.length, rules: { ...rules }, prev };
     if (this.rng) opt.rng = this.rng;
     d.state = e.create(opt); d.game = gameId; d.rules = rules; d.seats = seats; d.phase = 'playing';
-    this.after(now); return { ok: true, events: [] };
+    this.after(now); return { ok: true, events: e.view(d.state, 0).notices ?? [] };
   }
   rematch(pid, now) {
     const d = this.d;

@@ -1,9 +1,10 @@
 // 多裝置端對端測試。執行：NODE_PATH=$(npm root -g) node test/e2e.mjs
-// 需要 playwright（全域或本機）；會自行啟動 PeerServer(9000) 與 vite(5199)，結束時關閉。
+// 需要 playwright（全域或本機）；會自行啟動 PeerServer(9000)、MQTT broker(9001) 與 vite(5199)，結束時關閉。
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { startBroker } from './broker.mjs';
 const req = createRequire(import.meta.url);
 const { chromium } = req(process.env.PLAYWRIGHT || 'playwright');
 const SHOTS = process.env.SHOTS || '/home/claude/shots';
@@ -44,7 +45,7 @@ async function startGame() {
 const select = (p, card) => p.locator(`[data-testid="hand-card"][data-card="${card}"]`).click({ position: { x: 10, y: 30 }, timeout: 3000 });
 
 const exe = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find(existsSync);
-let browser;
+let browser, mq;
 try {
   await until(async () => (await fetch(BASE)).ok && (await fetch('http://127.0.0.1:9000/')).ok, '本機伺服器');
   browser = await chromium.launch({ executablePath: exe, args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
@@ -71,12 +72,12 @@ try {
   });
   await step('vote', async () => {
     await tap(h, 'vote-game-bigtwo'); await tap(a, 'vote-game-bigtwo'); await tap(b, 'vote-game-bluff');
-    await until(() => T(b, 'vote-suitOrder-hk').count(), '大老二領先後顯示其規則');
-    await tap(h, 'vote-suitOrder-tw'); await tap(a, 'vote-suitOrder-hk'); await tap(b, 'vote-suitOrder-hk');
+    await until(() => T(b, 'vote-triple-yes').count(), '大老二領先後顯示其規則');
+    await tap(h, 'vote-triple-no'); await tap(a, 'vote-triple-yes'); await tap(b, 'vote-triple-yes');
     // 三台裝置的選項文字（含票數）一致且兩個選項票數不同
-    const txt = (p, v) => T(p, `vote-suitOrder-${v}`).first().textContent();
+    const txt = (p, v) => T(p, `vote-triple-${v}`).first().textContent();
     await until(async () => {
-      const r = await Promise.all(pages.map(async (p) => [(await txt(p, 'tw')).match(/(\d+)\s*票/)?.[1], (await txt(p, 'hk')).match(/(\d+)\s*票/)?.[1]].join()));
+      const r = await Promise.all(pages.map(async (p) => [(await txt(p, 'no')).match(/(\d+)\s*票/)?.[1], (await txt(p, 'yes')).match(/(\d+)\s*票/)?.[1]].join()));
       return r.every((x) => x === '1,2') || Promise.reject(new Error(JSON.stringify(r)));
     }, '票數 1:2 同步');
     await shot('1-vote');
@@ -161,7 +162,50 @@ try {
     for (const x of others) await tap(x, 'trust');
     await until(async () => (await hand(p)).length === cards.length - 1, '還原後手牌減一');
   });
+  // 直連不通：房主停用直連，玩家的牽線服務指向沒人聽的埠，靠自動備援進房
+  await step('relay', async () => {
+    mq = await startBroker(9001);
+    const ctx = await Promise.all(pages.map(p => p.context())); for (const c of ctx) await c.close();
+    pages = [];
+    for (const [i, vp] of [[1280, 800], [360, 740]].entries()) {
+      const c = await browser.newContext({ viewport: { width: vp[0], height: vp[1] }, hasTouch: i > 0, isMobile: i > 0 }), p = await c.newPage();
+      p.on('console', (m) => { if (m.type() === 'error' && !(i && /ERR_CONNECTION_REFUSED/.test(m.text() + m.location().url))) errors.push(`R${i} ${m.text()}`); if (/備援|直連/.test(m.text())) console.log(`  R${i} ${m.text()}`); });
+      p.on('pageerror', (e) => errors.push(`R${i} ${e.message}`));
+      pages.push(p);
+    }
+    const [h, a] = pages, R = 'relay=ws://127.0.0.1:9001';
+    await h.goto(`${BASE}?${R}&forcerelay=1`);
+    await T(h, 'name').fill('房主'); await tap(h, 'create-room');
+    const code = await until(() => new URL(h.url()).searchParams.get('room'), '備援：房號');
+    await a.goto(`${BASE}?room=${code}&${R}&peerhost=127.0.0.1&peerport=9009`);
+    await T(a, 'name').fill('玩家'); await tap(a, 'join-room');
+    for (const p of pages) await until(async () => /2 人在房裡/.test(await p.locator('body').innerText()), '備援：兩人都在名單', 20000);
+    for (const p of pages) assert.match(await T(p, 'net').innerText(), /備援線路.*資料已加密，經公開伺服器轉送/);
+    await shot('9-relay-lobby');
+    for (const p of pages) await tap(p, 'vote-game-bigtwo');
+    await until(() => T(a, 'vote-triple-yes').count(), '備援：規則'); await tap(a, 'vote-triple-yes');
+    await until(async () => /1\s*票/.test(await T(h, 'vote-triple-yes').textContent()), '備援：票數同步');
+    await startGame();
+    const total = async () => (await Promise.all(pages.map(hand))).flat().length;
+    const plays = async (n) => {
+      for (let done = 0, t = 0; done < n && t < 60 && !await see(h, 'rematch'); t++) for (const p of pages) {
+        if (!await see(p, 'hint')) continue;
+        await tap(p, 'hint').catch(() => {}); await sleep(40);
+        await tap(p, await see(p, 'play') ? 'play' : 'pass').catch(() => {}); done++;
+        await until(async () => !await see(p, 'hint') || await see(p, 'play') === false, '備援：動作送達', 8000);
+        await sleep(120);
+      }
+    };
+    const start = await total(); await plays(4); assert.ok(await total() < start, '備援：手牌有減少');
+    await shot('10-relay-table');
+    for (const [who, p] of [['玩家', a], ['房主', h]]) {
+      const before = JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort()));
+      await p.reload();
+      await until(async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort())) === before && await T(a, 'net').count() && !await a.locator('.status').count(), `備援：${who}重新整理後接回`, 40000);
+      const n = await total(); await until(async () => { await plays(1); return await total() < n; }, `備援：${who}接回後能出牌`, 30000);
+    }
+  });
 } catch (e) { if (!failures.length) failures.push(e.stack); }
-finally { await browser?.close(); procs.forEach((p) => p.kill()); }
+finally { await browser?.close(); mq?.close(); procs.forEach((p) => p.kill()); }
 console.log('console errors:', errors); console.log('failures:', failures);
 process.exit(failures.length || errors.length ? 1 : 0);

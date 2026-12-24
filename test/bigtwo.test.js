@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeDeck, shuffle } from '../src/engine/cards.js';
-import G, { classify, legalReason, suggest } from '../src/engine/bigtwo.js';
+import { readFileSync } from 'node:fs';
+import { build } from '../scripts/rules.mjs';
+import { Room, FORCE_MS } from '../src/room.js';
+import G, { classify, deal, jokerText, legalReason, reading, suggest } from '../src/engine/bigtwo.js';
 
 const c = (s) => s.split(' ');
 const TW = G.presets[0].rules;
@@ -22,7 +25,7 @@ test('牌組與洗牌', () => {
   assert.equal(new Set(d).size, 106);
   assert.deepEqual(shuffle(d).sort(), [...d].sort());
 });
-test('suitOrder', () => { wins('5D', '5C'); wins('5C', '5D', { suitOrder: 'hk' }); wins('5S 5C', '5H 5D'); });
+test('花色固定台式', () => { assert.ok(!G.rules.some((r) => r.key === 'suitOrder')); wins('5D', '5C'); wins('5D', '5C', { suitOrder: 'hk' }); wins('5S 5C', '5H 5D'); });
 test('straight 台式', () => {
   wins('2C 3D 4D 5D 6D', 'TS JD QD KD AS'); wins('TC JD QD KD AC', '9S TD JS QS KS');
   wins('4D 5C 6C 7S 8C', 'AS 2S 3S 4S 5D');
@@ -38,15 +41,68 @@ test('straight 港式', () => {
 test('straight 單純', () => {
   const r = { straight: 'pure' };
   assert.equal(type('2C 3D 4D 5D 6D', r), null); assert.equal(type('AC 2D 3D 4D 5D', r), null);
-  assert.equal(type('JC QD KD AD 2D', { ...r, jqka2: 'yes' }), null);
+  assert.equal(type('JC QD KD AD 2D', r), null);
   wins('TC JD QD KD AC', '9S TD JS QS KS', r);
 });
-test('jqka2 與不合法的繞圈順子', () => {
-  assert.equal(type('JC QD KD AD 2D'), null);
-  for (const straight of ['tw', 'hk']) {
-    wins('JC QD KD AD 2C', '2S 3S 4S 5S 6D', { straight, jqka2: 'yes' });
-    for (const x of ['QC KD AD 2D 3D', 'KC AD 2D 3D 4D']) assert.equal(type(x, { straight, jqka2: 'yes' }), null);
+const why = (cards, r, table = null) => legalReason(G.view(st([cards + ' 3C', '4C 4D'], r, table), 0), c(cards));
+test('JQKA2、QKA23、KA234 一律不是順子', () => {
+  assert.ok(!G.rules.some((r) => r.key === 'jqka2') && G.presets.every((p) => !('jqka2' in p.rules)));
+  for (const straight of ['tw', 'hk', 'pure']) for (const x of ['JC QD KD AD 2D', 'QC KD AD 2D 3D', 'KC AD 2D 3D 4D', 'JC QC KC AC 2C']) {
+    assert.equal(type(x, { straight, jqka2: 'yes' }), null);
   }
+  assert.equal(why('JC QD KD AD 2D'), 'JQKA2 不算順子'); assert.equal(why('QC KD AD 2D 3D'), 'QKA23 不算順子');
+  assert.equal(type('JC QC KC AC 2C', { flush: 'suit' }), 'flush'); // 仍可當普通同花
+});
+test('預設與 preset 涵蓋所有規則', () => {
+  for (const p of G.presets) {
+    assert.deepEqual(Object.keys(p.rules).sort(), G.rules.map((r) => r.key).sort());
+    assert.deepEqual([p.rules.straightAllowed, p.rules.miniStraight, p.rules.twoPair, p.rules.jokers], ['yes', 'no', 'no', 'none']);
+  }
+});
+test('twoPair 兩對', () => {
+  const r = { twoPair: 'yes' };
+  assert.equal(type('5C 5D 6C 6D 7H'), null); assert.equal(why('5C 5D 6C 6D 7H'), '這局不能出兩對');
+  assert.equal(type('5C 5D 6C 6D 7H', r), 'twopair'); assert.equal(classify(c('5C 5D 6C 6D 7H'), r).label, '兩對');
+  assert.equal(type('5C 5D 5H 5S 7H', r), 'quads'); assert.equal(type('5C 5D 5H 6S 6H', r), 'fullhouse');
+  for (const bad of ['5C 5D 6C 7D 8H', '5C 5D 5H 6D 7H', '5C 5D 6C 6D']) assert.equal(type(bad, r), null);
+  wins('9C 9D 3D 3H 4S', '8H 8S 7H 7S 2S', r); // 先比大對子
+  wins('9C 9D 5D 5H 4S', '9H 9S 4H 4D 2S', r); // 再比小對子
+  wins('9C 9S 5C 5D 4S', '9H 9D 5H 5S 2S', r); // 再比大對子最大花色
+});
+test('兩對的跨牌型順位最低', () => {
+  const x = { twoPair: 'yes', fiveRank: 'cross', flush: 'suit' }, two = '2C 2D AH AS KS';
+  const up = [two, '4D 5C 6C 7S 8C', '4H 6H 8H TH QH', '5C 5D 5H 6C 6D', '7C 7D 7H 7S 9C', '4D 5D 6D 7D 8D'];
+  for (let i = 1; i < up.length; i++) for (let k = 0; k < i; k++) if (!up[k].split(' ').some((y) => up[i].includes(y))) wins(up[i], up[k], x);
+  assert.ok(!can(up[1], two, { twoPair: 'yes' })); wins(up[4], two, { twoPair: 'yes', bombs: 'five' });
+});
+test('miniStraight 小順', () => {
+  const r = { miniStraight: 'yes' };
+  assert.equal(type('5S 6S 7S'), null); assert.equal(why('5S 6S 7S'), '這局不能出小順');
+  assert.equal(classify(c('5S 6S 7S'), r).label, '小順');
+  for (const bad of ['5S 6S 7H', '5S 6S 8S', '5S 6S', 'KS AS 2S']) assert.equal(type(bad, r), null);
+  assert.equal(why('KS AS 2S', r), 'KA2 不算小順');
+  wins('5S 6S 7S', '5H 6H 7H', r); wins('6C 7C 8C', '5S 6S 7S', r);
+  wins('2C 3C 4C', 'QS KS AS', r); wins('QC KC AC', 'JS QS KS', r); wins('3D 4D 5D', 'AS 2S 3S', r);
+  const hk = { ...r, straight: 'hk' };
+  wins('AC 2C 3C', '2S 3S 4S', hk); wins('2C 3C 4C', 'QS KS AS', hk); wins('QC KC AC', 'JS QS KS', hk);
+  const pure = { ...r, straight: 'pure' };
+  for (const bad of ['AS 2S 3S', '2S 3S 4S', 'KS AS 2S']) assert.equal(type(bad, pure), null);
+  wins('QC KC AC', 'JS QS KS', pure);
+});
+test('小順只壓小順，怪物牌看 bombs', () => {
+  const r = { miniStraight: 'yes', triple: 'yes' }, m = '5S 6S 7S', q = '9C 9D 9H 9S TC', sf = '4C 5C 6C 7C 8C';
+  assert.ok(!can('9C 9D 9H', m, r)); assert.ok(!can('8S 9S TS', '5C 5D 5H', r)); assert.equal(why('9C 9D 9H', r, m), '三條和小順不能互壓');
+  assert.ok(!can('8S 9S TS', '5C', r)); assert.ok(!can('4D 5C 6C 7H 8C', m, r));
+  wins(q, m, r); wins(sf, m, r);
+  assert.ok(!can(q, m, { ...r, bombs: 'five' })); assert.ok(!can(sf, m, { ...r, bombs: 'five' }));
+});
+test('straightAllowed 選不行時只擋不同花的順子', () => {
+  const r = { straightAllowed: 'no' };
+  assert.equal(type('4D 5C 6C 7S 8C'), 'straight'); assert.equal(type('4D 5C 6C 7S 8C', r), null);
+  assert.equal(why('4D 5C 6C 7S 8C', r), '這局不能出順子');
+  assert.equal(type('4C 5C 6C 7C 8C', r), 'straightflush'); assert.equal(type('5S 6S 7S', { ...r, miniStraight: 'yes' }), 'ministraight');
+  wins('2C 3C 4C 5C 6C', 'TS JS QS KS AS', r); // 順子大小仍有作用
+  assert.ok(G.rules.find((x) => x.key === 'straight').showIf === undefined);
 });
 test('flush', () => {
   assert.equal(type('3C 5C 7C 9C JC'), null); assert.equal(type('3C 4C 5C 6C 7C'), 'straightflush');
@@ -100,6 +156,209 @@ test('發牌與 firstLead', () => {
   assert.equal(a.turn, 2); assert.equal(a.mustInclude, null); assert.deepEqual(a.base, prev.scores);
   assert.ok(G.create({ playerCount: 4, rules: { ...TW, firstLead: 'lowest' }, prev }).mustInclude);
 });
+
+const twos = (h) => h.filter((x) => x[0] === '2').length;
+// 讓 shuffle 洗出指定排列的 rng（Fisher–Yates 反推）
+function rigged(...orders) {
+  const seq = orders.flatMap(({ from, to }) => {
+    const a = [...from], out = [];
+    for (let i = a.length - 1; i > 0; i--) { const j = a.indexOf(to[i]); out.push((j + .5) / (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return out;
+  });
+  return () => { assert.ok(seq.length, 'rng 用完：重洗次數比預期多'); return seq.shift(); };
+}
+const D = makeDeck(), DJ = makeDeck({ jokers: 2 });
+// 指定誰拿到什麼，其餘照 base 順序補滿。seats[p] 是座位 p 要拿的牌，left 是剩牌；發牌者是最後一位，所以從座位 0 開始發。
+function order(base, n, seats, left = []) {
+  const per = n === 3 ? base.length / 3 | 0 : 13, to = Array(base.length).fill(null);
+  seats.forEach((l, p) => l.split(' ').filter(Boolean).forEach((x, k) => { to[k * n + p] = x; }));
+  left.forEach((x, k) => { to[per * n + k] = x; });
+  const rest = base.filter((x) => !to.includes(x));
+  return { from: base, to: to.map((x) => x ?? rest.shift()) };
+}
+const start = (n, ...orders) => { const f = rigged(...orders); let first = true; return () => { if (!first) return f(); first = false; return (n - .5) / n; }; };
+const texts = (s) => s.notices.map((x) => x.text);
+test('發牌：各人數張數與補牌對象', () => {
+  for (let k = 0; k < 300; k++) for (const [n, J, total] of [[2, 0, 26], [3, 0, 52], [4, 0, 52], [2, 1, 26], [3, 1, 54], [4, 1, 54]]) {
+    const { hands, drawn } = deal({ playerCount: n, deckHasJokers: !!J, rng: seeded(k * 7 + n), dealer: k % n });
+    assert.equal(new Set(hands.flat()).size, total); assert.equal(hands.flat().length, total);
+    assert.ok(hands.every((h) => twos(h) < 4));
+    const base = n === 3 ? (J ? 18 : 17) : 13, want = Array(n).fill(0), who = (x) => hands.findIndex((h) => h.includes(x));
+    if (n === 3 && !J) want[who('3C')]++;
+    if (n === 4 && J) { want[who('3C')]++; want[who('3D')]++; }
+    assert.deepEqual(drawn, want); assert.deepEqual(hands.map((h) => h.length), want.map((x) => base + x));
+  }
+});
+test('發牌：從發牌者下一家開始一張一張輪流', () => {
+  const o = order(D, 4, ['2C', '2D', '2H', '2S']);
+  for (let dealer = 0; dealer < 4; dealer++) {
+    const { hands } = deal({ playerCount: 4, dealer, rng: rigged(o) });
+    o.to.forEach((x, i) => assert.ok(hands[(dealer + 1 + i) % 4].includes(x)));
+  }
+});
+test('發牌者：每人都會被選到，不影響誰先出', () => {
+  for (const n of [2, 3, 4]) {
+    const hit = Array(n).fill(0), rng = seeded(n);
+    for (let k = 0; k < 600; k++) {
+      const s = G.create({ playerCount: n, rules: TW, rng }), v = G.view(s, 0); hit[s.dealer]++;
+      assert.equal(v.dealer, s.dealer); assert.equal(texts(s)[0], `這局由 {p${s.dealer}} 發牌`);
+      assert.ok(s.hands[s.turn].includes(s.mustInclude));
+      if (n > 2) assert.equal(s.mustInclude, '3C');
+    }
+    for (const x of hit) assert.ok(Math.abs(x - 600 / n) < 90, `${n} 人：${hit}`);
+  }
+  assert.equal(G.create({ playerCount: 4, rules: TW, rng: seeded(1), prev: { winner: 2, scores: [0, 0, 0, 0] } }).turn, 2);
+});
+test('發牌：四人鬼牌局同一人有 3C、3D 就補兩張', () => {
+  const go = (seats) => G.create({ playerCount: 4, rules: { jokers: 'wild' }, rng: start(4, order(DJ, 4, seats, ['X1', '9S'])) });
+  const one = go(['2C 3C 3D', '2D', '2H', '2S']), two = go(['2C 3C', '2D', '2H 3D', '2S']);
+  assert.deepEqual(one.hands.map((h) => h.length), [15, 13, 13, 13]); assert.ok(one.hands[0].includes('X1') && one.hands[0].includes('9S'));
+  assert.deepEqual(texts(one).slice(1), ['{p0} 有梅花 3 和方塊 3，補 2 張']); assert.equal(one.hands[0].at(-1), 'X1'); // 鬼牌排最大
+  assert.deepEqual(texts(two).slice(1), ['{p0} 有梅花 3，補 1 張', '{p2} 有方塊 3，補 1 張']);
+  assert.ok(two.hands[0].includes('X1') && two.hands[2].includes('9S'));
+});
+test('發牌：3C 或 3D 在剩牌時重洗', () => {
+  const ok = order(D, 3, ['2C 3C', '2D', '2H 2S'], ['9S']), bad = order(D, 3, ['2C', '2D', '2H 2S'], ['3C']);
+  const a = deal({ playerCount: 3, rng: rigged(bad, ok) });
+  assert.deepEqual(a.redeals, { twos: 0, left: 1 }); assert.deepEqual(a.drawn, [1, 0, 0]);
+  assert.deepEqual(texts(G.create({ playerCount: 3, rules: TW, rng: start(3, bad, ok) })), ['這局由 {p2} 發牌', '剩下的牌有梅花 3，已重洗', '{p0} 有梅花 3，補 1 張']);
+  const okJ = order(DJ, 4, ['2C 3C 3D', '2D', '2H', '2S']);
+  for (const left of [['3C', '9S'], ['9S', '3D']])
+    assert.equal(deal({ playerCount: 4, deckHasJokers: true, rng: rigged(order(DJ, 4, ['2C', '2D', '2H', '2S'], left), okJ) }).redeals.left, 1);
+});
+test('發牌：有人拿到四張 2 就重洗，補牌湊成四張也算，鬼牌不算', () => {
+  for (const n of [2, 4]) {
+    const all = order(D, n, ['2C 2D 2H 2S']), ok = order(D, n, ['2C 2D', '2H 2S']);
+    const s = G.create({ playerCount: n, rules: TW, rng: start(n, all, all, ok) });
+    assert.deepEqual(texts(s).slice(1), ['有人拿到四張 2，已重洗']); assert.ok(s.hands.every((h) => twos(h) < 4));
+    assert.equal(G.create({ playerCount: n, rules: TW, rng: start(n, ok) }).notices.length, 1);
+  }
+  const byDraw = order(D, 3, ['2C 2D 2H 3C'], ['2S']), ok = order(D, 3, ['2C 3C', '2D', '2H 2S'], ['9S']);
+  assert.equal(deal({ playerCount: 3, rng: rigged(byDraw, ok) }).redeals.twos, 1);
+  assert.equal(deal({ playerCount: 4, deckHasJokers: true, rng: rigged(order(DJ, 4, ['2C 2D 2H X1 X2 3C 3D', '2S'])) }).redeals.twos, 0);
+});
+test('發牌：假 rng 不會無限迴圈，條件仍成立', () => {
+  // 每次都洗出同一副壞牌
+  const loop = (o) => { const f = rigged(o), q = Array.from({ length: o.from.length - 1 }, f); return () => { let k = 0; return () => q[k++ % q.length]; }; };
+  let forced = 0;
+  for (const [n, J] of [[2, 0], [3, 0], [4, 0], [2, 1], [3, 1], [4, 1]]) {
+    const B = J ? DJ : D, left = n === 3 && !J ? ['3C'] : n === 4 && J ? ['3C', '3D'] : [];
+    for (const make of [() => () => 0, () => () => .5, () => () => 1 - 2 ** -32, loop(order(B, n, ['2C 2D 2H 2S'])), loop(order(B, n, ['2C 2D 2H 2S'], left))]) {
+      const { hands, drawn, redeals } = deal({ playerCount: n, deckHasJokers: !!J, rng: make() });
+      if (redeals.twos + redeals.left === 200) forced++;
+      assert.equal(new Set(hands.flat()).size, n === 2 ? 26 : J ? 54 : 52); assert.ok(hands.every((h) => twos(h) < 4));
+      if (left.length) for (const x of left) assert.ok(drawn[hands.findIndex((h) => h.includes(x))] >= 1);
+    }
+  }
+  assert.ok(forced >= 12, `強制換牌只測到 ${forced} 次`);
+});
+test('補牌只公開張數', () => {
+  const s = G.create({ playerCount: 3, rules: TW, rng: start(3, order(D, 3, ['2C 3C', '2D 3D', '2H 2S'], ['9S'])) });
+  assert.ok(s.hands[0].includes('9S')); assert.equal(s.turn, 0); assert.equal(s.mustInclude, '3C');
+  const v = G.view(s, 1);
+  assert.deepEqual(v.notices[1], { type: 'draw', player: 0, count: 1, text: '{p0} 有梅花 3，補 1 張' }); assert.ok(!JSON.stringify(v).includes('"9S"'));
+  let t = G.act(s, 0, { type: 'play', cards: ['3C'] }).state; assert.equal(t.notices.length, 2);
+  t = G.act(t, 1, { type: 'pass' }).state; t = G.act(t, 2, { type: 'pass' }).state; assert.deepEqual(G.view(t, 0).notices, []);
+});
+test('房間送出的 view 帶開局訊息，不含別人的牌', () => {
+  const r = new Room({ engines: [G], code: 'ABCDEF', now: 0, rng: seeded(3) });
+  for (let i = 1; i <= 3; i++) r.join(`token-0123456789-${i}`, '阿明', 0);
+  const go = r.start(1, FORCE_MS); assert.ok(go.ok); assert.equal(go.events[0].type, 'dealer');
+  for (const pid of [1, 2, 3]) { const { view } = r.viewFor(pid, 0); assert.equal(view.notices.filter((x) => x.type === 'draw').length, 1); assert.equal(view.hand.length, view.counts[pid - 1]); }
+});
+test('RULES.md 與引擎資料一致', () => {
+  const md = readFileSync(new URL('../RULES.md', import.meta.url), 'utf8');
+  assert.equal(md, build()); for (const t of G.fixedRules) assert.ok(md.includes(t));
+});
+// 暴力枚舉每種代替法，當作鬼牌解讀的標準答案
+const ALL = { triple: 'yes', miniStraight: 'yes', twoPair: 'yes', flush: 'rank', jokers: 'wild' };
+const PW = ['ministraight', 'triple', 'twopair', 'straight', 'flush', 'fullhouse', 'quads', 'straightflush'];
+function brute(cards, r) {
+  const real = cards.filter((x) => x[0] !== 'X'), k = cards.length - real.length, free = D.filter((x) => !real.includes(x)), best = {};
+  const see = (...f) => { const sub = [...real, ...f], y = classify(sub, r); if (y && !(best[y.type]?.key >= y.key)) best[y.type] = { key: y.key, sub }; };
+  free.forEach((a, i) => (k === 1 ? see(a) : free.slice(i + 1).forEach((b) => see(a, b))));
+  return best;
+}
+const jokerRules = ['tw', 'hk', 'pure'].flatMap((straight) => ['suit', 'rank', 'no'].map((flush) => ({ ...TW, ...ALL, straight, flush })));
+test('鬼牌解讀與暴力枚舉一致（含跟牌時的各牌型）', () => {
+  const rng = seeded(11), pick = (n) => Math.floor(rng() * n), hits = {};
+  for (let i = 0; i < 1200; i++) {
+    const r = jokerRules[pick(9)], n = [1, 2, 3, 5, 5, 5, 5][pick(7)], k = n === 1 ? 1 : 1 + pick(2), at = pick(10), suit = 'CDHS'[pick(4)];
+    // 混用不同牌源，比較容易湊成各種大牌
+    const close = (x) => 'A23456789TJQKA'.slice(at, at + 5).includes(x[0]), same = (x) => x[1] === suit;
+    const src = [D, D.filter(same), D.filter(close), D.filter((x) => close(x) && same(x)), D.filter((x) => 'A23456789TJQKA'.slice(at, at + 2).includes(x[0]))][pick(5)];
+    const cards = [...shuffle(src, rng).slice(0, n - k), 'X1', 'X2'].slice(0, n), want = brute(cards, r), got = classify(cards, r);
+    const types = Object.keys(want).sort((a, b) => PW.indexOf(b) - PW.indexOf(a)), where = `${cards} ${JSON.stringify(r)}`;
+    assert.equal(got?.type, types[0], where);
+    if (!got) continue;
+    const sub = cards.map((x) => got.as[x] ?? x);
+    assert.equal(got.key, want[got.type].key, where); assert.equal(new Set(sub).size, n); assert.equal(classify(sub, r).key, got.key);
+    // 桌上放「剛好輸一級」的同牌型：只允許同牌型互壓時，也要找得到這個解讀
+    for (const ty of types) {
+      hits[ty] = (hits[ty] || 0) + 1;
+      if (n === 1) continue;
+      const v = (t) => ({ ...G.view(st([cards.join(' '), '4C'], { ...r, bombs: 'five', fiveRank: 'same' }), 0), table: { player: 1, cards: t, combo: {} } });
+      const same2 = reading(v(want[ty].sub), cards); // 和最大解讀一樣大：同牌型壓不過
+      assert.ok(!same2 || same2.type !== ty, where);
+      const lower = below(ty, want[ty].key, r);
+      if (lower) { const x = reading(v(lower), cards); assert.ok(x, `${where} 應壓過 ${lower}`); if (x.type === ty) assert.equal(x.key, want[ty].key, where); }
+    }
+  }
+  for (const t of PW) assert.ok(hits[t] > 5, `${t} 只出現 ${hits[t]} 次`);
+});
+const pools = {};
+function below(ty, key, r) {
+  const id = [ty, r.straight, r.flush].join();
+  if (!pools[id]) {
+    const rng = seeded(5), size = { pair: 2, triple: 3, ministraight: 3 }[ty] ?? 5; pools[id] = [];
+    for (let i = 0; i < 1500; i++) {
+      const at = i % 9, near = 'A23456789TJQKA'.slice(at, at + (ty === 'pair' || ty === 'triple' ? 1 : ['twopair', 'fullhouse', 'quads'].includes(ty) ? 3 : 5));
+      const src = D.filter((x) => (ty === 'flush' || near.includes(x[0])) && (!['flush', 'ministraight', 'straightflush'].includes(ty) || x[1] === 'CDHS'[i % 4]));
+      const x = shuffle(src, rng).slice(0, size), y = classify(x, r);
+      if (y?.type === ty) pools[id].push([y.key, x]);
+    }
+    pools[id].sort((a, b) => b[0] - a[0]);
+  }
+  return pools[id].find((x) => x[0] < key)?.[1];
+}
+test('鬼牌：基本用法與不可重複', () => {
+  const as = (x, r) => { const y = classify(c(x), { ...TW, ...ALL, ...r }); return y && [y.type, ...Object.values(y.as)]; };
+  assert.deepEqual(as('X1'), ['single', '2S']); assert.deepEqual(as('X1 X2'), ['pair', '2S', '2H']);
+  assert.deepEqual(as('2S X1'), ['pair', '2H']); assert.deepEqual(as('5S 6S X1'), ['ministraight', '7S']);
+  assert.equal(as('5S 6D X1'), null); assert.equal(as('5S X1 X2')[0], 'triple');
+  assert.deepEqual(as('5C 5D 5H 5S X1'), ['quads', '2S']); assert.deepEqual(as('2C 2D 2H 2S X1'), ['quads', 'AS']); // 沒有五張同點
+  assert.deepEqual(as('JS QS KS AS X1'), ['straightflush', 'TS']);
+  assert.equal(jokerText({ X1: 'TS', X2: '2H' }), '鬼牌當 ♠10、♥2');
+  assert.equal(legalReason(G.view(st(['5S 6S X1', '4C'], { jokers: 'wild' }), 0), c('5S 6S X1')), '這局不能出小順');
+});
+test('鬼牌：單張要嚴格大於，桌面沿用出牌時的解讀', () => {
+  assert.ok(can('X1', '2H')); assert.ok(!can('X1', '2S'));
+  let s = st(['X1 9C', '2S 4C', '5C 6C']), q = G.act(s, 0, { type: 'play', cards: ['X1'] });
+  assert.ok(q.ok); assert.deepEqual(G.view(q.state, 1).table.as, { X1: '2S' }); assert.equal(q.events[0].text, '{p0} 出單張 鬼牌（鬼牌當 ♠2）');
+  assert.equal(legalReason(G.view(q.state, 1), ['2S']), '要比桌上的牌大');
+  s = st(['5C 5D 6H 6S X1 9C', '7C 7D 7H 3S 3H 4C', '8C'], {}, '3C 3D 3H 4D 4S');
+  q = G.act(s, 0, { type: 'play', cards: c('5C 5D 6H 6S X1') }); assert.ok(q.ok, q.error);
+  assert.equal(q.state.table.as.X1, '6D'); assert.equal(q.state.table.combo.type, 'fullhouse');
+  assert.equal(legalReason(G.view(q.state, 1), c('7C 7D 7H 3S 3H')), null);
+});
+test('鬼牌：跟牌時改用壓得過的解讀', () => {
+  const read = (h, t, r) => reading(G.view(st([h + ' 3C', '4C 4D'], { ...ALL, ...r }, t), 0), c(h));
+  assert.equal(classify(c('5S X1 X2'), ALL).type, 'triple'); assert.equal(read('5S X1 X2', '4H 5H 6H').type, 'ministraight'); assert.equal(read('5S X1 X2', '4H 4D 4C').type, 'triple');
+  const f = '9H TH QH KH X1'; // 領出是同花順；怪物之外的情形：不能跨種類時改當順子
+  assert.equal(read(f, '4C 5D 6D 7S 8C').type, 'straightflush');
+  assert.equal(classify(c('8S TS JS X1 X2'), { ...ALL, flush: 'no' }).type, 'straightflush');
+  assert.equal(classify(c('9S 9H TD TS X1'), ALL).type, 'fullhouse'); assert.equal(read('9S 9H TD TS X1', '3D 3H 4D 4S 5C').type, 'twopair');
+});
+test('鬼牌：最小牌、收尾、計分、張數', () => {
+  const s = st(['3C X1 5D', '4C 4D'], ALL, null, { mustInclude: '3C' });
+  assert.match(legalReason(G.view(s, 0), ['X1']), /第一手/); assert.equal(legalReason(G.view(s, 0), ['3C', 'X1']), null);
+  const ban = { ...ALL, lastTwo: 'ban' };
+  assert.equal(legalReason(G.view(st(['X1', '4C'], ban, 'AS'), 0), ['X1']), null); assert.match(legalReason(G.view(st(['2C X1', '4C'], ban), 0), ['2C', 'X1']), /2/);
+  assert.deepEqual(G.act(st(['5C', '6C X1 X2']), 0, { type: 'play', cards: ['5C'] }).state.result.delta, [3, -3]);
+  assert.deepEqual(G.autoAct(st(['X1 X2 KC', '4C']), 0).cards, ['KC']);
+  assert.deepEqual(suggest(G.view(st(['9C AS X1', '4C'], ALL, 'KS'), 0)), ['AS']); // 提示先用真牌
+  for (const [n, k] of [[2, 13], [3, 18]]) assert.ok(G.create({ playerCount: n, rules: { jokers: 'wild' } }).hands.every((h) => h.length === k));
+});
 test('lastTwo', () => {
   const r = { lastTwo: 'ban' }, why = (h, cards, t, x = r) => legalReason(G.view(st([h, '4C 4D'], x, t), 0), c(cards));
   assert.match(why('2S', '2S', 'AS'), /2/); assert.equal(why('2S', '2S', 'AS', {}), null);
@@ -120,6 +379,10 @@ test('suggest', () => {
   assert.equal(type(sg('3C 6C 6D 6H 9C 9D KS', '5C 5D 5H 4H 4S').join(' ')), 'fullhouse');
   assert.equal(type(sg('3C 6C 6D 6H 6S', '2S').join(' ')), 'quads');
   assert.equal(type(sg('3C 4D 5D 6D 7S KS', null).join(' ')), 'straight');
+  assert.deepEqual(sg('3C 4D 5D 6D 7S KS', null, { straightAllowed: 'no' }), ['3C']);
+  assert.deepEqual(sg('3C 6S 8S TS 9H 9D 9C', '5S 6S 7S', { miniStraight: 'yes', triple: 'yes' }), null);
+  assert.deepEqual(sg('3C 6S 7S 8S 9H 9D 9C', '5D 6D 7D', { miniStraight: 'yes', triple: 'yes' }), ['6S', '7S', '8S']);
+  assert.equal(type(sg('3C 7S 7D 9H 9D KC', '5D 5H 8D 8S 4H', { twoPair: 'yes' }).join(' '), { twoPair: 'yes' }), 'twopair');
 });
 test('act 擋下亂來的輸入且不改動 state', () => {
   const s = st(['5C 6C', '7C 8C']), before = JSON.stringify(s);
@@ -131,18 +394,25 @@ test('act 擋下亂來的輸入且不改動 state', () => {
   assert.ok(G.act(s, 0, { type: 'play', cards: ['5C'] }).ok); assert.equal(JSON.stringify(s), before);
 });
 
-const variants = [...G.presets, { id: 'tw+禁2收尾', rules: { ...TW, lastTwo: 'ban' } }];
-for (const p of variants) for (const n of [2, 3, 4]) test(`模擬 ${p.id} ${n} 人 50 局`, () => {
+const NEW = { twoPair: 'yes', miniStraight: 'yes', triple: 'yes' };
+const variants = [...G.presets, { id: 'tw+禁2收尾', rules: { ...TW, lastTwo: 'ban' } },
+  { id: 'tw+新規則全開', games: 120, rules: { ...TW, ...NEW } }, { id: 'hk+新規則全開', games: 120, rules: { ...G.presets[1].rules, ...NEW, lastTwo: 'ban' } },
+  { id: '新規則+不出順子', games: 120, rules: { ...TW, ...NEW, straight: 'pure', fiveRank: 'cross', straightAllowed: 'no' } },
+  { id: '鬼牌', games: 120, rules: { ...TW, jokers: 'wild' } }, { id: '鬼牌+tw新規則全開', games: 120, rules: { ...TW, ...NEW, jokers: 'wild', flush: 'rank' } },
+  { id: '鬼牌+hk新規則全開', games: 120, rules: { ...G.presets[1].rules, ...NEW, jokers: 'wild', lastTwo: 'ban' } }];
+const seen = new Set();
+for (const p of variants) for (const n of [2, 3, 4]) test(`模擬 ${p.id} ${n} 人 ${p.games ?? 50} 局`, () => {
   let prev = null;
-  for (let g = 0; g < 50; g++) {
+  for (let g = 0; g < (p.games ?? 50); g++) {
     const rng = seeded(g * 97 + n);
     let s = G.create({ playerCount: n, rules: p.rules, rng, prev }), steps = 0;
     const all = s.hands.flat().sort(), played = [];
-    assert.equal(new Set(all).size, n === 2 ? 26 : 52);
+    assert.equal(new Set(all).size, n === 2 ? 26 : p.rules.jokers === 'wild' ? 54 : 52);
     while (s.phase === 'playing') {
       assert.ok(++steps < 1000, '沒有結束');
       for (let i = 0; i < n; i++) {
-        const text = JSON.stringify(G.view(s, i));
+        const w = G.view(s, i); if (w.table) delete w.table.as; // 鬼牌代替成哪張本來就公開
+        const text = JSON.stringify(w);
         s.hands.forEach((h, k) => k !== i && h.forEach((x) => assert.ok(!text.includes(`"${x}"`), '洩漏手牌')));
       }
       const auto = G.autoAct(s, s.turn);
@@ -150,7 +420,7 @@ for (const p of variants) for (const n of [2, 3, 4]) test(`模擬 ${p.id} ${n} �
       const hint = rng() < 0.6 ? suggest(G.view(s, s.turn)) : null;
       const r = G.act(s, s.turn, hint ? { type: 'play', cards: hint } : auto);
       assert.ok(r.ok, r.error);
-      for (const e of r.events) if (e.type === 'play') played.push(...e.cards);
+      for (const e of r.events) if (e.type === 'play') { played.push(...e.cards); seen.add(e.combo.type); if (p.rules.straightAllowed === 'no') assert.notEqual(e.combo.type, 'straight'); if (e.cards.some((x) => x[0] === 'X')) seen.add('joker'); }
       s = JSON.parse(JSON.stringify(r.state));
       assert.deepEqual([...s.hands.flat(), ...played].sort(), all);
     }
@@ -161,3 +431,4 @@ for (const p of variants) for (const n of [2, 3, 4]) test(`模擬 ${p.id} ${n} �
     prev = s.result;
   }
 });
+test('模擬中真的出現過新牌型', () => { for (const t of ['twopair', 'ministraight', 'straight', 'triple', 'joker']) assert.ok(seen.has(t), t); });

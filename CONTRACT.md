@@ -9,7 +9,7 @@
 - 房主只送每位玩家 `view(state, playerIndex)` 的結果，絕不送別人的手牌。
 
 ## 牌
-字串：點數+花色，例 `"3C" "TD" "AH" "2S"`；點數 `A23456789TJQK`，花色 `C D H S`；鬼牌 `"X1" "X2"`（吹牛用）。
+字串：點數+花色，例 `"3C" "TD" "AH" "2S"`；點數 `A23456789TJQK`，花色 `C D H S`；鬼牌 `"X1" "X2"`。
 兩副牌時加後綴 `"3C#2"`，保證 id 唯一。`src/engine/cards.js`（由 A 負責）匯出 `makeDeck({decks,jokers})`、`rankOf(id)`、`suitOf(id)`、`shuffle(arr, rng)`。吹牛引擎 import 它。
 rng 預設用 `crypto.getRandomValues` 實作的不偏差亂數，測試可注入。
 
@@ -34,22 +34,38 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 
 ### 大老二
 - 動作：`{type:'play', cards:[id]}`、`{type:'pass'}`
-- view 另有：`table:{player,cards,combo:{type,label}}|null`、`passed:[bool]`、`mustInclude:id|null`、`canPass:bool`
+- view 另有：`table:{player,cards,combo:{type,label}, as?:{鬼牌id:代替的牌}}|null`、`dealer:座位編號`、`passed:[bool]`、`mustInclude:id|null`、`canPass:bool`
 - 另匯出 `classify(cards, rules)`、`legalReason(view, cards)`（回 null 表合法，否則中文原因，UI 用來即時提示）、`suggest(view)`（回一組可出的牌或 null，給「提示」按鈕）。
-- 2–4 人，每人 13 張；3 人每人 17 張、餘 1 張給持最小牌者；2 人各 13 張（其餘不用），首家為持最小牌者，且首手須含該張。
+- view 另有 `notices:[{type:'dealer'|'redeal'|'draw', text, player?, count?}]`：開局的發牌者、重洗與補牌訊息，只公開張數，第一輪結束後清空。Room 開局時也把它當 events 送出。文字同樣用 `{p0}` 佔位。
+- 引擎另有 `fixedRules:[文字]`（可省略）：不投票的固定規則，規則頁、大廳摘要與 RULES.md 會列出。
+- 2–4 人，每人 13 張（2 人局其餘不用）；3 人每人 17 張、餘 1 張給持梅花 3 者。首家為持最小牌者，且首手須含該張。
+- 發牌由匯出的 `deal({playerCount, deckHasJokers, rng, dealer})` 負責，回 `{hands, takers, drawn:[n], redeals:{twos,left}}`：
+  - create 每局用同一個 rng 隨機選發牌者，從下一家開始一張一張輪流發；重洗不換人，也不影響誰先出牌。
+  - 補牌依據的牌（3C、3D）落在剩牌中就重洗；補完牌後有人拿到四張 2 也重洗。
+  - 最多重洗 200 次，之後用固定的換牌方式保證條件成立，避免假 rng 造成無限迴圈。
+  - `deckHasJokers`（54 張，規則 jokers 為 wild 時）：3 人每人 18 張不補；4 人每人 13 張，餘 2 張給持 3C、3D 者各 1 張，同一人持有兩張就得 2 張。
+- 花色固定用台式 ♣<♦<♥<♠，不投票。
+- 固定不允許 JQKA2、QKA23、KA234 當順子，KA2 當小順。
 - 規則項目（至少）：
-  - suitOrder：台灣 ♣<♦<♥<♠／港式 ♦<♣<♥<♠
-  - straight：tw（23456 最大、A2345 最小、中間依最大張，10JQKA 次大）／hk（A2345 最大、23456 次大、10JQKA 第三）／pure（2 不可入順，10JQKA 最大、34567 最小；A 不可當 1）。預設都不允許 JQKA2、QKA23、KA234
-  - jqka2：是否允許 JQKA2（允許時視為最大順子）
+  - straight：tw（23456 最大、A2345 最小、中間依最大張，10JQKA 次大）／hk（A2345 最大、23456 次大、10JQKA 第三）／pure（2 不可入順，10JQKA 最大、34567 最小；A 不可當 1）。同花順、小順也照這項比大小
+  - straightAllowed：不同花的五張順子能不能出（預設可以；選 no 時同花順仍可出）
+  - miniStraight：小順，三張同花連號（預設不行）。只能壓小順，不和三條互壓；怪物牌依 bombs。tw：234 最大、QKA 次大、A23 最小；hk：A23、234、QKA 依序最大；pure：QKA 最大。點數相同比花色
+  - jokers：不加（預設）／加 2 張百搭（wild）
+    - 可當任一張牌，但不可和同一手的其他牌重複。`classify` 取最強的合法解讀；跟牌時取壓得過桌面的最強解讀，記在 `table.as`，之後比較都用它。
+    - 單出當最大的 2，要嚴格大於才壓得過。mustInclude 要真牌；四張 2 重洗、lastTwo、計分的 2 都只看真的 2；計分時鬼牌算一張。
+    - 領出時同一手可當三條或小順，取三條。
+    - 另匯出 `reading(view, cards)`（合法時回牌型與 as）、`jokerText(as)`（「鬼牌當 ♠2」）。
+  - twoPair：兩對加一張單張（預設不行）。比大對子點數→小對子點數→大對子最大花色
   - flush：不可單獨出／花色優先／點數優先
   - triple：是否可出三條（單獨三張）
   - bombs：鐵支、同花順可壓任何牌型（台式）／只能壓五張牌（港式）。同花順 > 鐵支
-  - fiveRank：五張牌型能否跨牌型互壓（港式：順<花<葫蘆<鐵<同花順）／須同牌型（台式，僅怪物例外）
+  - fiveRank：五張牌型能否跨牌型互壓（港式：兩對<順<花<葫蘆<鐵<同花順）／須同牌型（台式，僅怪物例外）
   - passLock：pass 後本輪不能再出／可再出
   - firstLead（後續局）：上局贏家先出／每局持最小牌者先出
   - lastTwo：是否禁止以 2 收尾（最後一手含 2 不算法；提供合法性處理避免卡死：若只剩 2，允許 pass，且自己有牌權又只剩 2 時放行）
   - scoring：一張一分／台式倍數（≥10 張×2、13 張×3；手中每張 2 再×2）／港式（<8 ×1、8–9 ×2、10–12 ×3、13 ×4）。輸家扣分，贏家得總和
 - presets：台灣通行、港式鋤大D、簡單新手
+- 改了規則文字後執行 `npm run rules`，由引擎資料重新產生 RULES.md（測試會檢查兩者一致）。
 
 ### 吹牛
 - 2–8 人，牌盡量平均發完。≥5 人（自動）用兩副牌，或由規則決定。

@@ -57,8 +57,8 @@ export const tone = id => isJoker(id) ? 'joker' : 'DH'.includes(suitOf(id)) ? 'r
 export const card = (id, cls = '') => h('span', { class: `card ${tone(id)} ${cls}`, role: 'img', 'aria-label': cardName(id) }, ...face(id));
 export const back = () => h('span', { class: 'card back', 'aria-hidden': 'true' });
 const LOW = '3456789TJQKA2', ACE = 'A23456789TJQK';
-export function sortHand(hand, game, by, rules) {
-  const ranks = game === 'bluff' ? ACE : LOW, suits = /hk|港/.test(rules?.suitOrder || '') ? 'DCHS' : 'CDHS';
+export function sortHand(hand, game, by) {
+  const ranks = game === 'bluff' ? ACE : LOW, suits = 'CDHS';
   const r = id => isJoker(id) ? 99 : ranks.indexOf(rankOf(id)), s = id => isJoker(id) ? 9 : suits.indexOf(suitOf(id));
   return [...hand].sort((a, b) => by === 'suit' ? s(a) - s(b) || r(a) - r(b) : r(a) - r(b) || s(a) - s(b));
 }

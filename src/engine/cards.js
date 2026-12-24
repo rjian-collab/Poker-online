@@ -13,7 +13,7 @@ export const rankOf = (id) => id[0];                          // 鬼牌回 'X'
 export const suitOf = (id) => (id[0] === 'X' ? null : id[1]); // 鬼牌回 null
 
 /** 0 <= 回傳值 < n 的不偏差整數。rng 可注入，介面同 Math.random。 */
-function randInt(n, rng) {
+export function randInt(n, rng) {
   if (rng) return Math.floor(rng() * n);
   const limit = Math.floor(2 ** 32 / n) * n, buf = new Uint32Array(1);
   do crypto.getRandomValues(buf); while (buf[0] >= limit);

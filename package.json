@@ -3,7 +3,22 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview", "test": "node --test test/*.test.js" },
-  "dependencies": { "peerjs": "1.5.5", "qrcode": "1.5.4" },
-  "devDependencies": { "peer": "1.0.2", "vite": "8.4.5" }
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "rules": "node scripts/rules.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "mqtt": "5.18.1",
+    "peerjs": "1.5.5",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "aedes": "2.2.0",
+    "peer": "1.0.2",
+    "vite": "8.4.5",
+    "ws": "8.23.4"
+  }
 }

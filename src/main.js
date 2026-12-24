@@ -6,6 +6,7 @@ import { toast, clearToast, closeDialog, mount, h } from './ui/dom.js';
 import { renderHome } from './ui/home.js';
 import { renderLobby } from './ui/lobby.js';
 import { renderTable } from './ui/table.js';
+import './net.css';
 
 const store = {
   get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
@@ -37,7 +38,7 @@ const app = {
     this.session = this.lobby = this.view = null; this.selected.clear(); this.log = []; this.status = { state: 'ok', text: '' }; this.wanted = '';
     store.del('rj-joined'); store.del('rj-host'); setUrl(''); closeDialog(); this.render(); if (msg) toast(msg);
   },
-  setStatus(state, text) { this.status = { state, text }; this.render(); },
+  setStatus(state, text, net) { this.status = { state, text, net }; this.render(); },
   receive(m) {
     if (m.t === 'lobby') {
       if (this.lobby && m.phase === 'playing' && this.lobby.phase !== 'playing') { this.log = []; this.selected.clear(); closeDialog(); }
@@ -96,7 +97,7 @@ function hostSession(code, saved) {
     r.ok ? sync(r.events) : reply({ t: 'error', text: r.error });
   }
   const net = hostNet({
-    code, restoring: !!saved, onStatus: (s, t) => app.setStatus(s, t),
+    code, restoring: !!saved, onStatus: (s, t, n) => app.setStatus(s, t, n),
     onTaken() { clearInterval(clock); app.session = hostSession(newCode(), null); },
     onLost(c) { const pid = pids.get(c); if (pid === undefined) return; pids.delete(c); room.disconnect(pid, Date.now()); sync(); },
     onMessage(c, m) {
@@ -119,7 +120,7 @@ function hostSession(code, saved) {
 }
 function clientSession(code) {
   store.set('rj-joined', code);
-  const net = clientNet({ code, onStatus: (s, t) => app.setStatus(s, t), onOpen: () => net.send({ t: 'join', name: app.name, token }), onMessage: m => { if (app.session) app.receive(m); } });
+  const net = clientNet({ code, onStatus: (s, t, n) => app.setStatus(s, t, n), onOpen: () => net.send({ t: 'join', name: app.name, token }), onMessage: m => { if (app.session) app.receive(m); } });
   return { send(m) { if (app.status.state !== 'ok') toast('還在重新連線，請稍等'); else net.send(m); }, leave() { net.send({ t: 'leave' }); net.close(); } };
 }
 
