@@ -1,0 +1,25 @@
+/* 牌面。選擇器重複 .card 是為了蓋過 style.css，不受載入順序影響。 */
+.card.card{height:calc(var(--w)*1.4);border-radius:calc(var(--w)*.075);overflow:hidden;container-type:inline-size}
+.card.card:not(.back){color:#111}
+.card.card.red{color:#d4000f}
+.card .face,.card .court{position:absolute;display:block;pointer-events:none}
+.card .face{inset:0;width:100%;height:100%;fill:currentColor}
+.card .court{left:13%;top:7.5%;width:74%;height:85%;max-width:none}
+.card .face text{font:700 19px/1 "Arial Narrow",Arial,"Liberation Sans Narrow","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;text-anchor:middle;letter-spacing:0}
+.card.joker .face text{font-size:15px}
+.card .corner{transform:translate(7.5px,4px) scale(.78)}
+.card .plate{fill:none}
+.card .p-l{transform:translateX(-20px)}
+.card .p-r{transform:translateX(20px)}
+/* 小牌：放大角標、把點數往中間收，疊起來只露左側也讀得到。 */
+@container (max-width:99px){
+  .card .corner{transform:translate(15.5px,4px) scale(1.45)}
+  .card .court+.face .plate{fill:#fff}
+  .card.on .court+.face .plate{fill:#fff3c4}
+  .card .pp{transform:scale(.78)}
+  .card .p-l{transform:translateX(-12px)}
+  .card .p-r{transform:translateX(12px)}
+  .card .court-suit{display:none}
+  .card .court{left:7%;top:2%;width:86%;height:96%}
+}
+.card.on .court{mix-blend-mode:multiply}
