@@ -1,0 +1,20 @@
+import { h, mount } from './dom.js';
+import { showGuide } from './rules.js';
+import { card } from './cards.js';
+export function renderHome(app) {
+  const name = h('input', { tid: 'name', id: 'name', maxlength: '10', autocomplete: 'nickname', placeholder: '例如：阿明', value: app.name });
+  const code = h('input', { tid: 'join-code', id: 'code', maxlength: '6', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: '6 碼房號', value: app.wanted });
+  const join = h('form', { class: 'join', onsubmit: e => { e.preventDefault(); app.join(name.value, code.value); } },
+    h('label', { for: 'code' }, app.wanted ? '朋友邀你進這間房' : '朋友已經開好房了'),
+    h('div', { class: 'row' }, code, h('button', { tid: 'join-room', class: app.wanted ? 'primary' : '' }, '進房')));
+  const make = h('div', { class: 'make' },
+    h('button', { tid: 'create-room', class: app.wanted ? '' : 'primary', onclick: () => app.create(name.value) }, '開新房間'),
+    h('p', { class: 'note' }, '房主的裝置會負責發牌，技術上房主能看到所有牌，請由信任的人開房。'));
+  mount(h('main', { class: 'home' },
+    h('div', { class: 'cloth' }, h('h1', {}, '來一桌'), h('div', { class: 'deal' }, ['3C', '7D', 'JS', 'AH', '2S'].map(c => card(c)))),
+    h('div', { class: 'entry' },
+      h('p', { class: 'lead' }, '和朋友玩大老二或吹牛。開房、傳連結，規則由全桌投票決定。'),
+      h('label', { for: 'name' }, '你的名字'), name,
+      app.wanted ? [join, make] : [make, join],
+      h('button', { class: 'plain', onclick: () => showGuide(app.engines) }, '先看規則說明'))));
+}
