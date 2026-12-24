@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, cleanAction, GRACE_MS, NUDGE_MS, ROUND_MS, EARLY_MS, REVEAL_MS, SEAT_MS, BACK_MS, AVATARS } from '../src/room.js';
+import { Room, cleanAction, GRACE_MS, NUDGE_MS, ROUND_MS, EARLY_MS, REVEAL_MS, SEAT_MS, BACK_MS, EASE_MS, AVATARS } from '../src/room.js';
 import { Outbox, Receipts, RETRY_MS, MAX_TRIES } from '../src/outbox.js';
 import bigtwo from '../src/engine/bigtwo.js';
 import bluff from '../src/engine/bluff.js';
@@ -166,4 +166,21 @@ test('收票：重送只回覆不重做，較舊的編號不蓋掉新票', () =>
   const c = new Receipts(); let k = 0; const run = () => { k++; return { ok: true }; };
   assert.deepEqual([c.handle('a', 1, run), c.handle('a', 1, run), k], [{ t: 'ack', n: 1 }, { t: 'ack', n: 1 }, 1]); c.handle('a', 3, run); assert.equal(c.handle('a', 2, run).t, 'ack'); assert.equal(k, 2);
   assert.deepEqual(c.handle('a', 4, () => ({ ok: false, error: '不行' })), { t: 'nack', n: 4, text: '不行' }); assert.equal(c.handle('a', 4, run).t, 'nack'); assert.equal(c.handle('b', 1, run).t, 'ack'); assert.equal(c.handle('a', 'x', run).t, 'nack');
+});
+test('同一個動作補送兩次只做一次；編號較舊的也不再執行', () => {
+  const r = setup(2); const t = toDeal(r), i = r.d.state.turn, p = r.d.seats[i], a = { type: 'pass' };
+  assert.ok(r.act(p, a, t, 100).ok); assert.equal(r.d.state.turn, (i + 1) % 2); assert.ok(r.act(r.d.seats[r.d.state.turn], a, t, 5).ok);
+  const again = r.act(p, a, t, 100); assert.ok(again.ok && again.dup); assert.equal(r.d.state.turn, i); // 又輪到自己時，補送的「不出」不可算數
+  const back = new Room({ engines: r.engines, code: 'ABCDEF', now: t, saved: r.serialize() }); assert.ok(back.act(p, a, t, 100).dup); // 房主重新載入後也記得
+  for (const n of [0, -1, 1.5, 'x', null]) assert.equal(r.act(p, a, t, n).ok, false); assert.ok(r.act(p, a, t, 101).ok);
+});
+test('房主睡醒：別人的斷線寬限與質疑時間都補回來，但不會無限延長', () => {
+  const r = setup(3), t = toDeal(r); r.disconnect(2, t); r.pause(60000, t + 61000); assert.equal(r.member(2).lostAt, t + 60000);
+  r.pause(60000, t + 121000); assert.equal(r.member(2).lostAt, t + 60000); r.join(tok(2), 'P2', t + 121000); assert.equal(r.member(2).eased, false);
+  r.d.state.window = { until: t + 1000 }; r.pause(60000, t + 61000); assert.equal(r.d.state.window.until, t + 61000 + EASE_MS);
+  r.pause(60000, t + 121000); assert.equal(r.d.state.window.until, t + 61000 + EASE_MS);
+});
+test('進房被拒時帶原因代碼，玩家端才知道該不該回首頁', () => {
+  const r = setup(12, [engine('small'), engine('big', 12)]); assert.equal(add(r, 20).code, 'full'); assert.equal(r.join('短', 'x', 0).code, 'token'); assert.equal(r.join(tok(21), ' ', 0).code, 'name');
+  r.kick(1, 2); assert.equal(add(r, 2).code, 'banned');
 });

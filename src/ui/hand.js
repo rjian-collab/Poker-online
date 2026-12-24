@@ -1,16 +1,16 @@
 import { rankOf, suitOf } from '../engine/cards.js';
-import { go, now, halt, tf, flip, reduced, BOTH } from './motion.js';
+import { go, now, halt, tf, flip, reduced, lite, BOTH } from './motion.js';
 // ---- 純函式（test/hand.test.js 直接測） ----
 const RATIO = 1.4, LOW = '3456789TJQKA2', ACE = 'A23456789TJQK', RING = 'A23456789TJQKA', joker = id => id[0] === 'X';
 export function moveItem(a, from, to) { const o = [...a]; o.splice(to, 0, ...o.splice(from, 1)); return o; }
 /** 保留玩家自排的順序：已不在手上的拿掉，新來的接在最後。 */
 export function mergeOrder(order, hand) { const kept = order.filter(c => hand.includes(c)); return [...kept, ...hand.filter(c => !kept.includes(c))]; }
 /** 扇形座標：x 以容器中線為 0，y 由容器上緣算起，都是牌的中心。放不下就分排，每張至少露出角標。 */
-export function fan(n, W, { cw = 58, open = true, arc = 10 } = {}) {
-  const ch = cw * RATIO, room = Math.max(10, W - cw - 10), lift = 16, gap = cw * .62;
+export function fan(n, W, { cw = 58, open = true, arc = 10, edge = 10, least = 23 } = {}) {
+  const ch = cw * RATIO, room = Math.max(10, W - cw - edge), lift = 16, gap = cw * .62;
   const stepFor = per => per > 1 ? Math.min(cw * (open ? .64 : .28), room / (per - 1)) : 0;
   let rows = 1;
-  if (open) while (rows < 4 && n > rows && room / Math.max(1, Math.ceil(n / rows) - 1) < [0, 23, 30, 20][rows]) rows++;
+  if (open) while (rows < 4 && n > rows && room / Math.max(1, Math.ceil(n / rows) - 1) < [0, least, 30, 20][rows]) rows++;
   const per = Math.max(1, Math.ceil(n / rows)), slots = [];
   let drop = 0;
   for (let i = 0; i < n; i++) {
@@ -68,13 +68,14 @@ const KIND_TEXT = { rank: '點數', suit: '花色', combo: '牌型' };
 export const kindText = k => KIND_TEXT[k];
 /** ui：{ makeCard(id), makeBack(), cardName(id), onSelect(), onSave(order) }；selected 是外部共用的 Set。 */
 export function createHand(box, live, ui) {
-  const nodes = new Map(); let order = [], vis = [], geo = fan(0, 300), open = true, focusId = null, drag = null, sorting = [], dragged = false, selected = new Set();
-  const width = () => box.clientWidth || innerWidth;
+  const nodes = new Map(); let order = [], vis = [], geo = fan(0, 300), open = true, focusId = null, drag = null, sorting = [], dragged = false, selected = new Set(), W = 0;
+  const width = () => W || (W = box.clientWidth || innerWidth); // 量一次就記住，拖曳中不重算版面
   const say = t => { live.textContent = t; };
   const pose = i => { const s = geo.slots[i], up = selected.has(vis[i]) ? 15 : 0, t = s.r * Math.PI / 180; return { x: width() / 2 + s.x + Math.sin(t) * up, y: s.y - Math.cos(t) * up, r: s.r }; };
   function measure() {
+    if (!drag?.on) W = box.clientWidth;
     const wide = innerWidth >= 700, cw = wide ? (innerHeight < 700 ? 68 : 84) : innerWidth < 380 ? 56 : 60;
-    geo = fan(vis.length, width(), { cw, open, arc: wide ? 12 : 10 });
+    geo = fan(vis.length, width(), { cw, open, arc: wide ? 12 : 10, edge: 4, least: 21 });
     box.style.setProperty('--w', `${cw}px`); box.style.height = `${Math.round(geo.height)}px`; box.classList.toggle('shut', !open);
   }
   function layout({ dur = 230, delay = 0, skip, ...rest } = {}) {
@@ -156,6 +157,9 @@ export function createHand(box, live, ui) {
   const click = e => { const el = e.target.closest('.pc'); if (!el || (dragged && e.detail)) return; toggle(el.dataset.card); };
   const on = [[box, 'pointerdown', down], [box, 'click', click], [box, 'keydown', key], [window, 'pointermove', move], [window, 'pointerup', up], [window, 'pointercancel', cancel], [window, 'blur', () => endDrag(false)]];
   for (const [t, n, f] of on) t.addEventListener(n, f, { passive: false });
+  // 觸控拖牌時擋掉瀏覽器自己的捲動、下拉更新與滑動返回
+  const hold = e => { if (e.cancelable && (drag || e.target.closest?.('.hand'))) e.preventDefault(); };
+  box.addEventListener('touchmove', hold, { passive: false });
   const api = {
     get order() { return [...order]; }, get open() { return open; }, get cw() { return geo.cw; }, get busy() { return !!drag?.on; }, nodes,
     /** 換成新的一手。回傳離開手牌的牌 { id: { fl, pose } }，讓牌桌接手飛出去。 */
@@ -183,7 +187,7 @@ export function createHand(box, live, ui) {
     sort(target, text) {
       endDrag(false); stopSort();
       const steps = sortSteps(order, target); order = [...target]; ui.onSave(order); open || api.setOpen(true); say(`已依${text}理牌`);
-      if (reduced() || !steps.length) { commit(order); return layout(); }
+      if (reduced() || lite() || !steps.length) { commit(order); return layout(); }
       const gap = Math.min(85, 1500 / steps.length);
       steps.forEach((s, k) => sorting.push(setTimeout(() => {
         const el = nodes.get(s.id), a = pose(vis.indexOf(s.id)); vis = s.order; layout({ dur: 220, skip: s.id });
@@ -198,8 +202,11 @@ export function createHand(box, live, ui) {
       const b = box.getBoundingClientRect(), p = { ...from, x: from.x - b.left, y: from.y - b.top };
       vis.forEach((c, i) => { const el = nodes.get(c), d = when(c, i); go(el, pose(i), { from: p, delay: d, dur: 300 }); flip(el, ui.makeBack, { delay: d + 250, dur: 200 }); });
     },
-    settle() { for (const el of nodes.values()) { halt(el); el.style.opacity = ''; for (const a of el.querySelector('.fl').getAnimations({ subtree: true })) a.cancel(); el.querySelector('.back')?.remove(); } layout({ dur: 0 }); },
-    destroy() { sorting.forEach(clearTimeout); for (const [t, n, f] of on) t.removeEventListener(n, f); box.replaceChildren(); nodes.clear(); },
+    settle() { for (const el of nodes.values()) { halt(el); el.style.opacity = ''; const fl = el.querySelector('.fl'), old = fl.getAnimations({ subtree: true }); old.forEach(a => a.cancel()); el.querySelector('.back')?.remove(); if (old.length) fl.replaceWith(fl.cloneNode(true)); } // 中途取消的動畫會讓 Chrome 一直留著合成層，換新節點才放得掉
+      layout({ dur: 0 }); },
+    /** 立刻停在最後的樣子（頁面進背景時用）。 */
+    freeze() { endDrag(false); stopSort(); api.settle(); },
+    destroy() { sorting.forEach(clearTimeout); box.removeEventListener('touchmove', hold); for (const [t, n, f] of on) t.removeEventListener(n, f); box.replaceChildren(); nodes.clear(); },
   };
   return api;
 }

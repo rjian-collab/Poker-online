@@ -2,10 +2,10 @@
 // 流程：lobby → voting（選遊戲 → 選玩法）→ playing → over → 再來一局或重新投票
 import { randInt } from './engine/cards.js';
 export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
-export const ROUND_MS = 5000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000;
+export const ROUND_MS = 5000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000, EASE_MS = 3000;
 export const AVATARS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const fail = error => ({ ok: false, error });
+const fail = (error, code) => ({ ok: false, error, code });
 
 export function cleanName(s) {
   return typeof s === 'string' ? [...s.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim()].slice(0, 10).join('') : '';
@@ -39,13 +39,13 @@ export class Room {
 
   join(token, rawName, now) {
     const d = this.d;
-    if (!validToken(token)) return fail('連線資料不正確，請重新整理再試');
-    if (d.banned.includes(token)) return fail('你已被房主移出這個房間');
+    if (!validToken(token)) return fail('連線資料不正確，請重新整理再試', 'token');
+    if (d.banned.includes(token)) return fail('你已被房主移出這個房間', 'banned');
     let m = d.members.find(x => x.token === token);
-    if (m) { m.connected = true; m.lostAt = null; this.welcome(m.pid, now); return { ok: true, pid: m.pid, back: true }; }
+    if (m) { m.connected = true; m.lostAt = null; m.eased = false; this.welcome(m.pid, now); return { ok: true, pid: m.pid, back: true }; }
     const base = cleanName(rawName);
-    if (!base) return fail('請先輸入名字');
-    if (d.members.length >= MAX_MEMBERS) return fail(`房間滿了，最多 ${MAX_MEMBERS} 人`);
+    if (!base) return fail('請先輸入名字', 'name');
+    if (d.members.length >= MAX_MEMBERS) return fail(`房間滿了，最多 ${MAX_MEMBERS} 人`, 'full');
     let name = base, n = 2;
     while (d.members.some(x => x.name === name)) name = `${base}${n++}`;
     m = { pid: d.nextId, token, name, avatar: AVATARS[(d.nextId++ - 1) % AVATARS.length], connected: true, lostAt: null, played: 0 };
@@ -122,8 +122,14 @@ export class Room {
     if (b.early) { b.early = false; b.endsAt = b.fullAt; }
     if (this.d.members.filter(m => m.connected).length <= 2) b.endsAt = b.fullAt = Math.max(b.fullAt, now + BACK_MS); // 房主剛重新整理：路上的票還沒到
   }
-  // 房主的裝置睡著或切到背景時，倒數跟著停
-  pause(ms) { const b = this.d.ballot; if (this.d.phase !== 'voting') return; if (b.result) b.result.startsAt += ms; else { b.endsAt += ms; b.fullAt += ms; } }
+  // 房主的裝置睡著時，倒數跟著停；那段時間也不能算進別人的斷線寬限。
+  // 牌局中每個時限只延一次：計時器被降速時每次都會走到這裡，一直延會卡住
+  pause(ms, now) {
+    const d = this.d, b = d.ballot;
+    if (d.phase === 'voting') { if (b.result) b.result.startsAt += ms; else { b.endsAt += ms; b.fullAt += ms; } }
+    for (const m of d.members) if (!m.connected && !m.gone && !m.eased) { m.lostAt += Math.min(ms, Math.max(0, now - m.lostAt)); m.eased = true; }
+    const w = d.phase === 'playing' && d.state?.window; if (w && w.until < now + EASE_MS && d.eased !== w.until) d.eased = w.until = now + EASE_MS;
+  }
   tallies(now) {
     const b = this.d.ballot, out = Object.fromEntries(b.options.map(o => [o, []]));
     for (const m of this.d.members) if (!m.gone && own(b.votes, m.pid) && !this.offReason(b.votes[m.pid], now)) out[b.votes[m.pid]].push(m.pid);
@@ -184,8 +190,10 @@ export class Room {
     return this.deal(d.game, d.mode, seats, now);
   }
   revote(pid, now) { return this.d.phase === 'over' ? this.start(pid, now) : fail('這局結束後才能重新投票'); }
-  act(pid, raw, now) {
-    const i = this.seatOf(pid);
+  // n：玩家端的動作編號，只會變大。換線後補送的同一個動作不會做第二次
+  act(pid, raw, now, n) {
+    const i = this.seatOf(pid), m = this.member(pid);
+    if (n !== undefined) { if (!Number.isSafeInteger(n) || n < 1) return fail('動作格式不正確'); if (m && n <= (m.actN ?? 0)) return { ok: true, dup: true, events: [] }; if (m) m.actN = n; }
     if (i < 0 || this.d.phase !== 'playing') return fail('現在不能出牌');
     const a = cleanAction(raw); if (!a) return fail('動作格式不正確');
     return this.apply(i, a, now);

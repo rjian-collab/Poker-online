@@ -1,4 +1,4 @@
-// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|relay]
+// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|life|relay]
 // 需要 playwright；會自行啟動 PeerServer、MQTT broker 與 vite（埠號見 PORT），結束時關閉。
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -67,7 +67,8 @@ async function press(p, id, ms, mid) {
   const c = await p.context().newCDPSession(p), r = await T(p, id).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2;
   await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await mid?.(); await sleep(ms); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
-async function freeze(p, ms) { const c = await p.context().newCDPSession(p); await c.send('Page.setWebLifecycleState', { state: 'frozen' }); await sleep(ms); await c.send('Page.setWebLifecycleState', { state: 'active' }); }
+// Page.setWebLifecycleState 在無頭模式不會真的凍結，所以用除錯器卡住主執行緒
+async function freeze(p, ms) { const c = await p.context().newCDPSession(p); await c.send('Debugger.enable'); await c.send('Debugger.pause'); p.evaluate(() => 0).catch(() => {}); await sleep(ms); await c.send('Debugger.resume'); await c.detach(); }
 async function startGame(game, mode, name) {
   await until(() => see(pages[0], name ? 'revote' : 'start-game'), '房主可以開始'); await tap(pages[0], name ? 'revote' : 'start-game');
   if (game) { await round(game); await Promise.all(pages.map((p) => tap(p, `vote-card-${game}`))); }
@@ -196,6 +197,28 @@ try {
     const all = async () => JSON.stringify((await Promise.all(pages.map(hand))).map((x) => x.sort()));
     for (const [who, p] of [['玩家', a], ['房主', h]]) { const before = await all(); await p.reload(); await until(async () => await all() === before && !await b.locator('.status').count(), `${who}重新整理後手牌還原`, 45000); }
     r = await lay(false); for (const x of r.others) await tap(x, 'trust'); await until(async () => (await hand(r.p)).length === r.n - 1, '還原後能繼續出牌');
+  });
+  await step('life', '按返回留在牌桌並詢問；選離開才回首頁；下拉不會重新整理', async () => {
+    const [h, a] = await table(2); for (const p of pages) for (const sel of ['html', 'body']) assert.match(await p.locator(sel).evaluate((e) => getComputedStyle(e).overscrollBehaviorY), /none|contain/, `${sel} 沒有關掉下拉重新整理`);
+    for (const n of [1, 2]) { await a.goBack({ waitUntil: 'commit', timeout: 2000 }).catch(() => {}); await until(() => T(a, 'stay').isVisible(), `第 ${n} 次返回有詢問`); await tap(a, 'stay'); await inRoom(a, names[0]); }
+    await a.goBack({ waitUntil: 'commit', timeout: 2000 }).catch(() => {}); await tap(a, 'leave-yes'); await until(() => T(a, 'create-room').isVisible(), '回首頁'); await until(async () => await h.locator('.seat').count() === 1, '房主看到人離開');
+  });
+  await step('life', '房主移出、房主結束：玩家回首頁，重新整理也不會再接回', async () => {
+    const [h, a, b] = await table(3); await tap(h, 'members'); const row = h.locator('.members li', { hasText: names[1] }).locator('button'); await row.tap(); await row.tap();
+    await until(() => T(a, 'create-room').isVisible(), '被移出的人回首頁'); await a.reload(); await until(() => T(a, 'create-room').isVisible(), '重新整理後仍在首頁'); assert.equal(await b.locator('.home').count(), 0);
+    await h.locator('#dialog button', { hasText: '關閉' }).tap(); await h.locator('.bar button', { hasText: '離開' }).tap(); await tap(h, 'leave-yes'); await until(() => T(b, 'create-room').isVisible(), '房主結束後回首頁');
+  });
+  await step('life', '前景當掉後重開：自動省電模式、提示一次、接回座位；診斷資料沒有隱私', async () => {
+    const [, a] = await table(2); await startGame('bigtwo', 'classic'); const before = await hand(a), url = a.url(), c = a.context(); await sleep(2200);
+    const beat = await a.evaluate(() => localStorage.getItem('rj-beat')); await a.close(); const b = watch(await c.newPage()); await b.addInitScript((x) => { if (!sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('rj-beat', x); } }, beat); await b.goto(url); pages[1] = b;
+    assert.ok(await b.evaluate(() => document.documentElement.classList.contains('lite'))); await until(async () => /改用省電模式/.test(await b.locator('#toast').innerText()), '提示', 6000);
+    await until(async () => JSON.stringify((await hand(b)).sort()) === JSON.stringify([...before].sort()), '手牌還在'); await sleep(2500); await b.reload(); await sleep(4000); assert.ok(await b.evaluate(() => document.documentElement.classList.contains('lite'))); assert.equal(await b.evaluate(() => (localStorage.getItem('rj-diag').match(/偵測到當掉/g)).length), 1);
+    await c.grantPermissions(['clipboard-read', 'clipboard-write']); await tap(b, 'copy-diag'); const text = await until(() => b.evaluate(() => navigator.clipboard.readText()), '剪貼簿'); assert.match(text, /偵測到當掉/); assert.match(text, /瀏覽器：/);
+    for (const x of [pages.code, names[0], names[1], ...await b.evaluate(() => Object.values(localStorage).concat(Object.values(sessionStorage)).join().match(/[0-9a-f]{32}/g))]) assert.ok(!text.includes(x), '診斷資料含隱私');
+  });
+  await step('life', '省電模式開關', async () => {
+    const [a] = await table(1); const on = () => a.evaluate(() => document.documentElement.classList.contains('lite')); assert.equal(await on(), false); await tap(a, 'lite'); assert.equal(await on(), true); assert.match(await T(a, 'lite').innerText(), /開/);
+    await a.reload(); assert.equal(await on(), true); await until(() => T(a, 'lite').isVisible(), '接回'); await tap(a, 'lite'); assert.equal(await on(), false); await a.reload(); assert.equal(await on(), false);
   });
   // 直連不通：玩家的牽線服務指向沒人聽的埠，靠自動備援進房
   await step('relay', '直連不通，自動走備援', async () => {

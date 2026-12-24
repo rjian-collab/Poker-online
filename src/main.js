@@ -1,33 +1,60 @@
+import { after, cancel, every, fault, hide, note, safe } from './health.js'; // 要第一個載入：畫面出現前就套用省電模式
 import bigtwo from './engine/bigtwo.js';
 import bluff from './engine/bluff.js';
 import { Room, cleanName, VERSION } from './room.js';
 import { Outbox, Receipts } from './outbox.js';
 import { hostNet, clientNet, newCode, normCode, validCode } from './net.js';
-import { toast, clearToast, closeDialog, mount, h } from './ui/dom.js';
+import { toast, clearToast, closeDialog, dialog, mount, h } from './ui/dom.js';
 import { renderHome } from './ui/home.js';
-import { renderLobby, clearLobby } from './ui/lobby.js';
+import { diagButton, renderLobby, clearLobby } from './ui/lobby.js';
 import { renderVote, clearVote } from './ui/vote.js';
 import { renderTable, unmountTable } from './ui/table.js';
+import { destroyScene } from './ui/scene.js';
 import './net.css';
 
-const store = {
-  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
-  set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式可能不給存 */ } },
-  del(k) { try { sessionStorage.removeItem(k); } catch { /* 同上 */ } },
+const box = area => ({
+  get(k) { try { return JSON.parse(area().getItem(k)); } catch { return null; } },
+  set(k, v) { try { area().setItem(k, JSON.stringify(v)); } catch { /* 無痕模式或空間不足 */ } },
+  del(k) { try { area().removeItem(k); } catch { /* 同上 */ } },
+  keys() { try { return Object.keys(area()); } catch { return []; } },
+});
+// 座位身分存兩份。分頁裡的 rj-tab 認得「這個分頁」；localStorage 的 rj-seat-房號 讓分頁被系統收掉、重開後也能接回，6 小時有效。
+// 房主的牌局另存在 rj-room-房號。
+const store = box(() => localStorage), tabStore = box(() => sessionStorage), KEEP_MS = 6 * 3600e3;
+const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+const tabId = newToken().slice(0, 12); let token = newToken(), stamp = 0;
+const nextN = () => (stamp = Math.max(stamp + 1, Date.now())); // 重新載入後也只會變大，房主靠它分辨先後
+const seats = () => store.keys().filter(k => k.startsWith('rj-seat-')).map(k => ({ ...store.get(k), code: k.slice(8) }));
+for (const x of seats()) if (!(Date.now() - x.at < KEEP_MS)) { store.del(`rj-seat-${x.code}`); store.del(`rj-room-${x.code}`); }
+// 複製分頁會連身分一起複製。問一聲有沒有別的分頁正在用；真的有人回答才算複製，沒回答（舊頁面已經不在）就保留身分
+let held = null, asking = null, answered = null, away = false; const line = typeof BroadcastChannel === 'function' ? new BroadcastChannel('rj-tab') : null;
+if (line) line.onmessage = ({ data: m }) => {
+  if (away || !m || m.id === tabId) return;
+  if (m.q === 'who' && (held === m.token || (asking === m.token && tabId < m.id))) line.postMessage({ q: 'here', token: m.token, to: m.id });
+  if (m.q === 'here' && m.to === tabId && m.token === asking) answered?.(true);
 };
-const newToken = () => { const t = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('rj-token', t); return t; };
-let token = store.get('rj-token') || newToken();
-// 複製分頁會連身分一起複製。用瀏覽器鎖確認這個身分沒有別的分頁在用；有的話就當成新玩家
-async function claimTab() {
-  if (!navigator.locks) return;
-  const take = () => new Promise(ok => navigator.locks.request(`rj-tab-${token}`, { ifAvailable: true }, lock => { ok(!!lock); return lock ? new Promise(() => {}) : null; }).catch(() => ok(true)));
-  for (let i = 0; i < 6; i++) { if (await take()) return; await new Promise(r => setTimeout(r, 100)); } // 重新整理時，舊頁面可能晚一點才放開
-  token = newToken(); store.del('rj-host'); store.del('rj-joined'); await take();
+async function inOtherTab(t) {
+  if (!line) return false; asking = t;
+  const ask = () => line.postMessage({ q: 'who', token: t, id: tabId }), again = setTimeout(ask, 150);
+  const yes = await new Promise(ok => { answered = ok; ask(); setTimeout(() => ok(false), 400); });
+  clearTimeout(again); asking = answered = null; return yes;
 }
-const setUrl = code => { const u = new URL(location.href); code ? u.searchParams.set('room', code) : u.searchParams.delete('room'); history.replaceState(null, '', u); };
+let mine = null; // 目前坐的位子 { code, host }
+function hold(code, host) { mine = { code, host }; held = token; tabStore.set('rj-tab', { code, token, host }); touch(); }
+function touch() { if (mine) store.set(`rj-seat-${mine.code}`, { token, host: mine.host, at: Date.now(), tab: tabId }); }
+function release() {
+  if (!mine) return; const k = `rj-seat-${mine.code}`, x = store.get(k);
+  if (x?.token === token && x.tab === tabId) { store.del(k); if (mine.host) store.del(`rj-room-${mine.code}`); }
+  tabStore.del('rj-tab'); mine = held = null; token = newToken();
+}
+// 同一個身分被別的分頁接走（這一頁先前被凍結）：安靜退開，不影響牌局
+const taken = () => { const x = mine && store.get(`rj-seat-${mine.code}`); return !!x && x.token === token && x.tab !== tabId; };
+const setUrl = code => { const u = new URL(location.href); code ? u.searchParams.set('room', code) : u.searchParams.delete('room'); history.replaceState(history.state, '', u); };
+// 進房後多放一筆瀏覽紀錄，手機按返回或邊緣滑動時留在牌桌
+function enter(code) { setUrl(code); if (history.state?.rj !== 1) { history.replaceState({ rj: 0 }, ''); history.pushState({ rj: 1 }, ''); } }
 
 const app = {
-  engines: [bigtwo, bluff], name: store.get('rj-name') || '', wanted: normCode(new URLSearchParams(location.search).get('room')),
+  engines: [bigtwo, bluff], name: store.get('rj-name') || tabStore.get('rj-name') || '', wanted: normCode(new URLSearchParams(location.search).get('room')),
   lobby: null, view: null, status: { state: 'ok', text: '' }, session: null, selected: new Set(), claim: null, sort: 'rank', log: [], events: [], eventSeq: 0, nudgeAt: Infinity, windowEnd: 0, windowTotal: 1,
   send(m) { this.session?.send(m); },
   outbox: new Outbox({ send: m => app.session?.vote(m), onChange: () => app.render(), onFail: text => toast(text) }),
@@ -43,22 +70,31 @@ const app = {
   join(raw, c) {
     const code = normCode(c); if (!this.takeName(raw)) return;
     if (!validCode(code)) return toast('房號是 6 碼英文和數字，不含 0、1、I、L、O');
-    setUrl(code); this.wanted = code; this.session = clientSession(code);
+    this.wanted = code; this.session = clientSession(code); this.render();
   },
   leave() {
-    const host = this.lobby?.me === this.lobby?.hostId;
-    if (this.lobby && !confirm(host ? '你是房主，離開後這一桌會結束。確定要離開嗎？' : '確定要離開這一桌嗎？')) return;
-    this.session?.leave(); this.reset();
+    const go = () => { note('離開', '自己離開'); this.session?.leave(); this.reset(); }; if (!this.lobby || this.parked) return this.parked ? this.reset() : go();
+    // 不用 confirm()：它會卡住整個頁面，房主開著它時全桌都收不到回應
+    dialog('要離開這一桌嗎？', h('p', {}, this.lobby.me === this.lobby.hostId ? '你是房主，離開後這一桌會結束。' : '離開後，你的牌會由系統代打。'),
+      h('div', { class: 'row' }, h('button', { tid: 'leave-yes', onclick: () => { closeDialog(); go(); } }, '離開'), h('button', { tid: 'stay', class: 'primary', onclick: () => closeDialog() }, '留在牌桌')));
   },
-  reset(msg) {
-    this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = '';
-    store.del('rj-joined'); store.del('rj-host'); setUrl(''); closeDialog(); this.render(); if (msg) toast(msg);
+  reset(msg) { // 只有三種情況會走到這裡：自己離開、房主移出、房主結束這一桌
+    this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = ''; this.parked = this.shared = false;
+    release(); setUrl(''); closeDialog(); this.render(); if (msg) toast(msg);
   },
-  setStatus(state, text, net) { this.status = { state, text, net }; this.render(); },
+  // 這個身分在別的分頁繼續了
+  park() {
+    if (!this.session || this.parked) return; note('讓位', '另一個分頁接手'); this.parked = true; held = null; const s = this.session; s.park();
+    this.setStatus('fail', '這一桌已經在你的另一個分頁打開了。');
+  },
+  resumeHere() { tabStore.set('rj-force', 1); location.reload(); },
+  setStatus(state, text, net) { if (state !== this.status.state) note('狀態', `${state} ${text}`); this.status = { state, text, net }; this.render(); },
   receive(m) {
     if (m.t === 'lobby') {
       if (this.lobby && this.lobby.roundNo !== m.roundNo) { this.log = []; this.selected.clear(); closeDialog(); }
       if (this.lobby?.phase !== m.phase) { clearToast(); if (m.phase === 'voting') closeDialog(); }
+      if (this.lobby?.phase !== m.phase) note('階段', m.phase);
+      if (m.members.length !== this.lobby?.members.length) hide([m.code, token, this.name, ...m.members.map(x => x.name)]);
       this.lobby = m; this.nudgeAt = m.nudgeIn == null ? Infinity : performance.now() + m.nudgeIn;
       if (this.outbox.pending && this.outbox.pending.ballot !== m.vote?.ballot) this.outbox.clear();
       if (['playing', 'over'].includes(m.phase) && m.seats.includes(m.me)) return; // 後面一定跟著 view，等它一起畫
@@ -74,12 +110,19 @@ const app = {
       this.log = this.log.slice(-20); return;
     } else if (m.t === 'ack') { this.outbox.ack(m.n); return; }
     else if (m.t === 'nack') { this.outbox.nack(m.n, m.text); return; }
-    else if (m.t === 'error') { toast(String(m.text)); if (m.fatal) { this.session?.leave(); this.reset(String(m.text)); } return; }
-    else if (m.t === 'kicked') { this.session?.leave(); this.reset(String(m.text)); return; }
+    else if (m.t === 'error') { toast(String(m.text)); return; }
+    else if (m.t === 'kicked') { note('回首頁', '房主移出或結束'); this.session?.leave(); this.reset(String(m.text)); return; }
     else return;
     this.render();
   },
+  // 畫面出錯時記下來，整個場景重建一次；再錯就先保持原樣，下一則訊息會再畫
   render() {
+    try { this.draw(); } catch (e) {
+      fault('畫面', e); if (Date.now() - (this.fixedAt ?? 0) < 5000) return; this.fixedAt = Date.now();
+      for (const f of [unmountTable, clearVote, clearLobby, destroyScene]) safe(f, '收拾畫面'); this.kind = null; safe(() => this.draw(), '重建畫面');
+    }
+  },
+  draw() {
     const l = this.lobby, on = this.session && l, kind = !on ? 'none' : this.view && ['playing', 'over'].includes(l.phase) ? 'table' : l.phase === 'voting' ? 'vote' : 'lobby';
     // 場景一直在，換階段時各自收掉自己放的東西
     if (kind !== this.kind) { if (this.kind === 'table') unmountTable(); if (this.kind === 'vote') clearVote(); if (this.kind === 'lobby') clearLobby(); this.kind = kind; }
@@ -98,22 +141,23 @@ let joining = null;
 function renderJoining(a) {
   if (!joining?.root.isConnected) {
     joining = { h1: h('h1'), p: h('p', { role: 'alert' }) };
-    joining.root = h('main', { class: 'waiting' }, joining.h1, joining.p, h('button', { onclick: () => a.leave() }, '回首頁')); mount(joining.root);
+    joining.root = h('main', { class: 'waiting' }, joining.h1, joining.p, joining.here = h('button', { tid: 'resume-here', class: 'primary', onclick: () => a.resumeHere() }, '在這裡繼續'), h('button', { onclick: () => a.leave() }, '回首頁'), diagButton()); mount(joining.root);
   }
-  joining.h1.textContent = a.status.state === 'fail' ? '沒辦法連線' : '正在進房'; joining.p.textContent = a.status.text || '正在等房主回應。';
+  joining.here.hidden = !a.parked; joining.h1.textContent = a.status.state === 'fail' ? '沒辦法連線' : '正在進房'; joining.p.textContent = a.status.text || '正在等房主回應。';
 }
 
 function hostSession(code, saved) {
   if (saved?.v !== VERSION) saved = null; // 改版前留下的牌局格式不同，重新開桌
+  enter(code); hold(code, true);
   const room = new Room({ engines: app.engines, code, now: Date.now(), saved });
-  const pids = new Map(), receipts = new Receipts(); // pids：連線 -> pid，身分只看這裡
+  const pids = new Map(), joins = new Map(), lost = new Map(), receipts = new Receipts(); // pids：連線 -> pid，身分只看這裡。joins：pid -> 最近一次 join
   const me = room.join(token, app.name, Date.now()).pid;
-  const save = () => store.set('rj-host', { code, data: room.serialize() });
+  const save = () => { if (!taken()) store.set(`rj-room-${code}`, room.serialize()); };
   function emit(pid, events, to) {
     const now = Date.now(), v = room.viewFor(pid, now);
     to(room.lobbyFor(pid, now)); if (events?.length) to({ t: 'events', events }); if (v) to(v);
   }
-  function sync(events) { save(); for (const [c, pid] of pids) emit(pid, events, m => net.send(c, m)); emit(me, events, m => app.receive(m)); }
+  function sync(events) { save(); for (const [c, pid] of pids) safe(() => emit(pid, events, m => net.send(c, m)), '送出牌局'); emit(me, events, m => app.receive(m)); }
   function handle(pid, m, reply, key) {
     const now = Date.now(); let r;
     switch (m.t) {
@@ -123,65 +167,105 @@ function hostSession(code, saved) {
         if (fresh) sync(); reply(out); return;
       }
       case 'avatar': r = room.setAvatar(pid, m.id); break;
-      case 'act': r = room.act(pid, m.action, now); break;
+      case 'act': r = room.act(pid, m.action, now, m.n);
+        if (m.n !== undefined) { if (r.ok && !r.dup) sync(r.events); reply({ t: 'did', n: m.n, text: r.ok ? '' : r.error }); return; }
+        break;
       case 'start': r = room.start(pid, now); break;
       case 'nudge': r = room.nudge(pid, now); break;
       case 'rematch': r = room.rematch(pid, now); break;
       case 'revote': r = room.revote(pid, now); break;
       case 'kick': r = room.kick(pid, m.pid);
-        if (r.ok) for (const [c, p] of pids) if (p === m.pid) { net.send(c, { t: 'kicked', text: '房主把你移出房間了' }); pids.delete(c); setTimeout(() => net.drop(c), 500); }
+        if (r.ok) for (const [c, p] of pids) if (p === m.pid) { net.send(c, { t: 'kicked', text: '房主把你移出房間了' }); pids.delete(c); after(() => net.drop(c), 500); }
         break;
       default: return;
     }
     r.ok ? sync(r.events) : reply({ t: 'error', text: r.error });
   }
   const seated = c => pids.has(c) && !!room.member(pids.get(c));
+  function join(c, m) {
+    if (seated(c)) return emit(pids.get(c), null, x => net.send(c, x));
+    const no = (id, text) => net.send(c, { t: 'error', fatal: true, code: id, text });
+    if (m.token === token) return no('token', '這個分頁是從房主複製來的');
+    const r = room.join(m.token, m.name, Date.now()); if (!r.ok) return no(r.code, r.error);
+    // 同一個人換了連線。訊息可能晚到，所以比編號：編號較小的是舊連線，直接關掉，不可動到現用的那條
+    const n = Number.isSafeInteger(m.n) ? m.n : 0, cur = joins.get(r.pid), old = [...pids].filter(([, p]) => p === r.pid).map(x => x[0]);
+    if (old.length && cur && n < cur.n && (m.sid === cur.sid || cur.n - n < KEEP_MS)) return net.drop(c); // 差太多是手機時鐘被調過，不算舊的
+    for (const o of old) { pids.delete(o); if (cur?.sid !== m.sid) net.send(o, { t: 'replaced', sid: m.sid }); after(() => net.drop(o), 1500); }
+    cancel(lost.get(r.pid)); lost.delete(r.pid); joins.set(r.pid, { n, sid: m.sid }); pids.set(c, r.pid); sync();
+  }
   const net = hostNet({
-    code, restoring: !!saved, onStatus: (s, t, n) => app.setStatus(s, t, n),
-    onTaken() { clearInterval(clock); document.removeEventListener('visibilitychange', beat); app.session = hostSession(newCode(), null); },
-    onLost(c) { receipts.forget(c); const pid = pids.get(c); if (pid === undefined) return; pids.delete(c); room.disconnect(pid, Date.now()); sync(); },
+    code, restoring: !!saved, onStatus: (s, t, n) => app.setStatus(s, t, n), canMove: () => !app.shared && room.d.nextId === 2,
+    onTaken() { note('換房號', '剛開房就撞號'); stop(); release(); app.session = hostSession(newCode(), null); },
+    // 3 秒內接回來就當沒斷過，不讓座位閃「斷線」
+    onLost(c) {
+      receipts.forget(c); const pid = pids.get(c); if (pid === undefined) return; pids.delete(c); cancel(lost.get(pid));
+      lost.set(pid, after(() => { lost.delete(pid); if ([...pids.values()].includes(pid)) return; room.disconnect(pid, Date.now()); sync(); }, 3000));
+    },
     onMessage(c, m) {
-      if (m.t === 'join') {
-        if (seated(c)) return;
-        if (m.token === token) return net.send(c, { t: 'error', fatal: true, text: '這個分頁是從房主複製來的，請用新的分頁開啟連結' });
-        const r = room.join(m.token, m.name, Date.now());
-        if (!r.ok) return net.send(c, { t: 'error', fatal: true, text: r.error });
-        for (const [o, p] of pids) if (p === r.pid && o !== c) { pids.delete(o); net.send(o, { t: 'kicked', text: '你已經在別的分頁進了這一桌' }); setTimeout(() => net.drop(o), 500); }
-        pids.set(c, r.pid); return sync();
-      }
+      if (m.t === 'join') return join(c, m);
       if (m.t === 'leave' && !seated(c)) return net.drop(c);
       if (!seated(c)) return net.send(c, { t: 'rejoin' }); // 沒入座的連線說什麼都不默默吞掉
-      const pid = pids.get(c); if (m.t === 'ping') return;
+      const pid = pids.get(c); if (m.t === 'ping' || m.t === 'pong') return;
       if (m.t === 'leave') { pids.delete(c); room.leave(pid); net.drop(c); return sync(); }
       handle(pid, m, x => net.send(c, x), c);
     },
   });
   let seen = Date.now();
-  const beat = () => { const gap = Date.now() - seen; seen = Date.now(); if (gap > 1500) { room.pause(gap); sync(); return; } const r = room.tick(Date.now()); if (r) sync(r.events); }, clock = setInterval(beat, 250); // 沒變化就不廣播
+  const beat = () => { const now = Date.now(), gap = now - seen; seen = now; if (gap > 1500) room.pause(gap, now); const r = room.tick(now); if (r) sync(r.events); else if (gap > 1500) sync(); }, clock = every(beat, 250); // 沒變化就不廣播
   document.addEventListener('visibilitychange', beat);
-  setUrl(code); setTimeout(() => sync());
+  const stop = () => { cancel(clock); document.removeEventListener('visibilitychange', beat); for (const t of lost.values()) cancel(t); lost.clear(); };
+  after(() => app.session === self && sync(), 0);
   const own = m => handle(me, m, x => app.receive(x), 'me');
-  return { send: own, vote: own, leave() { document.removeEventListener('visibilitychange', beat); for (const c of pids.keys()) net.send(c, { t: 'kicked', text: '房主離開了，這一桌已經結束' }); clearInterval(clock); net.close(); } };
+  const self = { send: own, vote: own, park() { stop(); net.close(); }, leave() { stop(); for (const c of pids.keys()) net.send(c, { t: 'kicked', text: '房主離開了，這一桌已經結束' }); net.close(); } };
+  return self;
 }
 function clientSession(code) {
-  store.set('rj-joined', code);
-  const join = () => net.send({ t: 'join', name: app.name, token });
-  const net = clientNet({ code, onStatus: (s, t, n) => app.setStatus(s, t, n), onOpen() { join(); app.outbox.flush(); },
-    onMessage(m) { if (!app.session) return; if (m.t === 'rejoin') { join(); app.outbox.flush(); } else app.receive(m); } });
-  return {
-    send(m) { if (app.status.state !== 'ok') toast('還在重新連線，請稍等'); else net.send(m); },
-    vote(m) { if (app.status.state !== 'ok') return false; net.send(m); }, // 斷線時先留著，接回後自動補送
-    leave() { net.send({ t: 'leave' }); net.close(); },
+  enter(code); hold(code, false);
+  let self = null, act = null, full = null, state = ['retry', '']; // act：還沒收到回覆的動作，換線後補送；房主用編號去重
+  const join = () => { net.send({ t: 'join', name: app.name, token, n: nextN(), sid: tabId }); app.outbox.flush(); if (act) Date.now() - act.at < 20000 ? net.send(act.m) : act = null; };
+  const done = () => { cancel(full); act = null; };
+  const net = clientNet({ code, onStatus(...s) { state = s; if (self && app.session === self) app.setStatus(...s); else if (!self) app.status = { state: s[0], text: s[1], net: s[2] }; }, onOpen: () => join(),
+    onMessage(m) {
+      if (app.session !== self || app.parked) return;
+      if (m.t === 'rejoin') return join();
+      if (m.t === 'did') { if (act?.m.n === m.n) act = null; if (m.text) toast(String(m.text)); return; }
+      if (m.t === 'replaced') { if (m.sid !== tabId) app.park(); return; }
+      if (m.t === 'error' && m.fatal) return refused(m);
+      if (m.t === 'lobby' && full) { cancel(full); full = null; app.status = { state: state[0], text: state[1], net: state[2] }; }
+      app.receive(m);
+    } });
+  function refused(m) {
+    note('進房被拒', m.code ?? '');
+    if (m.code === 'token') { token = newToken(); hold(code, false); return join(); } // 身分重複或壞掉：換一個新的再進
+    if (m.code === 'full') { cancel(full); full = after(join, 6000); return app.setStatus('retry', `${m.text}。有空位時會自動進去。`); }
+    done(); net.close(); app.reset(String(m.text)); // 被房主移出，或名字不能用
+  }
+  self = {
+    send(m) {
+      if (app.status.state === 'retry' || app.status.state === 'fail') return toast('還在重新連線，請稍等');
+      if (m.t !== 'act') return net.send(m);
+      if (act && Date.now() - act.at < 5000 && JSON.stringify(act.m.action) === JSON.stringify(m.action)) return; // 連點
+      act = { m: { ...m, n: nextN() }, at: Date.now() }; net.send(act.m);
+    },
+    vote(m) { if (!net.up) return false; net.send(m); }, // 斷線時先留著，接回後自動補送
+    park() { done(); net.close(); }, leave() { done(); net.send({ t: 'leave' }); net.close(); },
   };
+  return self;
 }
 
-claimTab().then(() => {
-  const kept = store.get('rj-host');
-  if (kept?.data && kept.code === app.wanted) app.session = hostSession(kept.code, kept.data);
-  else if (app.wanted && app.name && store.get('rj-joined') === app.wanted) app.session = clientSession(app.wanted);
+(async () => {
+  const force = tabStore.get('rj-force'), tab = tabStore.get('rj-tab'); tabStore.del('rj-force');
+  let code = app.wanted || tab?.code || seats().sort((a, b) => b.at - a.at)[0]?.code || '', seat = tab?.code === code ? tab : code && store.get(`rj-seat-${code}`);
+  if (seat && !force && await inOtherTab(seat.token)) { note('身分', '另一個分頁正在使用，這一頁當成新玩家'); seat = null; tabStore.del('rj-tab'); }
+  if (seat && validCode(code) && app.name) { token = seat.token; note('自動接回', seat.host ? '房主' : '玩家'); app.wanted = code; app.session = seat.host ? hostSession(code, store.get(`rj-room-${code}`)) : clientSession(code); }
   app.render();
-});
-setInterval(() => app.paintTimer(), 200);
+})();
+addEventListener('popstate', () => { if (!app.session) { app.wanted = ''; return setUrl(''); } history.pushState({ rj: 1 }, ''); setUrl(mine?.code); note('按了返回', '留在牌桌'); app.leave(); });
+addEventListener('pagehide', () => { away = true; }); addEventListener('pageshow', e => { away = false; if (e.persisted && app.session) location.reload(); }); // 從保留狀態回來時連線都斷了，重新載入最可靠
+addEventListener('storage', () => { if (taken()) app.park(); });
+every(() => { if (!app.session || app.parked) return; if (taken()) app.park(); else if (Date.now() - (app.touched ?? 0) > 60000) { app.touched = Date.now(); touch(); } }, 1000);
+addEventListener('rj-crashed', () => toast('偵測到剛才閃退，已改用省電模式'));
+setInterval(() => safe(() => app.paintTimer(), '倒數'), 200);
 // 有人發呆滿 30 秒，房主畫面才出現代打按鈕
 setInterval(() => { const n = document.querySelector('.nudge'); if (n) n.hidden = performance.now() < app.nudgeAt; }, 500);
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (app.view) app.render(); }, 150); });

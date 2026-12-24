@@ -3,12 +3,21 @@ import './vote.css';
 import { h, toast, dialog } from './dom.js';
 import { showGuide } from './rules.js';
 import { getScene } from './scene.js';
-export function shareLink(code) { const u = new URL(location.href); u.searchParams.set('room', code); u.hash = ''; return u.href; }
+import { liteMode, report, setLite } from '../health.js';
+let owner = null; // 分享過房號就不能再換號
+const linkOf = code => { const u = new URL(location.href); u.searchParams.set('room', code); u.hash = ''; return u.href; };
+export function shareLink(code) { if (owner) owner.shared = true; return linkOf(code); }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('已複製連結'); } catch { dialog('邀請連結', h('p', {}, '請長按選取後複製：'), h('p', { class: 'link' }, text)); }
 }
+async function copyReport() {
+  const text = report();
+  try { await navigator.clipboard.writeText(text); toast('已複製診斷資料'); } catch { dialog('診斷資料', h('p', {}, '請長按選取後複製：'), h('pre', { style: 'white-space:pre-wrap;word-break:break-all;font-size:12px;user-select:text' }, text)); }
+}
+const small = 'min-height:0;padding:6px 8px;margin:-4px 0;font-size:12px;line-height:1.4;text-decoration:underline';
+export const diagButton = () => h('button', { tid: 'copy-diag', class: 'plain', style: small, onclick: copyReport }, '複製診斷資料');
 async function drawQr(c, code, width) {
-  try { const Q = (await import('qrcode')).default; await Q.toCanvas(c, shareLink(code), { width, margin: 2 }); return true; } catch { return false; }
+  try { const Q = (await import('qrcode')).default; await Q.toCanvas(c, linkOf(code), { width, margin: 2 }); return true; } catch { return false; }
 }
 const qrCanvas = () => h('canvas', { role: 'img', 'aria-label': '邀請連結 QR code' });
 async function qr(code) {
@@ -29,14 +38,14 @@ function netText(n) {
   const used = [n.direct && `${n.direct} 人直連`, n.relay && `${n.relay} 人走備援線路`].filter(Boolean).join('、');
   return used ? `連線：${used}${n.relay ? safe : ''}` : `可用線路：${[n.canDirect && '直連', n.canRelay && '備援線路'].filter(Boolean).join('、')}`;
 }
-export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text)
-  : app.status.net && h('p', { class: 'net', tid: 'net' }, netText(app.status.net));
+export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text, app.parked && h('button', { tid: 'resume-here', onclick: () => app.resumeHere() }, '在這裡繼續'), diagButton())
+  : app.status.net && h('p', { class: 'net', tid: 'net' }, netText(app.status.net), diagButton());
 export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 export function memberList(app) {
   const l = app.lobby, host = l.me === l.hostId;
   return h('ul', { class: 'members' }, l.members.filter(m => !m.gone).map(m => h('li', { class: m.connected ? '' : 'off' },
     h('b', {}, m.name), h('span', {}, [m.pid === l.me && '你', m.pid === l.hostId && '房主', !m.connected && '斷線中'].filter(Boolean).join('、')),
-    host && m.pid !== l.me && h('button', { class: 'plain', 'aria-label': `移出 ${m.name}`, onclick: e => { if (confirm(`要把 ${m.name} 移出房間嗎？`)) { app.send({ t: 'kick', pid: m.pid }); e.target.closest('li').remove(); } } }, '移出'))));
+    host && m.pid !== l.me && h('button', { class: 'plain', 'aria-label': `移出 ${m.name}`, onclick: e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定移出'; return; } app.send({ t: 'kick', pid: m.pid }); b.closest('li').remove(); } }, '移出'))));
 }
 let ui = null;
 export function clearLobby() { ui?.nodes.forEach(n => n.remove()); ui = null; }
@@ -52,12 +61,14 @@ function build(app, sc, kind) {
   const center = h('div', { class: 'lb' }, h('div', { class: 'lb-qr' }, c), h('div', { class: 'lb-text' }, h('p', {}, '房號'), h('strong', { class: 'code lb-code' }, l.code),
     h('button', { onclick: () => copy(shareLink(l.code)) }, '複製連結'), ui.people));
   ui.start = host && h('button', { tid: 'start-game', class: 'primary lb-start', onclick: () => app.send({ t: 'start' }) }, '開始遊戲');
-  const dock = h('div', { class: 'lb-dock' }, ui.hint, ui.start, h('p', { class: 'note' }, host ? '你的裝置負責發牌，技術上你能看到所有牌。玩的時候請讓這個網頁開著。' : '房主的裝置負責發牌，技術上房主能看到所有牌。'));
+  const lite = h('button', { tid: 'lite', class: 'plain', style: small, onclick: () => { setLite(!liteMode()); lite.sync(); app.render(); } });
+  (ui.lite = lite).sync = () => { put(lite, `省電模式：${liteMode() ? '開' : '關'}`); lite.setAttribute('aria-pressed', String(liteMode())); };
+  const dock = h('div', { class: 'lb-dock' }, ui.hint, ui.start, lite, h('p', { class: 'note' }, host ? '你的裝置負責發牌，技術上你能看到所有牌。玩的時候請讓這個網頁開著。' : '房主的裝置負責發牌，技術上房主能看到所有牌。'));
   ui.nodes = [center, dock]; sc.center.append(center); sc.dock.append(dock);
 }
 export function renderLobby(app) {
   const l = app.lobby, sc = getScene(app), kind = l.phase === 'lobby' ? 'lobby' : 'wait', host = l.me === l.hostId;
-  sc.update(app);
+  owner = app; sc.update(app);
   if (!ui || ui.sc !== sc || ui.kind !== kind || ui.code !== l.code || ui.me !== l.me || !ui.nodes[0].isConnected) build(app, sc, kind);
   if (kind === 'wait') {
     const over = l.phase === 'over';
@@ -67,5 +78,5 @@ export function renderLobby(app) {
   }
   put(ui.people, `玩家名單（${l.members.filter(m => !m.gone).length} 人）`);
   put(ui.hint, l.notice || (l.startError ? `${l.startError}${host ? '。把連結傳給朋友吧。' : ''}` : host ? '人到齊就開始，接著大家一起投票。' : '等房主按「開始遊戲」，接著大家一起投票。'));
-  if (ui.start) ui.start.disabled = !!l.startError;
+  ui.lite.sync(); if (ui.start) ui.start.disabled = !!l.startError;
 }

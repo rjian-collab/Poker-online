@@ -76,3 +76,14 @@ test('關閉會通知對方；房主重開後舊連線被要求重新握手', as
   const host = relayHost({ code: 'ABC234', makeBus: net2.makeBus, iterations: IT, rto: RTO, onState() {}, onConn: () => true });
   await sleep(50); y.got.open.send('ping'); await until(() => y.got.lost); host.close(); y.client.close();
 });
+test('斷線期間送出的訊息，接回後依序補到，雙方都不會收到關閉通知', async () => {
+  let cut = false; const net = memory(() => cut), x = await link(net); await until(() => x.got.open); x.got.open.send('a'); await until(() => x.got.conns.length);
+  cut = true; for (const m of ['b', 'c']) x.got.open.send(m); x.got.conns[0].send('h'); await sleep(RTO * 12); cut = false;
+  await until(() => x.got.host.length === 3 && x.got.client.length === 1); assert.deepEqual(x.got.host, ['a', 'b', 'c']); assert.equal(x.got.closed, 0); assert.equal(x.got.lost, undefined); x.end();
+});
+test('同一個玩家端可以同時有新舊兩條連線，關掉舊的不影響新的', async () => {
+  const net = memory(), x = await link(net); await until(() => x.got.open); x.got.open.send('舊'); await until(() => x.got.host.length === 1);
+  let second = null; x.client.dial({ onOpen: c => { second = c; }, onData() {}, onClose() { assert.fail('新連線不該斷'); } }); await until(() => second); second.send('新'); await until(() => x.got.host.length === 2);
+  x.got.open.close(); await until(() => x.got.closed === 1); second.send('還在'); await until(() => x.got.host.length === 3); assert.deepEqual(x.got.host, ['舊', '新', '還在']);
+  x.client.dial = null; second.onclose = () => {}; x.end();
+});

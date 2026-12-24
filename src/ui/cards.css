@@ -1,34 +1,6 @@
-/* 牌面。大小只由 --w 決定；選擇器重複 .card 是為了不受載入順序影響。 */
-.card{--w:52px;width:var(--w);flex:none;display:inline-block;position:relative;background:#fffdf7;border:1px solid #b9ad97;padding:0;min-height:0;box-shadow:0 1px 3px #0006;line-height:1;text-align:left;user-select:none;-webkit-user-select:none}
-.card.card{height:calc(var(--w)*1.4);border-radius:calc(var(--w)*.075);overflow:hidden;container-type:inline-size}
-.card.card:not(.back){color:#111}
-.card.card.red{color:#d4000f}
-.card.card.joker{color:#16694f}
-.card .face,.card .court{position:absolute;display:block;pointer-events:none}
-.card .face{inset:0;width:100%;height:100%;fill:currentColor}
-.card .court{left:13%;top:7.5%;width:74%;height:85%;max-width:none}
-.card .face text{font:700 19px/1 "Arial Narrow",Arial,"Liberation Sans Narrow","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;text-anchor:middle;letter-spacing:0}
-.card.joker .face text{font-size:15px}
-.card .corner{transform:translate(7.5px,4px) scale(.78)}
-.card .plate{fill:none}
-.card .p-l{transform:translateX(-20px)}
-.card .p-r{transform:translateX(20px)}
-/* 小牌：放大角標、把點數往中間收，疊起來只露左側也讀得到。 */
-@container (max-width:99px){
-  .card .corner{transform:translate(15.5px,4px) scale(1.45)}
-  .card .court+.face .plate{fill:#fffdf7}
-  .card.on .court+.face .plate{fill:#fff0b8}
-  .card .pp{transform:scale(.78)}
-  .card .p-l{transform:translateX(-12px)}
-  .card .p-r{transform:translateX(12px)}
-  .card .court-suit{display:none}
-  .card .court{left:7%;top:2%;width:86%;height:96%}
-}
-.card.on{background:#fff0b8;border-color:#a9771c}
-.card.on .court{mix-blend-mode:multiply}
-/* 牌背：酒紅底、菱格與白框 */
-.card.back{background:
-  radial-gradient(circle at 50% 50%,#e5b95c 0 9%,#7d1a2b 10% 17%,transparent 18%),
-  repeating-linear-gradient(45deg,#ffffff24 0 1px,transparent 1px calc(var(--w)*.13)),
-  repeating-linear-gradient(-45deg,#ffffff24 0 1px,transparent 1px calc(var(--w)*.13)),#8d2033;
-  border:max(1.5px,calc(var(--w)*.055)) solid #fbf5e8}
+/* 牌面。大小只由 --w 決定；選擇器重複 .card 是為了不受載入順序影響。圖是 tools/sprites.mjs 輸出的 11 × 5 格。 */
+.card{--w:52px;width:var(--w);flex:none;display:inline-block;position:relative;background:#fffdf7 url(./img/faces.webp) 0 0/1100% 500% no-repeat;border:1px solid #b9ad97;padding:0;min-height:0;box-shadow:0 1px 3px #0006;user-select:none;-webkit-user-select:none}
+.card.card{height:calc(var(--w)*1.4);border-radius:calc(var(--w)*.075)}
+.card.on{background-color:#fff0b8;border-color:#a9771c}
+.card.back{background-color:#fbf5e8;background-position:100% 100%;border-color:#d9cdb4}
+html.lite .card.card{box-shadow:none}

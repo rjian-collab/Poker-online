@@ -1,10 +1,10 @@
-// 投票：像開局選地圖。選項卡攤在桌面中央，每張用真牌面循環示範玩法；籌碼從座位飛到卡上。節點只在換題時重建。
+// 投票：像開局選地圖。選項卡攤在桌面中央，每張用真牌面示範玩法（輪流播，最多同時兩張，播完停在定格）；籌碼從座位飛到卡上。節點只在換題時重建。
 import './vote.css';
 import { h, toast } from './dom.js';
 import { card, back } from './cards.js';
 import { avatar } from './avatars.js';
 import { getScene } from './scene.js';
-import { reduced } from './motion.js';
+import { reduced, lite, onHide } from './motion.js';
 import { put } from './lobby.js';
 
 // ---- 會動的圖解。每張牌 = [牌, 第幾格, 從哪裡來, 第幾拍出現, 額外]；預設狀態就是看得懂的定格（減少動態時用） ----
@@ -43,14 +43,14 @@ function demo(kind, id) {
 let ui = null;
 export function clearVote(app) {
   if (!ui) return; const u = ui; ui = null;
-  clearInterval(u.clock); u.timers.forEach(clearTimeout); u.root.remove(); u.flying.forEach(f => f.remove());
+  u.off(); clearInterval(u.clock); u.timers.forEach(clearTimeout); u.root.remove(); u.flying.forEach(f => f.remove());
   for (const p of u.marked) u.sc.mark(p, '');
 }
 function build(app, sc) {
   clearVote(app);
   ui = { sc, app, ballot: null, timers: [], flying: new Set(), marked: [], tiles: new Map(), tokens: new Map(), num: h('strong', { tid: 'vote-timer', class: 'vt-num', role: 'timer' }), title: h('h1', {}), say: h('p', { class: 'vt-say', role: 'status' }), grid: h('div', { class: 'vt-grid', role: 'group' }) };
   ui.root = h('div', { class: 'vt' }, h('div', { class: 'vt-head' }, ui.num, h('div', {}, ui.title, ui.say)), ui.grid);
-  sc.center.append(ui.root); ui.clock = setInterval(tick, 100);
+  sc.center.append(ui.root); ui.clock = setInterval(tick, 100); ui.off = onHide(() => light(null, 'play'));
 }
 function deal(app, v) {
   ui.timers.forEach(clearTimeout); ui.flying.forEach(f => f.remove()); ui.flying.clear();
@@ -63,6 +63,17 @@ function deal(app, v) {
   }));
   ui.root.className = 'vt'; ui.root.dataset.kind = v.kind; ui.root.dataset.n = v.options.length;
   put(ui.title, v.kind === 'game' ? '玩哪個？' : `${app.engines.find(e => e.id === v.gameId).name}怎麼玩？`); ui.grid.setAttribute('aria-label', ui.title.textContent);
+  if (!v.result) show(v.options.filter(o => !o.off).map(o => o.id));
+}
+// 示範：兩張一組輪流播；只有兩個選項就一起播兩次
+function show(ids) {
+  if (reduced() || lite()) return;
+  const u = ui, groups = []; for (let i = 0; i < ids.length; i += 2) groups.push(ids.slice(i, i + 2));
+  if (groups.length === 1) groups.push(groups[0]);
+  groups.forEach((g, i) => u.timers.push(setTimeout(() => {
+    if (ui !== u || u.shown || document.hidden) return; light(null, 'play'); u.root.offsetWidth; // 讓同一張可以重播
+    for (const id of g) u.tiles.get(id)?.el.classList.add('play');
+  }, 60 + i * (ids.length > 2 ? 1450 : 1900))));
 }
 function pick(app, id) {
   const v = app.lobby?.vote; if (!ui || !v || v.ballot !== ui.ballot || v.result) return;
@@ -71,7 +82,7 @@ function pick(app, id) {
 }
 const mid = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
 function fly(from, token, make) {
-  if (!from || reduced()) return;
+  if (!from || reduced() || lite()) return;
   const b = token.getBoundingClientRect(), c = mid(b), a = mid(from), el = make(), u = ui; if (!b.width) return;
   el.classList.add('fly'); el.style.left = `${b.left}px`; el.style.top = `${b.top}px`; u.sc.layer.append(el); u.flying.add(el); token.style.visibility = 'hidden';
   const x = a.x - c.x, y = a.y - c.y, s = Math.min(2, from.width / b.width);
@@ -120,6 +131,7 @@ function reveal(app, v) {
   const later = (f, ms) => u.timers.push(setTimeout(() => { if (ui === u && u.ballot === v.ballot) f(); }, Math.max(0, ms)));
   for (const p of blank) { u.marked.push(p); u.sc.mark(p, '廢票', 'bad'); }
   u.num.classList.remove('hot'); u.root.classList.add('closed');
+  light(null, 'play');
   const settle = () => {
     const el = u.tiles.get(id).el, a = mid(el.getBoundingClientRect()), b = mid(u.grid.getBoundingClientRect());
     light(null, 'hop'); light(id, 'win'); u.root.classList.add('done'); put(u.num, '✓');
@@ -135,5 +147,5 @@ function reveal(app, v) {
     later(settle, spin + 120);
   }
   // 選好玩法後，得票卡翻過去變成一疊牌，接著牌桌開始洗牌
-  if (v.kind === 'mode' && !reduced()) later(() => { const el = u.tiles.get(id).el; el.append(h('span', { class: 'vt-deck' }, back(), back(), back())); el.classList.add('turn'); }, startsIn - 480);
+  if (v.kind === 'mode' && !reduced() && !lite()) later(() => { const el = u.tiles.get(id).el; el.append(h('span', { class: 'vt-deck' }, back(), back(), back())); el.classList.add('turn'); }, startsIn - 480);
 }

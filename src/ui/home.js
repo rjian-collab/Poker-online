@@ -13,7 +13,7 @@ export function renderHome(app) {
     h('button', { tid: 'create-room', class: app.wanted ? '' : 'primary', onclick: () => app.create(name.value) }, '開新房間'),
     h('p', { class: 'note' }, '房主的裝置會負責發牌，技術上房主能看到所有牌，請由信任的人開房。'));
   mount(h('main', { class: 'home' },
-    h('div', { class: 'scene' }, h('div', { class: 'crew' }, AVATARS.slice(1, 6).map(a => avatar(a.id))), h('h1', {}, '來一桌'), h('div', { class: 'deal' }, ['3C', '7D', 'JS', 'AH', '2S'].map((c, i) => { const el = card(c), x = i - 2; el.style.cssText = `--r:${x * 9}deg;--y:${x * x * 5}px`; return el; }))),
+    h('div', { class: 'scene' }, h('div', { class: 'crew' }, AVATARS.slice(1, 6).map(a => avatar(a.id))), h('h1', {}, '來一桌'), h('div', { class: 'deal' }, ['3C', '7D', 'JS', 'AH', '2S'].map((c, i) => { const el = card(c), x = i - 2; el.style.setProperty('--r', `${x * 9}deg`); el.style.setProperty('--y', `${x * x * 5}px`); return el; }))),
     h('div', { class: 'entry' },
       h('p', { class: 'lead' }, '和朋友玩大老二或吹牛。開房、傳連結，規則由全桌投票決定。'),
       h('label', { for: 'name' }, '你的名字'), name,
