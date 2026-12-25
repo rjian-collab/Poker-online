@@ -92,7 +92,7 @@ test('normalize：壞資料、過大數值、原型污染與名字', () => {
 });
 
 // ---- 統計：用真的引擎跑 ----
-const lay = (hands, turn = 0, extra) => ({ ...bigtwo.create({ playerCount: hands.length, rules: { finish: 'first' }, rng: Math.random }), hands, turn, mustInclude: null, ...extra });
+const lay = (hands, turn = 0, extra) => ({ ...bigtwo.create({ playerCount: hands.length, rules: { finish: 'first' }, rng: Math.random }), hands, turn, mustInclude: null, pending: [], ...extra });
 function run(e, s, steps) { const t = newTally(s.hands.length); feed(t, null, s, []); for (const [p, a, now = 0] of steps) { const r = p === null ? e.tick(s, now) : e.act(s, p, a, now); assert.ok(r && r.ok !== false, r?.error); feed(t, s, r.state, r.events); s = r.state; } return { t, s }; }
 const play = (...cards) => ({ type: 'play', cards }), PASS = { type: 'pass' };
 test('統計：大老二', () => {

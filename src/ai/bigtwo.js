@@ -319,7 +319,9 @@ function* search(v, R, rnd, effort, late) {
 
 /** 產生器：困難級每模擬一份牌就 yield 一次，方便分段執行。回傳 action */
 export function* think(v, level, rnd, effort = 300, late) {
-  if (v.phase !== 'playing' || v.turn !== v.me || !v.hand.length) return null;
+  if (v.phase !== 'playing') return null;
+  if (v.refill?.length) return v.refill.some((x) => x.player === v.me) ? { type: 'claim' } : null; // 補牌一定領
+  if (v.turn !== v.me || !v.hand.length) return null;
   const R = read(v);
   if (level === 'easy') return easy(v, R, rnd);
   return level === 'hard' ? yield* hard(v, R, rnd, effort, late) : normal(v, R, rnd);

@@ -24,7 +24,7 @@ test('只用看得到的東西：給電腦的資料裡，沒有別人沒公開�
     const shown = new Set(), own = Array.from({ length: n }, () => new Set());
     run(g, n, k, { rules, see(v, a, l, s) {
       (v.table?.cards ?? []).concat(v.reveal?.cards ?? []).forEach((c) => shown.add(c)); v.hand.forEach((c) => own[v.me].add(c)); (v.memory.played ?? []).forEach((c) => shown.add(c));
-      const text = JSON.stringify(v.table?.as ? { ...v, table: { ...v.table, as: null } } : v); // 鬼牌當成哪張牌是公開的
+      const text = JSON.stringify({ ...v, refill: [], ...(v.table?.as && { table: { ...v.table, as: null } }) }); // 鬼牌當成哪張牌、補牌給哪張 3 都是公開的
       s.hands.forEach((h, i) => i !== v.me && h.forEach((c) => assert.ok(shown.has(c) || own[v.me].has(c) || !text.includes(`"${c}"`), `${c} 洩漏給 ${v.me}`)));
       (s.pile ?? []).forEach((c) => assert.ok(shown.has(c) || own[v.me].has(c) || !text.includes(`"${c}"`), `牌堆的 ${c} 洩漏`));
     } });

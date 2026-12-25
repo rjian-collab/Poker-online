@@ -69,16 +69,20 @@ async function press(p, id, ms, mid) {
 }
 // Page.setWebLifecycleState 在無頭模式不會真的凍結，所以用除錯器卡住主執行緒
 async function freeze(p, ms) { const c = await p.context().newCDPSession(p); await c.send('Debugger.enable'); await c.send('Debugger.pause'); p.evaluate(() => 0).catch(() => {}); await sleep(ms); await c.send('Debugger.resume'); await c.detach(); }
-async function startGame(game, mode, name, finish = 'first') {
+// 大老二的補牌要本人按「領牌」
+const claimAll = () => until(async () => { for (const p of pages) if (await see(p, 'take')) await tap(p, 'take').catch(() => {}); return !(await Promise.all(pages.map((p) => T(p, 'refill').count()))).some(Boolean); }, '領完補牌', 25000);
+async function startGame(game, mode, name, finish = 'first', claim = true) {
   await until(() => see(pages[0], name ? 'revote' : 'start-game'), '房主可以開始'); await tap(pages[0], name ? 'revote' : 'start-game');
   if (game) { await round(game); await Promise.all(pages.map((p) => tap(p, `vote-card-${game}`))); }
   await round(mode); await Promise.all(pages.map((p) => tap(p, `vote-card-${mode}`)));
   if (pages.length > 2 || await T(pages[0], 'bot').count()) { await round(finish); await Promise.all(pages.map((p) => tap(p, `vote-card-${finish}`))); }
   await until(async () => (await Promise.all(pages.map(hand))).every((h) => h.length), '所有人拿到手牌');
   await Promise.all(pages.map(async (p) => { await T(p, 'intro').waitFor({ timeout: 1500 }).catch(() => {}); if (await see(p, 'intro')) await tap(p, 'intro').catch(() => {}); })); // 跳過登場
+  if (claim) await claimAll();
 }
 async function finish(list, max = 600) {
   for (let n = 0; n < max && !await see(list[0], 'rematch'); n++) {
+    for (const p of list) if (await see(p, 'take')) await tap(p, 'take').catch(() => {});
     for (const p of list) if (await see(p, 'hint')) {
       await tap(p, 'hint').catch(() => {}); await sleep(30);
       if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else await tap(p, 'pass').catch(() => {});
@@ -201,7 +205,7 @@ try {
     }
   };
   const over = async (list, once, max = 700) => { for (let n = 0; n < max && !await see(list[0], 'rematch'); n++) { await once(list); await sleep(30); } await until(() => see(list[0], 'rematch'), '結算', 10000); };
-  const two = async (list) => { for (const p of list) if (await see(p, 'hint')) { await tap(p, 'hint').catch(() => {}); await sleep(30); if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else await tap(p, 'pass').catch(() => {}); } };
+  const two = async (list) => { for (const p of list) if (await see(p, 'take')) await tap(p, 'take').catch(() => {}); for (const p of list) if (await see(p, 'hint')) { await tap(p, 'hint').catch(() => {}); await sleep(30); if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else await tap(p, 'pass').catch(() => {}); } };
   for (const [game, name, once] of [['bigtwo', '大老二', two], ['bluff', '吹牛', bluffOnce]]) await step('last', `${name}打到剩一人：名次、出完的人旁觀、依名次結算`, async () => {
     await table(3); await startGame(game, 'classic', '', 'last'); let medal = 0, self = 0;
     const count = async () => (await Promise.all(pages.map((p) => T(p, 'watching').count()))).filter(Boolean).length;
@@ -278,6 +282,19 @@ try {
     // 結算面板蓋著座位：從「換造型」移除
     if (line === '備援') { await a.locator('.seat.me .pose').tap(); await tap(a, 'photo-remove'); } else { await a.evaluate(() => document.querySelector('.seat.me .pose').click()); await tap(a, 'face-card'); await until(() => see(a, 'tab-look'), '名片'); await tap(a, 'tab-look'); const off = a.locator('.ph-row [data-testid=photo-remove]'); await until(() => off.isVisible(), '頭像區'); await sleep(500); await pic(a, 'look'); await off.tap(); await until(async () => !await a.locator('.ph-row .photo').count(), '頭像區變回小人'); }
     for (const p of pages) await until(async () => !await p.locator('.photo').count(), '大家都看到小人'); await a.reload(); await until(async () => await a.locator('.seat').count() === 3, '接回', 30000); assert.equal(await a.locator('.photo').count(), 0);
+  });
+  await step('game', '補牌：蓋在桌中央，只有持有者能領；重新整理後正確；領到的標「新」', async () => {
+    await table(3); await startGame('bigtwo', 'classic', '', 'first', false);
+    const i = await until(async () => { const r = (await Promise.all(pages.map((p) => see(p, 'take')))).flatMap((x, k) => x ? [k] : []); return r.length === 1 && { k: r[0] }; }, '只有一人有領牌鈕').then((x) => x.k);
+    const me = pages[i], others = pages.filter((p) => p !== me); await sleep(2500);
+    for (const p of pages) { assert.equal((await hand(p)).length, 17); assert.ok(await T(p, 'refill').isVisible()); assert.ok(!await see(p, 'play') && !await see(p, 'hint')); }
+    for (const p of others) assert.match(await p.locator('body').innerText(), /等.+領牌…/);
+    await shot('refill'); const had = await hand(me);
+    await me.reload(); await until(async () => await see(me, 'take') && (await hand(me)).length === 17, '重新整理後仍可領', 12000);
+    await tap(me, 'take'); await until(async () => (await hand(me)).length === 18 && await me.locator('.new-tag').count() === 1 && await see(me, 'hint'), '領到並先出', 8000);
+    for (const p of others) { await until(async () => !await T(p, 'refill').count(), '桌上的補牌收走'); assert.equal((await hand(p)).length, 17); assert.equal(await p.locator('.new-tag').count(), 0); }
+    const got = (await hand(me)).filter((c) => !had.includes(c)); assert.equal(got.length, 1); assert.equal(await me.locator('.pc.new [data-card], .pc.new[data-card]').first().getAttribute('data-card'), got[0]);
+    await sleep(900); await shot('refill-got'); await me.reload(); await until(async () => (await hand(me)).length === 18 && await me.locator('.new-tag').count() === 1, '重新整理後仍標新', 30000);
   });
   await step('game', '再來一局、代打', async () => {
     const [h, a] = await table(2); await startGame('bigtwo', 'classic'); await finish([h, a]); await tap(h, 'rematch');

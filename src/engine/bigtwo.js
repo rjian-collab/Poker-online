@@ -35,6 +35,7 @@ const fixedRules = [
   '每一局都由有梅花 3 的人先出，第一手一定要包含梅花 3。',
   '52 張牌全部發完：2 人各 26 張，3 人各 17 張，4 人各 13 張。每局隨機選一人發牌，從他的下一家開始輪流發。',
   '三人局剩下的 1 張，補給有梅花 3 的人。如果剩下的剛好是梅花 3，就整副重洗。',
+  '補牌蓋在桌中央，只有拿到的人能按「領牌」，也只有他看得到牌面。全部領完才開始出牌；超過 15 秒沒領、斷線或退出時自動領。',
   '發完牌後，如果有人拿到四張 2，就整副重洗。鬼牌不算 2。',
   '點數一樣時比花色：♣<♦<♥<♠，黑桃最大。',
   '順 23456 最大，10JQKA 第二大，A2345 最小。JQKA2、QKA23、KA234 都不算順，KA2 也不算小順。',
@@ -57,7 +58,7 @@ const modes = [
 ];
 // 只有鬼牌模式會用到，規則頁另外列出
 const jokerRules = [
-  '共 54 張：2 人各 27 張，3 人各 18 張，都不補牌。4 人各 13 張，剩下 2 張由有梅花 3 和方塊 3 的人各補 1 張；這兩張如果在剩牌裡，就整副重洗。',
+  '共 54 張：2 人各 27 張，3 人各 18 張，都不補牌。4 人各 13 張，剩下 2 張由有梅花 3 和方塊 3 的人各補 1 張；這兩張如果在剩牌裡，就整副重洗。兩張補牌由本人各自領。',
   '鬼牌可以當 2 以外的任何一張牌，但不能和同一手裡的牌重複。系統會自動選最大的用法。任何牌型裡鬼牌都不能當 2。',
   '鬼牌單出時當黑桃 A，可以壓過其他花色的 A，但壓不過真的黑桃 A，也壓不過任何 2。',
   '第一手的梅花 3 要用真的那張，不能用鬼牌代替。',
@@ -248,6 +249,7 @@ function resolve(v, cards, r = { ...defaults, ...v.rules }, b = v.table && table
 
 function check(v, cards) {
   if (v.phase !== 'playing') return { why: '這局已經結束' };
+  if (v.refill?.length) return { why: '等大家領完補牌' };
   if (v.turn !== v.me) return { why: '還沒輪到你' };
   if (!Array.isArray(cards) || !cards.length) return { why: '請先選牌' };
   if (new Set(cards).size !== cards.length || cards.some((c) => !v.hand.includes(c))) return { why: '你沒有這些牌' };
@@ -271,7 +273,7 @@ function* choose(a, k, from = 0, pick = []) {
 
 /** 跟牌：最小的可壓牌，怪物留到最後，其次少用鬼牌。先出：帶最小牌、張數多的組合優先。 */
 export function suggest(v) {
-  if (v.phase !== 'playing' || v.turn !== v.me) return null;
+  if (v.phase !== 'playing' || v.turn !== v.me || v.refill?.length) return null;
   const r = { ...defaults, ...v.rules }, hand = sorted(v.hand), lead = !v.table, b = v.table && tableCombo(v.table, r);
   const real = hand.filter((c) => !isJoker(c)), jokers = hand.filter(isJoker), size = v.table?.cards.length;
   const sizes = lead ? [5, 3, 2, 1] : size === 5 || r.bombs === 'any' ? [...new Set([size, 5])] : [size];
@@ -337,13 +339,18 @@ function create({ playerCount: n, rules: inRules, rng, prev } = {}) {
     { type: 'dealer', player: dealer, text: `這局由 {p${dealer}} 發牌` },
     redeals.twos && { type: 'redeal', text: '有人拿到四張 2，已重洗' },
     redeals.left && { type: 'redeal', text: `剩下的牌有${names(takers, ' 或')}，已重洗` },
-    ...drawn.map((count, player) => count && { type: 'draw', player, count, text: `{p${player}} 有${names(takers.filter((c) => hands[player].includes(c)), ' 和')}，補 ${count} 張` }),
+    ...drawn.map((count, player) => count && { type: 'draw', player, count, text: `{p${player}} 有${names(takers.filter((c) => hands[player].includes(c)), ' 和')}，領 ${count} 張補牌` }),
   ].filter(Boolean);
   // 牌全部發完，所以梅花 3 一定在某人手上；每一局都由他先出
-  const mustInclude = '3C', turn = hands.findIndex((h) => h.includes(mustInclude));
+  const mustInclude = '3C', starter = hands.findIndex((h) => h.includes(mustInclude));
+  // 補牌（deal 放在各家手牌最後面）先拿出來蓋在桌上，本人領了才進手牌；領完前輪到待領的人
+  const extra = hands.map((h, p) => h.splice(h.length - drawn[p], drawn[p]));
+  const pending = takers.map((c) => { const p = hands.findIndex((h, i) => h.includes(c) || extra[i].includes(c)); return { player: p, for: c }; });
+  for (const x of pending) x.card = extra[x.player].shift();
+  const turn = pending[0]?.player ?? starter;
   return {
     game: 'bigtwo', phase: 'playing', rules: r, hands: hands.map((h) => sorted(h)), turn, table: null,
-    passed: Array(n).fill(false), order: [], mustInclude, dealer, notices, result: null,
+    passed: Array(n).fill(false), order: [], mustInclude, dealer, notices, result: null, pending, starter, fresh: {},
     base: prev?.scores?.length === n ? [...prev.scores] : Array(n).fill(0),
   };
 }
@@ -372,6 +379,7 @@ function finish(s, w) {
 function act(state, p, action) {
   const fail = (error) => ({ ok: false, error });
   if (state.phase !== 'playing') return fail('這局已經結束');
+  if (state.pending?.length) return action?.type === 'claim' ? claim(state, p) : fail('等大家領完補牌');
   if (state.turn !== p) return fail('還沒輪到你');
   const s = structuredClone(state), n = s.hands.length, events = [];
   s.swept = null;
@@ -396,6 +404,7 @@ function act(state, p, action) {
   if (action?.type !== 'play') return fail('不認得的動作');
   const { why, combo } = check(view(s, p), action.cards);
   if (why) return fail(why);
+  if (s.fresh) delete s.fresh[p]; // 出過牌就不用再標「新」
   const { type, label, as } = combo, real = (c) => as?.[c] ?? c;
   const cards = [...action.cards].sort((a, b) => cv(real(a)) - cv(real(b)));
   s.hands[p] = s.hands[p].filter((c) => !cards.includes(c));
@@ -418,10 +427,24 @@ function act(state, p, action) {
   return { ok: true, state: s, events };
 }
 
+/** 領補牌。不看輪到誰：兩個人各有一張時，誰先領都可以。 */
+function claim(state, p) {
+  const mine = state.pending.filter((x) => x.player === p);
+  if (!mine.length) return { ok: false, error: '你沒有補牌要領' };
+  const s = structuredClone(state), cards = mine.map((x) => x.card);
+  s.hands[p] = sorted([...s.hands[p], ...cards]);
+  s.fresh = { ...s.fresh, [p]: cards };
+  s.pending = s.pending.filter((x) => x.player !== p);
+  s.turn = s.pending[0]?.player ?? s.starter;
+  return { ok: true, state: s, events: [{ type: 'claim', player: p, count: cards.length, text: `{p${p}} 領了 ${cards.length} 張補牌` }] };
+}
+
 function view(s, me) {
   const v = {
     game: s.game, phase: s.phase, turn: s.turn, me, hand: s.hands[me] ?? [], counts: s.hands.map((h) => h.length),
-    rules: s.rules, table: s.table, dealer: s.dealer ?? null, notices: s.notices ?? [], passed: s.passed, order: s.order ?? [], swept: s.swept ?? null, mustInclude: s.turn === me ? s.mustInclude : null,
+    rules: s.rules, table: s.table, dealer: s.dealer ?? null, notices: s.notices ?? [], passed: s.passed, order: s.order ?? [], swept: s.swept ?? null, mustInclude: s.turn === me && !s.pending?.length ? s.mustInclude : null,
+    // 待領的補牌只送「誰、憑哪張 3」，牌面領了才進本人的手牌
+    refill: (s.pending ?? []).map((x) => ({ player: x.player, for: x.for })), starter: s.pending?.length ? s.starter : null, fresh: s.fresh?.[me] ?? [],
     canPass: s.phase === 'playing' && s.turn === me && !!s.table,
   };
   if (s.result) v.result = s.result;
@@ -429,7 +452,9 @@ function view(s, me) {
 }
 
 function autoAct(s, p) {
-  if (s.phase !== 'playing' || s.turn !== p) return null;
+  if (s.phase !== 'playing') return null;
+  if (s.pending?.length) return s.pending.some((x) => x.player === p) ? { type: 'claim' } : null;
+  if (s.turn !== p) return null;
   if (s.table) return { type: 'pass' };
   // 鬼牌單出算黑桃 A，比 2 小
   const low = (c) => (isJoker(c) ? cv('AS') : cv(c));

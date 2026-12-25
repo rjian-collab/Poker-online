@@ -1,5 +1,5 @@
 // 長時間穩定性測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/stability.mjs [情境名稱的一部分]
-// 先把目前的原始碼編譯到暫存資料夾再測，測試途中改檔不會影響結果。ROOT 可指定別的版本，PORT 起連用 4 個埠，MINUTES 是長局分鐘數，DIAG=1 失敗時印診斷紀錄。
+// 先把目前的原始碼編譯到暫存資料夾再測，測試途中改檔不會影響結果。ROOT 可指定別的版本，PORT 起連用 4 個埠，MINUTES 是長局分鐘數，SKIP_LONG=1 略過長局，DIAG=1 失敗時印診斷紀錄。
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
@@ -87,11 +87,13 @@ async function begin(t, mid) {
   await until(() => see(t.ps[0], 'start-game'), '可以開始'); await tap(t.ps[0], 'start-game'); await mid?.();
   for (const id of ['bigtwo', 'classic', ...(t.ps.length > 2 ? ['first'] : [])]) { await until(async () => (await Promise.all(t.ps.map(p => T(p, `vote-card-${id}`).isVisible()))).every(Boolean), id, 20000); await Promise.all(t.ps.map(p => tap(p, `vote-card-${id}`))); }
   await until(async () => (await Promise.all(t.ps.slice(mid ? 1 : 0).map(hand))).every(Boolean), '拿到手牌', 20000);
+  await until(async () => { for (const p of t.ps) if (await see(p, 'take')) await tap(p, 'take').catch(() => {}); return !(await Promise.all(t.ps.slice(mid ? 1 : 0).map(p => T(p, 'refill').count()))).some(Boolean); }, '領完補牌', 25000);
 }
 const zero = t => Promise.all(t.ps.map(p => p.evaluate(() => Object.assign(window.__seen, { home: 0, off: 0, status: 0, texts: [], nets: [] }))));
 const seen = t => Promise.all(t.ps.map(p => p.evaluate(() => window.__seen)));
 // 出一手。回傳是否有人成功動作
 async function move(t) {
+  for (const p of t.ps) if (await see(p, 'take')) { await tap(p, 'take').catch(() => {}); await sleep(100); }
   for (const p of t.ps) if (await see(p, 'hint')) {
     const n = await hand(p); await tap(p, 'hint').catch(() => {}); await sleep(40);
     if (await see(p, 'play')) await tap(p, 'play').catch(() => {}); else await tap(p, 'pass').catch(() => {});
@@ -121,7 +123,7 @@ async function freeze(p, ms, how = 'stop') {
 }
 const results = [];
 async function scene(name, q, fn, { inGame = true } = {}) {
-  if (ONLY && !name.includes(ONLY)) return;
+  if (ONLY && !name.includes(ONLY) || process.env.SKIP_LONG && name.startsWith('長局')) return;
   const t0 = Date.now(), n = errors.length; let t, bad = '';
   try {
     t = await table(q); if (inGame) { await begin(t); await playOn(t, 3); }

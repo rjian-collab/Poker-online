@@ -143,3 +143,12 @@ html.lite .seat.turn .avatar{box-shadow:0 0 0 4px var(--gold)!important}
 html.lite .my-turn .controls{box-shadow:0 -3px 0 var(--gold)!important}
 html.lite :is(.halo,.ring,.veil,.bit){display:none!important}
 html.lite .call .band{opacity:1}html.lite :is(.t4,.t5,.t6) .band i{background:none}html.lite .t6 .band{background:linear-gradient(90deg,transparent,#6a3fd0e0 22% 78%,transparent)}
+/* 補牌：蓋在桌中央，領到的牌標「新」 */
+.felt-info .spot{position:relative}.spot.veil{visibility:hidden}
+.refill{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:18px}
+.refill figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:12px}
+.refill .card{--w:min(76px,19vw);display:block;position:relative;box-shadow:0 0 0 3px var(--gold),0 8px 16px #0009}
+.refill figcaption{font-weight:700;font-size:.95rem;color:#f1d9a3}
+.play-dock .waiting{justify-content:center;align-items:center;min-height:50px;font-weight:700;opacity:.7}
+.hand .pc.new .card{outline:3px solid var(--gold);outline-offset:-1px}
+.new-tag{position:absolute;left:50%;top:-22px;translate:-50% 0;font:800 .75rem/1 var(--face);padding:4px 7px;border-radius:99px;background:var(--gold);color:var(--ink);pointer-events:none}

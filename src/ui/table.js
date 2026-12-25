@@ -202,9 +202,9 @@ function reveal(v, p) {
 // ---- 洗牌與發牌 ----
 /** 投票後的第一局先播登場，再洗牌發牌。有人先動了、點一下或轉到背景就直接跳過。 */
 function startRound(v) {
-  const go = () => { if (!reduced()) { S.el.arena.getBoundingClientRect(); dealRound(S.view); } if (!S.dealing) { const f = S.afterDeal; S.afterDeal = null; f?.(); } };
+  const go = () => { if (!reduced()) { S.el.arena.getBoundingClientRect(); dealRound(S.view); } if (!S.dealing) { S.el.spot.classList.remove('veil'); const f = S.afterDeal; S.afterDeal = null; f?.(); } };
   if (S.app.before !== 'voting' && !(S.app.lobby.practice && S.app.before !== 'over')) return go();
-  S.dealing = true; S.el.box.classList.add('wait'); counts(Array(v.counts.length).fill(0)); let on = false;
+  S.dealing = true; S.el.box.classList.add('wait'); S.el.spot.classList.add('veil'); counts(Array(v.counts.length).fill(0)); let on = false;
   const sc = S.scene = new Scene(() => {
     document.querySelector('.intro')?.dispatchEvent(new Event('pointerdown')); S.dealing = false; if (S.scene === sc) S.scene = null; S.el.box.classList.remove('wait'); if (on) return;
     S.hand.settle(); counts(S.view.counts); paintFoot(); const f = S.afterDeal; S.afterDeal = null; f?.();
@@ -212,13 +212,13 @@ function startRound(v) {
   playIntro(S.app, profiles(S.app.lobby)).catch(() => {}).then(() => { if (!S || sc.done) return; on = true; sc.finish(); go(); });
 }
 function dealRound(v) {
-  const n = v.counts.length, w = S.tw, c = center(S.el.spot), at = { x: c.x, y: c.y }, draws = (v.notices || []).filter(x => x.type === 'draw'), again = (v.notices || []).filter(x => x.type === 'redeal');
-  const dealer = v.dealer ?? (v.turn + n - 1) % n, extra = Array(n).fill(0); draws.forEach(d => { extra[d.player] = d.count; });
+  const n = v.counts.length, w = S.tw, c = center(S.el.spot), at = { x: c.x, y: c.y }, again = (v.notices || []).filter(x => x.type === 'redeal');
+  const dealer = v.dealer ?? (v.turn + n - 1) % n;
   if (lite()) { S.el.box.animate([{ transform: 'translateY(36px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'ease-out' }); return; } // 省電：整手一起滑進來
-  S.dealing = true; S.el.box.classList.add('wait'); counts(Array(n).fill(0));
+  S.dealing = true; S.el.box.classList.add('wait'); S.el.spot.classList.add('veil'); counts(Array(n).fill(0));
   const flat = () => { const e = piece(null, { down: true }); e.classList.add('flat'); return e; }, temp = [], sc = S.scene = new Scene(() => {
     S.dealing = false; if (S.scene === sc) S.scene = null;
-    temp.forEach(e => e.remove()); S.el.box.classList.remove('wait', 'flat'); S.hand.settle(); counts(S.view.counts); paintFoot(); const f = S.afterDeal; S.afterDeal = null; f?.();
+    temp.forEach(e => e.remove()); S.el.box.classList.remove('wait', 'flat'); S.el.spot.classList.remove('veil'); S.hand.settle(); counts(S.view.counts); paintFoot(); const f = S.afterDeal; S.afterDeal = null; f?.();
   }); sc.skippable = true;
   const shuffle = () => { const els = Array.from({ length: 18 }, flat); temp.push(...els); riffle(els, at, w); sc.at(1190, () => els.forEach(e => e.remove())); };
   let t = 60; sc.at(t, shuffle); t += 1210;
@@ -226,22 +226,18 @@ function dealRound(v) {
     sc.at(t, () => { const b = h('span', { class: 'banner' }, x.text.includes('四張 2') ? '四張 2，重洗' : '補牌的牌被蓋住，重洗'); b.style.top = `${c.y - w * 1.15}px`; S.el.layer.append(b); temp.push(b); shuffle(); }); t += 1210;
   }
   sc.at(t, () => {
-    const base = v.counts.map((x, i) => x - extra[i]), total = base.reduce((a, b) => a + b, 0), gap = Math.min(52, (draws.length ? 1450 : 1850) / total), turn = [], got = Array(n).fill(0);
+    const base = v.counts, total = base.reduce((a, b) => a + b, 0), gap = Math.min(52, 1850 / total), turn = [], got = Array(n).fill(0);
     for (let i = (dealer + 1) % n; turn.length < total; i = (i + 1) % n) if (got[i] < base[i]) { got[i]++; turn.push(i); }
-    const mine = turn.flatMap((p, k) => p === v.me ? [k * gap] : []), end = total * gap + 260, more = [], fall = turn.map((p, k) => [p, k * gap + 260]);
-    draws.forEach(d => { for (let k = 0; k < d.count; k++) more.push(d.player); }); more.forEach((p, k) => fall.push([p, end + 420 + k * 260]));
-    // 引擎沒有說補到哪一張，補牌以自己手牌的最後幾張代表
-    const own = more.flatMap((p, k) => p === v.me ? [end + 120 + k * 260] : []);
+    const mine = turn.flatMap((p, k) => p === v.me ? [k * gap] : []), end = total * gap + 260, fall = turn.map((p, k) => [p, k * gap + 260]);
     temp.forEach(e => e.classList.contains('banner') && e.remove()); S.el.box.classList.remove('wait'); S.el.box.classList.add('flat');
-    S.hand.deal({ ...at, s: w / S.hand.cw }, (_, i) => i < mine.length ? mine[i] : own[i - mine.length] ?? 0);
+    S.hand.deal({ ...at, s: w / S.hand.cw }, (_, i) => mine[i] ?? 0);
     const spots = v.counts.map((_, i) => seatAt(i)), to = i => spots[i]; // 座位只量一次
     const send = (p, d, late = 0) => { const el = flat(); temp.push(el); const a = go(el, { ...to(p), r: rnd(d) * 30 }, { from: { ...at, r: 0 }, delay: late, dur: 300 }); a?.addEventListener('finish', () => el.remove()); };
     // 別人的牌快飛出去時才建立，每批 4 張，主執行緒不會一次卡住；牌堆用一張牌代表
     const pile = flat(); temp.push(pile); go(pile, { ...at, r: 0 }, { dur: 0 }); pile.style.zIndex = 60; sc.at(total * gap, () => pile.remove());
     for (let k = 0; k < turn.length; k += 4) sc.at(k * gap, () => { for (let j = k; j < Math.min(k + 4, turn.length); j++) if (turn[j] !== v.me) send(turn[j], j, (j - k) * gap); });
-    more.forEach((p, k) => p !== v.me && sc.at(end + 120 + k * 260, () => send(p, 60 + k)));
     const t0 = performance.now(); sc.every(70, () => { const now = performance.now() - t0, c = Array(n).fill(0); for (const [p, d] of fall) if (d <= now) c[p]++; counts(c); });
-    sc.at((more.length ? end + 420 + (more.length - 1) * 260 : end) + 260, () => sc.finish());
+    sc.at(end + 260, () => sc.finish());
   });
 }
 // ---- 文字與按鈕 ----
@@ -250,7 +246,9 @@ const act = action => S.app.send({ t: 'act', action });
 function words(v, name) {
   const { head, sub } = S.el, say = [], under = [], mine = v.turn === v.me && !v.quit, whose = v.turn === v.me ? '代打' : v.turn == null ? '' : name(v.turn);
   if (v.game === 'bigtwo') {
-    if (v.table) { under.push(h('p', {}, `${name(v.table.player)}：${v.table.combo?.key ?? ''} ${v.table.combo?.label || ''}`)); if (v.table.as) under.push(h('p', { tid: 'joker-as' }, h('small', {}, jokerText(v.table.as)))); }
+    const wait = v.refill?.[0];
+    if (wait) say.push(h('p', { class: 'lead' }, !owed(v).length ? `等${name(wait.player)}領牌` : v.starter === v.me ? '領完補牌，你先出' : '請領補牌'));
+    else if (v.table) { under.push(h('p', {}, `${name(v.table.player)}：${v.table.combo?.key ?? ''} ${v.table.combo?.label || ''}`)); if (v.table.as) under.push(h('p', { tid: 'joker-as' }, h('small', {}, jokerText(v.table.as)))); }
     else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, !mine ? `等${whose}先出` : v.mustInclude ? `你先出，要包含${cardName(v.mustInclude)}` : '你先出，什麼牌型都可以'));
   } else {
     const p = v.lastPlay, r = v.reveal;
@@ -260,11 +258,29 @@ function words(v, name) {
     if (v.window) under.push(h('div', { class: 'timer' }, h('i', {}), h('span', {})));
     if (v.pile) under.push(h('p', {}, h('small', {}, `桌上 ${v.pile} 張`)));
   }
+  paintRefill(v);
   slot(head, say.filter(Boolean).map(e => e.outerHTML).join(), () => say); slot(sub, under.filter(Boolean).map(e => e.outerHTML).join(), () => under);
 }
+// ---- 補牌 ----
+const owed = v => (v.quit ? [] : (v.refill ?? []).filter(x => x.player === v.me));
+const forName = c => (c === '3C' ? '梅花 3' : '方塊 3');
+/** 待領的補牌蓋在桌中央。有鬼牌的 4 人局兩張各自標明給誰。 */
+function paintRefill(v) {
+  const list = v.refill ?? [], two = v.rules?.jokers === 'wild', mine = owed(v).length > 0;
+  slot(S.el.spot, list.length ? `${list.map(x => x.for).join()}${mine}` : '', () => list.length ? [h('div', { class: 'refill', tid: 'refill' }, list.map(x => h('figure', {}, back(),
+    h('figcaption', {}, two ? `給${forName(x.for)}` : mine ? '補牌 1 張，給梅花 3 持有者' : '補牌 1 張，蓋著'))))] : []);
+}
+/** 剛領到的牌標「新」。 */
+function markNew(v) {
+  for (const [id, el] of S.hand.nodes) {
+    const on = !!v.fresh?.includes(id), tag = el.querySelector('.new-tag');
+    el.classList.toggle('new', on);
+    if (on && !tag) el.append(h('span', { class: 'new-tag' }, '新')); else if (!on) tag?.remove();
+  }
+}
 function paintFoot() {
-  const { app } = S, v = S.view, name = i => app.seatName(i), text = x => x.text.replace(/\{p(\d+)\}/g, (_, i) => name(+i)), notes = v.game === 'bigtwo' && v.phase === 'playing' && !v.table ? v.notices || [] : [], told = notes.map(x => text(x)), nudge = app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me;
-  const log = app.log.filter(t => !told.includes(t)).slice(v.reveal ? 9e9 : -2);
+  const { app } = S, v = S.view, name = i => app.seatName(i), text = x => x.text.replace(/\{p(\d+)\}/g, (_, i) => name(+i)), notes = v.game === 'bigtwo' && v.phase === 'playing' && !v.table && !v.refill?.length ? v.notices || [] : [], told = notes.map(x => text(x)), nudge = app.lobby.me === app.lobby.hostId && v.phase === 'playing' && !v.window && v.turn !== v.me;
+  const log = app.log.filter(t => !told.includes(t)).slice(v.reveal || v.refill?.length ? 9e9 : -2);
   slot(S.el.foot, JSON.stringify([notes, log, v.gone, nudge && v.turn, app.lobby.members.map(m => m.name)]), () => [
     nudge && h('button', { tid: 'nudge', class: 'nudge', hidden: performance.now() < app.nudgeAt, onclick: () => app.send({ t: 'nudge' }) }, `幫 ${name(v.turn)} 代打這一手`),
     notes.length > 0 && h('ul', { class: 'notices', tid: 'notices' }, notes.map(x => h('li', {}, text(x)))),
@@ -284,10 +300,18 @@ function paintTools() {
 function paintControls() {
   const { app } = S, v = S.view, sel = [...app.selected], mine = v.turn === v.me, claims = v.allowedClaims || [];
   if (v.game === 'bluff' && !claims.includes(app.claim)) app.claim = claims.length === 1 ? claims[0] : null;
-  slot(S.el.controls, JSON.stringify([v.phase, v.turn, v.window && [v.window.player, v.window.trusted], v.canPass, v.canChallenge, claims, app.claim, sel, v.table, v.mustInclude, v.hand.length, v.order, v.quit]), () => {
+  slot(S.el.controls, JSON.stringify([v.phase, v.turn, v.window && [v.window.player, v.window.trusted], v.canPass, v.canChallenge, claims, app.claim, sel, v.table, v.mustInclude, v.hand.length, v.order, v.quit, v.refill]), () => {
     if (v.phase !== 'playing') return h('p', { class: 'why' }, '這局結束了');
     if (v.order?.includes(v.me)) return h('p', { class: 'watching', tid: 'watching', role: 'status' }, h('strong', {}, `你是第 ${v.order.indexOf(v.me) + 1} 名`), '，看他們打完');
     if (v.quit) return [h('p', { class: 'why', tid: 'quit-note', role: 'status' }, '你退出了這局，下一局會自動加入'), h('div', { class: 'row' }, h('button', { tid: 'resume-game', class: 'primary', onclick: () => app.send({ t: 'resume-game' }) }, '回到這局'))];
+    if (v.refill?.length) {
+      const name = i => app.seatName(i), mine = owed(v), next = v.refill[0].player;
+      if (mine.length) return [h('p', { class: 'why', role: 'status' }, `你有${mine.map(x => forName(x.for)).join('和')}，請領補牌`),
+        h('div', { class: 'row' }, h('button', { tid: 'take', class: 'primary', onclick: () => act({ type: 'claim' }) }, '領牌'))];
+      const first = v.starter === v.me ? '你' : name(v.starter);
+      return [h('p', { class: 'why', role: 'status' }, v.starter === next ? `${name(next)}有梅花 3，領完由${first}先出` : `${name(next)}還沒領，領完由${first}先出`),
+        h('div', { class: 'row waiting' }, `等${name(next)}領牌…`)];
+    }
     const pass = h('button', { tid: 'pass', disabled: !mine || !v.canPass || !!v.window, onclick: () => act({ type: 'pass' }) }, v.game === 'bluff' ? '跳過' : '不出');
     if (v.game === 'bigtwo') {
       const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，請選牌' : legalReason(v, sel), as = why ? '' : jokerText(reading(v, sel)?.as);
@@ -333,6 +357,7 @@ export function renderTable(app) {
     const old = store.read(app); S.round = app.lobby.roundNo; clearLayer(); S.kind = old?.kind || 'rank';
     S.sc.place(); counts(v.counts); words(v, name); paintFoot(); paintTools(); paintControls(); size();
     S.hand.set(v.hand, app.selected, { fresh: true, first: old?.order ?? arrange(v.hand, v.game) }); if (old && old.open === false) S.hand.setOpen(false);
+    markNew(v);
     save(); paintTools();
     v.game === 'bluff' ? bluff(v, null) : bigtwo(v, null);
     if (!old && fresh(v)) startRound(v);
@@ -341,8 +366,10 @@ export function renderTable(app) {
     if (!S.dealing) counts(v.counts);
     const from = { ...pick(center(S.el.spot)), s: S.tw / S.hand.cw };
     const taken = v.game === 'bluff' && !p.quit && v.hand.some(c => !p.hand.includes(c));
+    const got = v.game === 'bigtwo' && !p.quit && p.refill?.length > 0 && v.hand.length > p.hand.length; // 剛領到補牌：從桌中央飛進手牌
     if (v !== p) {
-      const gone = S.hand.set(v.hand, app.selected, p.quit && !v.quit ? { fresh: true, first: arrange(v.hand, v.game) } : taken ? { from, delay: reduced() ? 0 : HOLD } : {});
+      const gone = S.hand.set(v.hand, app.selected, p.quit && !v.quit ? { fresh: true, first: arrange(v.hand, v.game) } : got ? { from, first: arrange(v.hand, v.game, S.kind, v.rules) } : taken ? { from, delay: reduced() ? 0 : HOLD } : {});
+      markNew(v);
       words(v, name); v.game === 'bluff' ? bluff(v, p, gone) : bigtwoAll(v, p, gone); quads(drops, reduced() ? 0 : HOLD + 520); medals(v, p);
       if (v.phase === 'playing') v.passed?.forEach((x, i) => { if (x && !p.passed?.[i]) bubble(i, '不出'); });
       if (v.game === 'bigtwo' && p.table && !v.table && !v.swept && v.phase === 'playing') bubble(p.turn, '不出');

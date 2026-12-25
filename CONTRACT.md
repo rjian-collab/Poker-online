@@ -188,6 +188,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 ## 有人出完後呢（finish）
 - 引擎規則 `finish: 'first'|'last'`，預設 first（第一名就結束，依剩牌計分）。共用程式在 `src/engine/finish.js`。
 - last：出完的人排入 `state.order`，其他人繼續，剩一人有牌就結束，那人是末名。第 k 名得「人數 + 1 − 2k」分。`result.order` 是完整名次，winner 是第一名。
+- 大老二補牌：發牌後補牌不進手牌，放在 `state.pending:[{player,card,for:'3C'|'3D'}]`，`state.starter` 是梅花 3 持有者；領完前 `turn` 是第一個待領的人，出牌／不出一律拒絕。動作 `{type:'claim'}` 只有待領的人能做、不看順序，領走自己的全部補牌；事件 `{type:'claim',player,count,text}`。view 給 `refill:[{player,for}]`（絕不含牌面）、`starter`、`fresh`（自己剛領到、還沒出過牌時）。房間：電腦照思考流程領；真人超過 `CLAIM_MS`（15 秒）、斷線過寬限或退出就自動領。
 - 大老二：有人出完就直接清桌，下一位還在玩的人自由領出（不用壓那一手），`view.swept` 帶那一手給畫面演出。
 - 吹牛：最後一手過關才算出完。出完者不能質疑，不算進全員相信、全員跳過與下家。
 - `view.order`：已出完的座位，依名次。事件 `{type:'finish', player, rank, text}`。

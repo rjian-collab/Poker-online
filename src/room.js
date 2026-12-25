@@ -6,6 +6,7 @@ import { feed, makeReport, newTally } from './tally.js';
 import { decide, LEVELS } from './ai/index.js';
 import { freshMemory, recall, remember } from './ai/memory.js';
 export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
+export const CLAIM_MS = 15000; // 補牌太久沒領就自動領
 export const PROXY_MS = 700; // 代打的節奏，讓大家看得清楚
 export const ROUND_MS = 10000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000, EASE_MS = 3000;
 export const AVATARS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
@@ -22,7 +23,7 @@ export const validToken = t => typeof t === 'string' && /^[a-z0-9-]{16,64}$/i.te
 
 export function cleanAction(a) {
   if (!a || typeof a !== 'object') return null;
-  if (['pass', 'challenge', 'trust'].includes(a.type)) return { type: a.type };
+  if (['pass', 'challenge', 'trust', 'claim'].includes(a.type)) return { type: a.type };
   if (a.type !== 'play' || !Array.isArray(a.cards) || !a.cards.length || a.cards.length > 60) return null;
   if (!a.cards.every(c => typeof c === 'string' && /^([A23456789TJQK][CDHS]|X[12])(#\d)?$/.test(c))) return null;
   if (new Set(a.cards).size !== a.cards.length) return null;
@@ -59,6 +60,7 @@ export class Room {
     this.engines = engines; this.rng = rng; this.onOver = onOver; this.practice = practice;
     this.byId = Object.fromEntries(engines.map(e => [e.id, e]));
     this.d = saved || { v: VERSION, code, phase: 'lobby', members: [], seats: [], nextId: 1, hostId: null, ballot: null, ballots: 0, notice: '', roundNo: 0, game: null, mode: null, rules: null, state: null, turnAt: now, banned: [] };
+    if (saved?.state?.pending?.length) this.d.refillAt = now; // 房主重新整理後重新計時
     if (saved) for (const m of this.d.members) if (m.pid !== this.d.hostId && m.connected && !m.bot) { m.connected = false; m.lostAt = now; }
     if (saved?.phase === 'playing' && !saved.tally) Object.assign(this.d, { reported: false, tally: newTally(saved.seats.length) }); // 改版前開打的局
   }
@@ -145,7 +147,7 @@ export class Room {
   get spot() { return `${this.d.roundNo}:${this.d.step ?? 0}`; }
   tickBots(e, v, now) {
     const d = this.d, key = this.spot, able = i => e.view(d.state, i).canChallenge;
-    const list = d.seats.map((p, i) => i).filter(i => this.member(d.seats[i])?.bot && (v.window ? able(i) : i === v.turn)); if (!list.length) return null;
+    const list = d.seats.map((p, i) => i).filter(i => this.member(d.seats[i])?.bot && (v.window ? able(i) : v.refill?.length ? v.refill.some(x => x.player === i) : i === v.turn)); if (!list.length) return null;
     // 真人都決定好了（或沒有真人能抓），剩下的電腦就快點表態
     const last = !!v.window && !d.seats.some((p, i) => { const m = this.member(p); return !m?.bot && !this.away(m, now) && able(i); }) && d.seats.some((p, i) => { const m = this.member(p); return !m?.bot && !m?.quit && i !== v.window.player && v.window.trusted.includes(i); });
     let best = -1;
@@ -290,7 +292,7 @@ export class Room {
     Object.assign(d, { reported: false, tally: newTally(seats.length), step: 0, memory: seats.some(p => this.member(p)?.bot) ? freshMemory(gameId, seats.length) : null }); this.plans.clear(); this.busy = 0;
     for (const m of d.members) m.quit = false;
     for (const p of seats) this.member(p).played++;
-    this.after(now, null, e.view(d.state, 0).notices); this.busy = now + (DEAL_MS + (intro ? INTRO_MS : 0)) * this.pace; return { ok: true, events: e.view(d.state, 0).notices ?? [] };
+    this.after(now, null, e.view(d.state, 0).notices); this.busy = now + (DEAL_MS + (intro ? INTRO_MS : 0)) * this.pace; d.refillAt = this.busy; return { ok: true, events: e.view(d.state, 0).notices ?? [] };
   }
   rematch(pid, now) {
     const d = this.d;
@@ -398,6 +400,9 @@ export class Room {
     const e = this.byId[d.game], t = e.tick(d.state, now);
     if (t) { const before = d.state; d.state = t.state; this.after(now, before, t.events); return { events: t.events || [] }; }
     const v = e.view(d.state, 0), m = this.member(d.seats[v.turn]);
+    // 補牌：真人超過時限、斷線或退出就自動領（兩個人各自算，不必等輪到）；電腦走平常的思考流程
+    const late = v.refill?.find(({ player }) => { const x = this.member(d.seats[player]); return !x?.bot && (this.away(x, now) && now - d.turnAt >= PROXY_MS || now - (d.refillAt ?? d.turnAt) >= CLAIM_MS); });
+    if (late) { const r = this.apply(late.player, { type: 'claim' }, now); return r.ok ? r : null; }
     const proxy = x => this.away(x, now), bots = this.tickBots(e, v, now); if (bots) return bots;
     if (v.window) { // 代打的人一律相信，別人不必等滿時間
       const i = now - d.turnAt < PROXY_MS ? -1 : d.seats.findIndex((p, k) => proxy(this.member(p)) && e.view(d.state, k).canChallenge);
@@ -430,7 +435,7 @@ export class Room {
     const i = this.seatOf(pid); if (i < 0 || !this.d.state) return null;
     let v = this.byId[this.d.game].view(this.d.state, i);
     // 退出這局的人是旁觀：任何手牌都不送，也沒有可以做的動作
-    if (this.member(pid)?.quit) v = { ...v, hand: [], quit: v.phase === 'playing', mustInclude: null, canPass: false, ...('canChallenge' in v && { canChallenge: false, allowedClaims: [] }) };
+    if (this.member(pid)?.quit) v = { ...v, hand: [], ...(v.fresh && { fresh: [] }), quit: v.phase === 'playing', mustInclude: null, canPass: false, ...('canChallenge' in v && { canChallenge: false, allowedClaims: [] }) };
     if (!v.window) return { t: 'view', view: v };
     const { until, ...w } = v.window;
     return { t: 'view', view: { ...v, window: { ...w, remaining: Math.max(0, until - now) } } };

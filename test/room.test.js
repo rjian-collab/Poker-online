@@ -146,7 +146,7 @@ test('房主可替發呆滿 30 秒的玩家代打，其他情況一律拒絕', (
 test('真的引擎：每種玩法都能經投票發牌', () => {
   for (const e of [bigtwo, bluff]) for (const m of e.modes) for (const n of [2, 3, 4]) {
     const r = setup(n, [bigtwo, bluff]); toDeal(r, 0, e.id, m.id); assert.deepEqual([r.d.game, r.d.mode], [e.id, m.id]);
-    assert.equal(r.d.state.hands.flat().length + (r.d.state.discard?.length ?? 0), m.rules.jokers === 'wild' ? 54 : 52); if (e.id === 'bigtwo') assert.ok(r.d.state.hands[r.d.state.turn].includes('3C'));
+    assert.equal(r.d.state.hands.flat().length + (r.d.state.discard?.length ?? 0) + (r.d.state.pending?.length ?? 0), m.rules.jokers === 'wild' ? 54 : 52); if (e.id === 'bigtwo') assert.ok(r.d.state.hands[r.d.state.turn].includes('3C'));
   }
 });
 
@@ -204,7 +204,7 @@ test('再來一局沿用選擇；人數變 2 人用 first，人回來又照原�
   over(); assert.ok(r.rematch(1, t).ok); assert.deepEqual([r.d.mode, r.d.rules.finish], ['b', 'last']); over(); r.leave(3); assert.ok(r.rematch(1, t).ok); assert.equal(r.d.rules.finish, 'first');
   over(); add(r, 4, t); assert.ok(r.rematch(1, t).ok); assert.equal(r.d.rules.finish, 'last');
 });
-const real = (n, game, finish = 'last') => { const r = setup(n, [bigtwo, bluff]), t = toDeal(r, 0, game, 'classic', finish); return [r, t]; };
+const real = (n, game, finish = 'last') => { const r = setup(n, [bigtwo, bluff]), t = toDeal(r, 0, game, 'classic', finish); while (r.d.state.pending?.length) assert.ok(r.apply(r.d.state.turn, { type: 'claim' }, t).ok); return [r, t]; };
 test('舊存檔沒有 finish、order、gone 也能接著打', () => {
   for (const g of ['bigtwo', 'bluff']) {
     const [r, t] = real(3, g, 'first'), d = r.serialize(); delete d.finish; delete d.kept; delete d.rules.finish; delete d.state.rules.finish; delete d.state.order; delete d.state.gone; delete d.state.notices; delete d.state.swept;
@@ -320,7 +320,7 @@ test('真人全部退出就作廢，電腦不算真人；報告標出電腦難�
   const u = vote2(r, t, 'bigtwo'); finishAll(r, u); assert.deepEqual(got[0].players.map(p => p.bot), [null, null, 'hard', 'hard']); assert.equal(got[0].ranked, true);
 });
 test('思考到一半局面變了：結果作廢，不會套到新的局面；算不出來就用保守的走法', () => {
-  const jobs = [], r = withBots(1, 2, 'hard', { brain: (job, done) => jobs.push({ job, done }) }); let t = vote2(r, 0, 'bigtwo') + 20000; const bot = r.d.seats.findIndex(p => r.member(p).bot); r.d.state = { ...r.d.state, turn: bot, mustInclude: null }; r.d.step++;
+  const jobs = [], r = withBots(1, 2, 'hard', { brain: (job, done) => jobs.push({ job, done }) }); let t = vote2(r, 0, 'bigtwo') + 20000; const bot = r.d.seats.findIndex(p => r.member(p).bot); r.d.state = { ...r.d.state, turn: bot, mustInclude: null, pending: [] }; r.d.step++;
   r.tick(t); const old = jobs.at(-1); assert.ok(old.job.alive()); assert.ok(r.apply(bot, { type: 'play', cards: [r.d.state.hands[bot][0]] }, t).ok); assert.equal(old.job.alive(), false); const before = JSON.stringify(r.d.state); old.done({ type: 'play', cards: ['2S'] }); r.tick(t += 100); assert.equal(JSON.stringify(r.d.state), before);
   const next = r.d.state.turn; if (r.member(r.d.seats[next]).bot) { jobs.at(-1).done(null); r.tick(t += 5000); assert.notEqual(r.d.state.turn, next); }
 });
