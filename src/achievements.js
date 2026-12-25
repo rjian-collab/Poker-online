@@ -81,6 +81,7 @@ export const TITLES = [
   { id: 'huking', name: '胡王', need: { ach: 'last_full' } },
   { id: 'cannon', name: '大砲手', need: { ach: 'quads_single' } },
   { id: 'monster', name: '以大吃大', need: { ach: 'sf_quads' } },
+  { id: 'bloom', name: '花開順遂', need: { ach: 'sflush1' } },
   { id: 'comeback', name: '逆轉王', need: { ach: 'comeback26' } },
   { id: 'detective', name: '抓包王', need: { ach: 'catch50' } },
   { id: 'poker_face', name: '臉不紅', need: { ach: 'liar5' } },

@@ -2,7 +2,7 @@
 // 整個資料庫是一個 db.json：讀到記憶體、改完後用 ETag 條件式寫回；別的執行個體先寫了就重讀、重算、再寫。
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { cleanUser, passwordProblem, userProblem } from '../src/account.js';
-import { applyReport, FACTS, newProfile, normalize, tidyName, AVATAR_IDS } from '../src/achievements.js';
+import { applyReport, FACTS, newProfile, normalize, tidyName, AVATAR_IDS, TITLES } from '../src/achievements.js';
 
 export const LIMITS = {
   players: 1000, newPerDay: 150, games: 500, writesMonth: 1700, writesHard: 1950, writesDay: 300, body: 200000, reports: 20,
@@ -268,7 +268,7 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
     async get(b) { let p = await auth(b); if (!p) { await fresher(); p = who(db, b); } return mine(db, b.id, p); }, // 可能是別的執行個體剛建立的
     async leaderboard() {
       const d = await load(), list = board(d);
-      return { ok: true, at: now(), total: list.length, rows: list.slice(0, L.top).map(([, p], i) => { const { achievements, unlocked, hide, rev, ...x } = open(p); return { rank: i + 1, ...x, achievements: Object.fromEntries(p.badges.map(k => [k, achievements[k]])) }; }) };
+      return { ok: true, at: now(), total: list.length, rows: list.slice(0, L.top).map(([, p], i) => { const { achievements, unlocked, hide, rev, ...x } = open(p), need = TITLES.find(t => t.id === x.title)?.need.ach; /* 稱號靠成就驗證，要一起給 */ return { rank: i + 1, ...x, achievements: Object.fromEntries([...p.badges, need].filter(k => achievements[k]).map(k => [k, achievements[k]])) }; }) };
     },
     async save(b) {
       const s = plain(b.card) ? b.card : {}; await auth(b);

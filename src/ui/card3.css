@@ -43,18 +43,20 @@ html.lite .c3 .cf-halo,html.lite .c3 .cf-glow,html.lite .cf-mica{display:none}ht
 .c3-face>.cf-glass{-webkit-backdrop-filter:blur(30px) saturate(1.5);backdrop-filter:blur(30px) saturate(1.5)}
 .c3-face>.c3-in{position:absolute;inset:0;box-sizing:border-box;padding:calc(var(--u)*6.25);display:flex;flex-direction:column}
 .st-ab .c3-in{text-align:center}
-.c3-front .c3-print{width:100%;aspect-ratio:1;flex:none}.c3-front .c3-pic{border-radius:calc(var(--u)*2.5);box-shadow:0 0 0 1px #ffffffb3,0 calc(var(--u)*1.9) calc(var(--u)*5) calc(var(--u)*-2.5) #00000059}
-.c3-front .c3-name{margin-top:calc(var(--u)*4);font-size:min(calc(var(--u)*9.4),calc(var(--u)*82/var(--n)));line-height:1.3}
-.c3-front .c3-name.two{margin-top:calc(var(--u)*2);line-height:1.08;font-size:min(calc(var(--u)*6.4),calc(var(--u)*82/var(--n)))}
+.c3-front .c3-print{width:100%;aspect-ratio:10/9;flex:none;min-height:0}.c3-front .c3-pic .avatar{aspect-ratio:auto;background-position:50% 0!important}.c3-front .c3-pic .avatar>.photo{object-position:50% 0}.c3-front .c3-pic{border-radius:calc(var(--u)*2.5);box-shadow:0 0 0 1px #ffffffb3,0 calc(var(--u)*1.9) calc(var(--u)*5) calc(var(--u)*-2.5) #00000059}
+.c3-front .c3-name{margin-top:calc(var(--u)*1.4);font-size:min(calc(var(--u)*8.6),calc(var(--u)*82/var(--n)));line-height:1.3}
+.c3-front .c3-name.two{margin-top:calc(var(--u)*1);line-height:1.08;font-size:min(calc(var(--u)*6.4),calc(var(--u)*82/var(--n)))}
 .st-ab .c3-name{letter-spacing:.09em;text-indent:.09em}
 .c3-front .c3-sub{font-size:calc(var(--u)*4.4)}
 .c3-nums{display:grid;grid-template-columns:repeat(3,1fr)}.c3-nums div,.c3-total div{display:flex;flex-direction:column-reverse}
-.c3-front .c3-nums{border-top:1px solid var(--rule);margin-top:calc(var(--u)*3.8)!important;padding-top:calc(var(--u)*3.1)}
+.c3-front .c3-nums{border-top:1px solid var(--rule);margin-top:calc(var(--u)*2.6)!important;padding-top:calc(var(--u)*2.2)}
 .c3-nums dd{font-size:calc(var(--u)*7.2);font-weight:700;line-height:1.35;font-variant-numeric:tabular-nums}.c3-nums dt{font-size:calc(var(--u)*3.75);color:var(--mut)}
 /* 背面 */
 .c3-face.c3-back>.c3-in{padding:calc(var(--u)*8) calc(var(--u)*7);justify-content:space-between}
 .c3 .c3-back header{position:static;display:block;padding:0;border:0;background:none}.c3-back header b{display:block;font-size:calc(var(--u)*9)}.c3-back header small{display:block;font-size:calc(var(--u)*4.2);color:var(--mut)}.c3-back header .c3-track{height:max(2px,calc(var(--u)*1));margin-top:calc(var(--u)*2.5)}
 .c3-slots{display:flex;gap:calc(var(--u)*2)}.st-ab .c3-slots{justify-content:center}.c3-slots>*{width:calc(var(--u)*11);height:calc(var(--u)*11)}
+/* 正面徽章列：沒選徽章也保留高度，版面才不會跳 */
+.c3-front-slots{flex:none;height:calc(var(--u)*14.7);margin-top:calc(var(--u)*2.2);gap:calc(var(--u)*3)}.c3-slots.c3-front-slots>*{width:calc(var(--u)*14.5);height:calc(var(--u)*14.7)}
 .c3-total{display:grid;grid-template-columns:repeat(4,1fr)}.c3-total dd{font-size:calc(var(--u)*7);font-weight:700}.c3-total dt,.c3-back section dt{font-size:calc(var(--u)*3.75);color:var(--mut)}
 .c3-back section{border-top:1px solid var(--rule);padding-top:calc(var(--u)*2.6)}.c3-back h4{font-size:calc(var(--u)*4.4);font-weight:700}
 .c3-back section dl{display:grid;grid-template-columns:repeat(3,1fr);margin-top:calc(var(--u)*1.4)!important}.c3-back section dl div{display:flex;flex-direction:column-reverse}.c3-back section dd{font-size:calc(var(--u)*6.4);font-weight:700}.c3-back p{font-size:calc(var(--u)*3.75);color:var(--mut)}

@@ -2,7 +2,7 @@
 import re, glob, os, io
 from fontTools.ttLib import TTFont
 from fontTools import subset, merge
-P = '/home/claude/poker-online/'
+P = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/'
 text = ''.join(open(f, encoding='utf8').read() for f in glob.glob(P + 'src/**/*.js', recursive=True) if (not re.search(r'/(glyphs|health|relay|net|outbox|tally|photos|profile|memory|runner)\.js$', f) or f.endswith('/ui/profile.js')) and not f.endswith('src/account.js'))
 text = re.sub(r"h\('p', \{[^}]*\}, ['`][^'`]*['`]", '', text)  # 內文段落也不用標題字型
 text = re.sub(r"new Oops\(.*?\)|NOTE = '[^']*'", '', text)  # 頭像的錯誤與說明用內文字型

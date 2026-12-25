@@ -65,11 +65,12 @@ test('單人練習只拿得到標了 solo 的成就，也不算戰績', () => {
   }
 });
 test('稱號與名片框：數量、條件與解鎖', () => {
-  assert.equal(TITLES.length, 11); assert.deepEqual(FRAMES.map(f => f.id), ['ab', 'ac']);
+  assert.equal(TITLES.length, 12); assert.deepEqual(FRAMES.map(f => f.id), ['ab', 'ac']);
   for (const x of [...TITLES, ...FRAMES]) assert.ok(needText(x.need));
   const p = me(); assert.deepEqual(p.unlocked, { titles: ['rookie'], frames: ['ab', 'ac'] });
   const all = me({ xpTotal: 1e6, stats: { games: 100, wins: 50 }, achievements: Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, { at: 1, progress: a.goal }])) });
-  assert.equal(all.unlocked.titles.length, 11);
+  assert.equal(all.unlocked.titles.length, 12);
+  assert.equal(me({ title: 'bloom' }).title, 'rookie'); assert.equal(me({ title: 'bloom', achievements: { sflush1: { at: 1, progress: 1 } } }).title, 'bloom');
   assert.equal(me({ frame: 'ac' }).frame, 'ac'); assert.equal(me().frame, 'ab');
 });
 test('舊存檔：段位、背景、段位外框讀得進來，欄位丟掉，其餘不變', () => {
@@ -338,4 +339,11 @@ test('排行榜：勝場多的在前，同勝場看勝率', async () => {
   const { rows } = await c.board(); // 大華 2 勝 4 局、阿明 1 勝 3 局、小美 1 勝 2 局
   assert.deepEqual(rows.map(x => [x.name, x.stats.wins, x.stats.winRate]), [['大華', 2, 50], ['小美', 1, 50], ['阿明', 1, 33]]);
   assert.ok(rows.every(x => !('rp' in x) && !('tier' in x)));
+});
+
+test('排行榜：成就稱號帶得到需要的成就，客戶端整理後不會掉回新來的', async () => {
+  const c = rig(), a = person('甲'), b = person('乙'); await c.send([a, b], rep({ f: { straightflush: 1 } }));
+  await c.call({ op: 'save', ...a, card: { title: 'bloom', badges: [] } });
+  const row = (await c.board()).rows.find(x => x.name === '甲');
+  assert.equal(row.title, 'bloom'); assert.equal(normalize({ ...row, id: undefined }).title, 'bloom');
 });

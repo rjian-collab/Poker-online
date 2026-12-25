@@ -236,14 +236,14 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 - 資料介面（乙提供，丙先用假資料）：
   `Profile = { id, tag:'名字#1234', name, avatar:'a1', level, xp, xpNext, title:'稱號id', frame:'ab|ac', badges:[成就id 最多3], stats:{ games, wins, winRate, streak, bestStreak, bigtwo:{games,wins,...}, bluff:{games,wins,caught,fooled,...} }, achievements:{id:{at,progress}}, unlocked:{titles:[],frames:[]} }`
 - `src/ui/card3.js`：`playerCard(profile, { size:'full'|'banner', animate }) -> Element`
-  - full：直式大名片（320×474）：方形照片、名字、等級・稱號、勝場／勝率／最高連勝。可拖曳傾斜、點一下翻面看詳細戰績與徽章。
+  - full：直式大名片（320×474）：照片（寬高約 10:9）、最多 3 枚徽章、名字、等級・稱號、勝場／勝率／最高連勝。可拖曳傾斜、點一下翻面看詳細戰績與徽章。
   - banner：橫式，用於排行榜、首頁。
   - 名片框兩款可切換（profile.frame）：`ab` 邊緣光＋雙細線、文字置中；`ac` 邊緣光＋內凹角＋淡金細線、文字靠左。材質是雲母底加毛玻璃。沒有段位。舊存檔的 `theme` 忽略，舊的段位外框值視為 `ab`。
   - 模糊與光暈不做動畫；省電模式拿掉模糊層。
 - `src/ui/intro.js`：`playIntro(app, profiles)`：投票結束、洗牌前播 2.5 秒登場，各家 banner 從兩側斜切飛入、停頓、收回到座位；可點擊跳過；電腦玩家也有名片。中途接回不播。
 - 勝利時結算面板上方出現贏家名片的勝利動畫；升級、解鎖成就各有演出（成就通知從上方滑入，稀有度分色，多個依序播放）。
 - 名片編輯畫面：換頭像（現有 8 個，順便完成先前預留的選角）、稱號、名片框、展示徽章；未解鎖的顯示條件。
-- 2 款名片框、11 個稱號、24 個以上成就圖示（SVG，同一套風格）。
+- 2 款名片框、12 個稱號、24 個以上成就圖示（SVG，同一套風格）。
 - 效能標準照第四版（390x844@3x 合成層：閒置 40MB、峰值 90MB 以下；閒置不重繪；lite、prefers-reduced-motion 有靜態版）。
 - 檔案分工補充：丙負責 src/ui/card3.js、src/ui/intro.js、src/ui/profile.js（名片編輯與檢視、排行榜畫面）、src/ui/profile.css、src/ui/badges.js、public/ 內的新圖；乙改為只負責 api/profile.js、src/profile.js、src/achievements.js、src/ui/home.js 與接線。
 - 成就清單（id、名稱、說明、稀有度 1–6、目標數）由乙在 src/achievements.js 定義並**最先完成**，丙依此畫圖示。

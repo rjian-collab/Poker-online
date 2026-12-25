@@ -90,6 +90,7 @@ function front(p, o) {
   return frame(h('div', { class: 'c3-face c3-front' },
     h('div', { class: 'c3-in' },
       print(p, o),
+      h('div', { class: 'c3-slots c3-front-slots' }, (p.badges ?? []).slice(0, 3).map(id => achievementBadge(id))),
       nameEl(p),
       subLine(p),
       h('dl', { class: 'c3-nums' }, row('勝場', s.wins ?? 0), row('勝率', rate(s)), row('最高連勝', s.bestStreak ?? 0)))), p, 'full');

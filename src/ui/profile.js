@@ -45,12 +45,12 @@ export function openProfile(app, profile, { editable = profile?.id === P.getProf
   function paint(how) {
     card?.stop(); const next = playerCard(p, { size: 'full', animate: how === 'enter', photo }); next.dataset.testid = 'profile-card'; stage.replaceChildren(card = next);
     if (how && how !== 'enter' && !still()) {
-      const r = reel(), q = c => next.querySelector(c), sel = { avatar: '.c3-print', title: '.c3-sub', frame: '.c3-in' }[how];
+      const r = reel(), q = c => next.querySelector(c), sel = { avatar: '.c3-print', title: '.c3-sub', frame: '.c3-in', badges: '.c3-front-slots' }[how];
       r.run(q(sel), [{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260 });
     }
     info.replaceChildren(h('b', { class: 'pf-tag', tid: 'profile-tag' }, p.bot ? titleOf(p) : p.tag ?? p.name), h('p', {}, p.guest ? '這位玩家還沒有戰績' : p.bot ? '電腦玩家，沒有戰績' : still() ? '按一下看戰績' : '拖一下會轉動，按一下看戰績'));
   }
-  const save = (patch, how) => { p = P.updateCard(patch); paint(how); if (how === 'badges') card?.flip(1); draw(); };
+  const save = (patch, how) => { p = P.updateCard(patch); paint(how); draw(); };
   const views = {
     look() {
       const u = p.unlocked, seg = [['avatar', '頭像'], ['title', '稱號'], ['frame', '名片框'], ['badges', '徽章']];
@@ -62,8 +62,8 @@ export function openProfile(app, profile, { editable = profile?.id === P.getProf
         frame: () => h('div', { class: 'grid g2' }, FRAMES.map(t => pick('frame', t, true, h('span', { class: 'swatch' }, frame(h('span', { class: 'c3 sw-card' }), { ...p, frame: t.id }, 'small')), 'edge'))),
         badges() {
           const got = ACHIEVEMENTS.filter(a => p.achievements[a.id]?.at);
-          if (!got.length) return h('div', { class: 'pf-empty' }, achievementBadge('first_game', { locked: true }), h('b', {}, '還沒有徽章'), h('p', {}, '打完一局就會拿到第一個。最多可以放三個在名片背面。'));
-          return [h('p', { class: 'pf-tip' }, `選最多三個放在名片背面（${p.badges.length}/3）`), h('div', { class: 'grid g4' }, got.map(a => { const i = p.badges.indexOf(a.id); return h('button', { class: `opt pin${i < 0 ? '' : ' on'}`, tid: `badge-${a.id}`, 'aria-pressed': String(i >= 0), onclick: () => { if (i < 0 && p.badges.length === 3) return toast('最多三個，先拿掉一個'); save({ badges: i < 0 ? [...p.badges, a.id] : p.badges.filter(x => x !== a.id) }, 'badges'); } }, achievementBadge(a.id), h('b', {}, a.name), i >= 0 && h('i', { class: 'num' }, String(i + 1))); }))];
+          if (!got.length) return h('div', { class: 'pf-empty' }, achievementBadge('first_game', { locked: true }), h('b', {}, '還沒有徽章'), h('p', {}, '打完一局就會拿到第一個。最多可以放三個在名片上。'));
+          return [h('p', { class: 'pf-tip' }, `選最多三個放在名片上（${p.badges.length}/3）`), h('div', { class: 'grid g4' }, got.map(a => { const i = p.badges.indexOf(a.id); return h('button', { class: `opt pin${i < 0 ? '' : ' on'}`, tid: `badge-${a.id}`, 'aria-pressed': String(i >= 0), onclick: () => { if (i < 0 && p.badges.length === 3) return toast('最多三個，先拿掉一個'); save({ badges: i < 0 ? [...p.badges, a.id] : p.badges.filter(x => x !== a.id) }, 'badges'); } }, achievementBadge(a.id), h('b', {}, a.name), i >= 0 && h('i', { class: 'num' }, String(i + 1))); }))];
         },
       };
       return [h('div', { class: 'pf-seg', role: 'group', 'aria-label': '要換什麼' }, seg.map(([k, t]) => h('button', { class: part === k ? 'on' : '', tid: `part-${k}`, 'aria-pressed': String(part === k), onclick: () => { part = k; draw(true); } }, t))), h('div', { class: 'pf-scroll' }, grid[part]())];
