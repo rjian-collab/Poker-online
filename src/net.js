@@ -59,7 +59,7 @@ export function hostNet({ code, restoring, onMessage, onLost, onStatus, onTaken,
   function receive(c, raw) {
     const s = conns.get(c); if (!s) return;
     s.at = Date.now();
-    const m = parse(raw, 4000); if (!m) return;
+    const m = parse(raw, 8000); if (!m) return;
     if (m.t === 'ping') put(c, { t: 'pong' });
     safe(() => onMessage(c, m), '玩家訊息'); // ping 也往上送：沒入座的連線要請它重新 join
   }

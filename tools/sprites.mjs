@@ -38,6 +38,9 @@ await save('faces.webp', await page(`<style>body{margin:0;background:#fff;displa
 const A = 200;
 await p.setViewportSize({ width: A * AVATARS.length, height: A });
 await save('avatars.webp', await page(`<style>body{margin:0;display:flex}.a{position:relative;overflow:hidden;width:${A}px;height:${A}px;flex:none}svg{position:absolute;left:0;bottom:6%;width:100%;height:100%;overflow:visible}</style>${AVATARS.map(a => `<div class="a" style="background:radial-gradient(circle at 50% 28%,#ffffff66,transparent 62%),${a.bg}"><svg viewBox="0 0 100 100">${a.art}</svg></div>`).join('')}`), .9);
+// 名片用的大張小人：同一份圖稿直接畫大，不是放大點陣圖
+const F = 640; mkdirSync(file(`${OUT}face/`), { recursive: true }); await p.setViewportSize({ width: F, height: F });
+for (const a of AVATARS) await save(`face/${a.id}.webp`, await page(`<style>body{margin:0}.a{position:relative;overflow:hidden;width:${F}px;height:${F}px}svg{position:absolute;left:0;bottom:6%;width:100%;height:100%;overflow:visible}</style><div class="a" style="background:radial-gradient(circle at 50% 28%,#ffffff66,transparent 62%),${a.bg}"><svg viewBox="0 0 100 100">${a.art}</svg></div>`), .88);
 // 雜訊只有透明度在變，平鋪無縫
 const noise = (w, h, f, m, seed) => `<body style="margin:0"><svg width="${w}" height="${h}" style="display:block"><filter id="n" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${f}" numOctaves="2" seed="${seed}" stitchTiles="stitch"/><feColorMatrix values="${m}"/></filter><rect width="${w}" height="${h}" filter="url(#n)"/></svg>`;
 await p.setViewportSize({ width: 128, height: 128 });

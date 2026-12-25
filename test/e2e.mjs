@@ -1,4 +1,4 @@
-// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|last|quit|life|relay]
+// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|last|quit|ai|photo|life|relay]
 // 需要 playwright；會自行啟動 PeerServer、MQTT broker 與 vite（埠號見 PORT），結束時關閉。
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -73,8 +73,9 @@ async function startGame(game, mode, name, finish = 'first') {
   await until(() => see(pages[0], name ? 'revote' : 'start-game'), '房主可以開始'); await tap(pages[0], name ? 'revote' : 'start-game');
   if (game) { await round(game); await Promise.all(pages.map((p) => tap(p, `vote-card-${game}`))); }
   await round(mode); await Promise.all(pages.map((p) => tap(p, `vote-card-${mode}`)));
-  if (pages.length > 2) { await round(finish); await Promise.all(pages.map((p) => tap(p, `vote-card-${finish}`))); }
+  if (pages.length > 2 || await T(pages[0], 'bot').count()) { await round(finish); await Promise.all(pages.map((p) => tap(p, `vote-card-${finish}`))); }
   await until(async () => (await Promise.all(pages.map(hand))).every((h) => h.length), '所有人拿到手牌');
+  await Promise.all(pages.map(async (p) => { await T(p, 'intro').waitFor({ timeout: 1500 }).catch(() => {}); if (await see(p, 'intro')) await tap(p, 'intro').catch(() => {}); })); // 跳過登場
 }
 async function finish(list, max = 600) {
   for (let n = 0; n < max && !await see(list[0], 'rematch'); n++) {
@@ -86,7 +87,7 @@ async function finish(list, max = 600) {
   }
   await until(() => see(list[0], 'rematch'), '結算', 8000);
 }
-const select = (p, card) => p.locator(`[data-testid="hand-card"][data-card="${card}"]`).tap({ position: { x: 8, y: 30 }, timeout: 3000 });
+const select = (p, card) => p.locator(`[data-testid="hand-card"][data-card="${card}"]`).tap({ position: { x: 8, y: 30 }, timeout: 8000 });
 
 const exe = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find(existsSync);
 let mq;
@@ -235,6 +236,48 @@ try {
     await leave(h); await shot('host-dialog'); await tap(h, 'end-game'); await until(async () => /房主結束了這局/.test(await a.innerText('.lb-hint')) && await see(h, 'start-game'), '回等候室');
     const late = await phone(); await enter(late, names[4], pages.code); await inRoom(h, names[4]); pages.push(late); await startGame('bluff', 'classic'); await sleep(500);
     for (const p of pages) { await leave(p); await tap(p, 'quit-game'); } await until(async () => /作廢/.test(await late.innerText('.lb-hint')), '全員退出回等候室'); await tap(h, 'start-game'); await round('bluff'); await leave(h); await tap(h, 'cancel-vote'); await until(async () => /取消了投票/.test(await a.innerText('.lb-hint')), '取消投票');
+  });
+  const FAST = `${DIRECT}&botpace=0.05`, tags = (p) => p.locator('[data-testid=bot]').count(), quick = (p) => p.emulateMedia({ reducedMotion: 'reduce' });
+  await step('ai', '單人練習：不連網，大老二與吹牛各打完一局；重新整理接回、換玩法', async () => {
+    const p = await phone(); pages = [p]; const out = []; p.on('request', (r) => { const u = r.url(); if (!u.startsWith(BASE) && !/^(data|blob):/.test(u)) out.push(u); }); p.on('websocket', (w) => { if (!w.url().includes(`:${PORT}`)) out.push(w.url()); });
+    await p.goto(`${BASE}?botpace=0.05`); await T(p, 'name').fill(names[0]); await tap(p, 'practice'); await tap(p, 'pr-bots-3'); await shot('practice'); await tap(p, 'practice-start'); await until(async () => (await hand(p)).length === 13, '發 13 張'); assert.equal(await tags(p), 3); await sleep(2600); await shot('practice-table'); await quick(p);
+    const before = await hand(p); await p.reload(); await until(async () => (await hand(p)).length > 0 && (await hand(p)).every((c) => before.includes(c)), '重新整理後接回'); await finish([p]); await until(() => T(p, 'result').isVisible(), '結算'); await shot('practice-over'); assert.ok(!await see(p, 'to-lobby') && !await see(p, 'invite'));
+    await tap(p, 'practice-change'); await tap(p, 'pr-game-bluff'); await tap(p, 'pr-level-hard'); await tap(p, 'pr-bots-2'); await tap(p, 'practice-start'); await until(async () => await p.locator('.seat').count() === 3 && (await hand(p)).length > 9, '換成吹牛'); await over([p], bluffOnce); await shot('practice-bluff-over'); await tap(p, 'rematch'); await until(async () => (await hand(p)).length > 9, '再來一局');
+    await p.locator('.bar button', { hasText: '離開' }).tap(); await tap(p, 'leave-yes'); await until(() => see(p, 'practice'), '回首頁'); await tap(p, 'practice'); await until(() => see(p, 'practice-resume'), '可以接著打'); assert.deepEqual(out, []);
+  });
+  await step('ai', '2 真人＋2 電腦：加入、調難度、投票不等電腦、打完再來一局', async () => {
+    const [h, a] = await table(2, FAST); for (const l of ['normal', 'hard', 'easy']) { await tap(h, 'add-bot'); if (l === 'normal') await shot('ai-pick'); await tap(h, `bot-${l}`); } await until(async () => await tags(a) === 3, '玩家也看得到電腦'); assert.equal(await T(a, 'add-bot').count(), 0); await shot('ai-lobby');
+    await tap(h, 'members'); const rows = h.locator('.members li'); await rows.nth(2).locator('.lv').tap(); await until(async () => /困難/.test(await a.locator('.seat [data-testid=bot]').first().innerText()), '難度改了'); const row = rows.nth(4).locator('button').last(); await row.tap(); await row.tap(); await until(async () => await tags(a) === 2, '移除一個'); await shot('ai-members'); await h.locator('#dialog button', { hasText: '關閉' }).tap();
+    await startGame('bigtwo', 'classic', '', 'last'); await sleep(3000); await shot('ai-table'); assert.equal(await h.locator('.seat').count(), 4); for (const p of pages) await quick(p); await over([h, a], two); await until(() => T(a, 'result').isVisible(), '玩家也看到結算'); await tap(h, 'rematch'); await until(async () => (await hand(a)).length > 5, '再來一局');
+  });
+  await step('ai', '真人取代電腦：牌局中進房，下一局坐進電腦的位子', async () => {
+    const [h, a] = await table(2, FAST); for (const l of ['easy', 'easy']) { await tap(h, 'add-bot'); await tap(h, `bot-${l}`); } await until(async () => await tags(a) === 2, '兩個電腦'); await startGame('bigtwo', 'classic'); for (const p of pages) await quick(p);
+    const late = await phone(); await enter(late, names[4], pages.code, FAST); await until(async () => /打完就換你/.test(await late.innerText('body')), '晚到的人先等'); await finish([h, a]); await tap(h, 'rematch'); await until(async () => (await hand(late)).length === 13, '新朋友入座'); assert.equal(await tags(h), 1); assert.equal(await h.locator('.seat').count(), 4); pages.push(late); await shot('ai-replaced');
+  });
+  for (const [line, q] of [['直連', DIRECT], ['備援', RELAY]]) await step('photo', `${line}：上傳頭像，另兩台看得到；重新整理後還在；隱藏與移除`, async () => {
+    const [h, a, b] = await table(3, q), pid = Number(await a.locator('.seat.me').getAttribute('data-pid')), src = (p, who = pid) => p.locator(`.seat .avatar[data-face="${who}"] .photo`).getAttribute('src', { timeout: 200 }).catch(() => null), pic = (p, n) => p.screenshot({ path: `${SHOTS}/photo-${line}-${n}.png` });
+    // 測試圖：左上紅、右上綠、下半藍，中間一張臉；JPEG 前面塞一段假的 EXIF 位置資訊
+    const file = async (w, H, tint) => { const s = await a.evaluate(([w, H, tint]) => { const c = document.createElement('canvas'); c.width = w; c.height = H; const g = c.getContext('2d'); g.fillStyle = tint; g.fillRect(0, 0, w, H); g.fillStyle = '#ffe0bd'; g.beginPath(); g.arc(w / 2, H / 2, H * .3, 0, 7); g.fill(); g.fillStyle = '#222'; for (const d of [-1, 1]) { g.beginPath(); g.arc(w / 2 + d * H * .1, H * .45, H * .03, 0, 7); g.fill(); } for (let i = 0; i < 3000; i++) { g.fillStyle = `hsl(${i % 360} 80% 60%)`; g.fillRect((i * 97) % w, (i * 61) % (H * .18), 6, 6); } return c.toDataURL('image/jpeg', .9).split(',')[1]; }, [w, H, tint]); const x = Buffer.from(s, 'base64'), e = Buffer.from('Exif\0\0GPS 24.75N 121.75E'), l = Buffer.alloc(2); l.writeUInt16BE(e.length + 2); return { name: 'me.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([x.subarray(0, 2), Buffer.from([0xff, 0xe1]), l, e, x.subarray(2)]) }; };
+    await a.locator('.seat.me .pose').tap(); await until(() => see(a, 'photo-pick'), '頭像選單'); await T(a, 'photo-pick-file').setInputFiles({ name: 'IMG_1.HEIC', mimeType: 'image/heic', buffer: Buffer.from('not a picture') }); await until(async () => /HEIC/.test(await a.locator('.ph-err').innerText()), 'HEIC 的說明'); await pic(a, 'menu');
+    await T(a, 'photo-pick-file').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('broken') }); await until(async () => /打不開/.test(await a.locator('.ph-err').innerText()), '壞檔的說明');
+    await T(a, 'photo-pick-file').setInputFiles(await file(1600, 1200, '#2b7de9')); await until(() => see(a, 'photo-save'), '裁切畫面'); const r = await T(a, 'photo-crop').boundingBox(); await a.mouse.move(r.x + 140, r.y + 140); await a.mouse.down(); await a.mouse.move(r.x + 110, r.y + 130, { steps: 4 }); await a.mouse.up(); await T(a, 'photo-zoom').fill('1.4'); await sleep(150); await pic(a, 'crop'); await tap(a, 'photo-save');
+    const mine = await until(() => src(a), '自己看到'); assert.match(mine, /^data:image\/(webp|jpeg);base64,/); const bytes = Buffer.from(mine.split(',')[1], 'base64'); assert.ok(bytes.length <= 18432, `${bytes.length} 位元組`); assert.ok(!bytes.includes('Exif') && !bytes.includes('GPS'));
+    for (const p of [h, b]) await until(async () => await src(p) === mine, '另外兩台看到同一張'); assert.equal(await h.evaluate(() => [...document.querySelectorAll('.photo')].every((i) => i.complete && i.naturalWidth === 256)), true); await shot(`photo-${line}-lobby`);
+    await b.reload(); await until(async () => await src(b) === mine, '看的人重新整理後補得到', 30000); await a.reload(); await until(async () => await src(a) === mine, '自己重新整理後還在', 30000);
+    await h.reload(); await until(async () => await src(h) === mine, '房主重新整理後補得到', 45000); await until(async () => !await b.locator('.status').count() && await src(b) === mine, '玩家那邊沒有掉', 30000);
+    const late = await phone(); await enter(late, names[3], pages.code, q); await inRoom(late, names[1]); await until(async () => await src(late) === mine, '新進房的人拿得到'); await late.locator('.bar button', { hasText: '離開' }).tap(); await tap(late, 'leave-yes'); await sleep(300);
+    // 隱藏只影響自己
+    await b.locator(`.seat[data-pid="${pid}"] .pose`).tap(); await until(() => see(b, 'photo-hide'), '隱藏按鈕'); await pic(b, 'other'); await tap(b, 'photo-hide'); await until(async () => await src(b) === null, '改回小人'); assert.equal(await src(h), mine);
+    await b.locator(`.seat[data-pid="${pid}"] .pose`).tap(); await tap(b, 'photo-hide'); await until(async () => await src(b) === mine, '再顯示'); await until(async () => await h.locator('.seat').count() === 3, '晚到的人離開', 15000);
+    // 投票、牌桌、結算都換成照片
+    if (line === '直連') {
+      await tap(h, 'start-game'); await round('bluff'); await tap(a, 'vote-card-bigtwo'); await until(() => h.locator('.vt-token .photo').count(), '籌碼上是照片'); await sleep(600); await pic(h, 'vote'); await tap(h, 'vote-card-bigtwo'); await tap(b, 'vote-card-bigtwo'); await round('classic'); for (const p of pages) await tap(p, 'vote-card-classic'); await round('first'); for (const p of pages) await tap(p, 'vote-card-first');
+      await until(async () => (await Promise.all(pages.map(hand))).every((x) => x.length), '發牌'); await sleep(6500); for (let k = 0; k < 40 && !await h.locator('.call .photo').count(); k++) { for (const p of pages) if (await see(p, 'hint')) { await tap(p, 'hint').catch(() => {}); await (await see(p, 'play') ? tap(p, 'play') : tap(p, 'pass')).catch(() => {}); await until(() => h.locator('.call .photo').count(), '字幕', 500).catch(() => {}); if (await h.locator('.call .photo').count()) break; } }
+      assert.ok(await h.locator('.call .photo').count(), '字幕上有照片'); await sleep(150); await pic(h, 'callout'); await finish(pages); await sleep(2500); assert.equal(await h.locator('.over tbody .photo').count(), 1); await shot('photo-result');
+    }
+    // 結算面板蓋著座位：從「換造型」移除
+    if (line === '備援') { await a.locator('.seat.me .pose').tap(); await tap(a, 'photo-remove'); } else { await a.evaluate(() => document.querySelector('.seat.me .pose').click()); await tap(a, 'face-card'); await until(() => see(a, 'tab-look'), '名片'); await tap(a, 'tab-look'); const off = a.locator('.ph-row [data-testid=photo-remove]'); await until(() => off.isVisible(), '頭像區'); await sleep(500); await pic(a, 'look'); await off.tap(); await until(async () => !await a.locator('.ph-row .photo').count(), '頭像區變回小人'); }
+    for (const p of pages) await until(async () => !await p.locator('.photo').count(), '大家都看到小人'); await a.reload(); await until(async () => await a.locator('.seat').count() === 3, '接回', 30000); assert.equal(await a.locator('.photo').count(), 0);
   });
   await step('game', '再來一局、代打', async () => {
     const [h, a] = await table(2); await startGame('bigtwo', 'classic'); await finish([h, a]); await tap(h, 'rematch');

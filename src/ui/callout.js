@@ -4,9 +4,9 @@ import { reduced, lite, mid } from './motion.js';
 const TIER = { single: 1, pair: 1, triple: 2, ministraight: 2, twopair: 2, straight: 3, flush: 3, fullhouse: 4, quads: 5, straightflush: 6 };
 export const comboTier = type => TIER[type] || 1;
 const TINT = { 4: ['#ff8fe0', '#fff', '#c65bff'], 5: ['#ffcf4a', '#ff7a1f', '#ff3b1f', '#fff3c0'], 6: ['#7df9ff', '#ff8af4', '#fff27a', '#8dff9e', '#fff'] };
-export function callout(layer, desk, { tier, who, verb, text, box, els = [], ids = [], delay = 0, medal = false }) {
+export function callout(layer, desk, { tier, who, verb, text, face, box, els = [], ids = [], delay = 0, medal = false }) {
   const tint = medal ? ['#fff3c0', '#ffd76a', '#e5a93c', '#fff'] : TINT[tier], calm = reduced() || lite(), less = mid(), ms = callout.time[tier], runs = [], q = c => el.querySelector(c);
-  const el = h('div', { class: `call t${tier}${medal ? ' medal' : ''}`, tid: medal ? 'medal' : 'callout' }, h('div', { class: 'call-at' }, h('i', { class: 'ring' }), h('div', { class: 'band' }, h('i', {})), h('p', {}, h('span', { class: 'who' }, `${who}${verb}${medal ? '' : ' '}`), h('strong', {}, `${text}！`))));
+  const el = h('div', { class: `call t${tier}${medal ? ' medal' : ''}`, tid: medal ? 'medal' : 'callout' }, h('div', { class: 'call-at' }, h('i', { class: 'ring' }), h('div', { class: 'band' }, h('i', {})), h('p', {}, h('span', { class: 'who' }, face, `${who}${verb}${medal ? '' : ' '}`), h('strong', {}, `${text}！`))));
   // 光暈和壓暗墊在牌的下面，牌面才不會被染色
   const under = h('div', { class: `call under t${tier}${medal ? ' medal' : ''}` }, h('i', { class: 'veil' }), h('div', { class: 'call-at' }, h('i', { class: 'halo' })));
   q('.call-at').style.transform = `translate(${box.x}px,${box.y}px)`; under.lastChild.style.transform = `translate(${box.cards.x}px,${box.cards.y}px)`;

@@ -2,6 +2,8 @@ import { h, mount } from './dom.js';
 import { showGuide } from './rules.js';
 import { card } from './cards.js';
 import { AVATARS, avatar } from './avatars.js';
+import { accountLink, myCard, openLeaderboard } from '../career.js';
+import { openPractice } from './practice.js';
 import './table.css';
 export function renderHome(app) {
   const name = h('input', { tid: 'name', id: 'name', maxlength: '10', autocomplete: 'nickname', placeholder: '例如：阿明', value: app.name });
@@ -14,9 +16,10 @@ export function renderHome(app) {
     h('p', { class: 'note' }, '房主的裝置會負責發牌，技術上房主能看到所有牌，請由信任的人開房。'));
   mount(h('main', { class: 'home' },
     h('div', { class: 'scene' }, h('div', { class: 'crew' }, AVATARS.slice(1, 6).map(a => avatar(a.id))), h('h1', {}, '來一桌'), h('div', { class: 'deal' }, ['3C', '7D', 'JS', 'AH', '2S'].map((c, i) => { const el = card(c), x = i - 2; el.style.setProperty('--r', `${x * 9}deg`); el.style.setProperty('--y', `${x * x * 5}px`); return el; }))),
-    h('div', { class: 'entry' },
+    h('div', { class: 'entry' }, myCard(),
       h('p', { class: 'lead' }, '和朋友玩大老二或吹牛。開房、傳連結，規則由全桌投票決定。'),
-      h('label', { for: 'name' }, '你的名字'), name,
+      h('div', { class: 'name-row' }, h('label', { for: 'name' }, '你的名字', h('small', { class: 'hint' }, '會上排行榜，建議用綽號')), accountLink()), name,
       app.wanted ? [join, make] : [make, join],
+      h('div', { class: 'row side' }, h('button', { tid: 'practice', onclick: () => { if (name.value.trim()) app.takeName(name.value); openPractice(app); } }, '單人練習'), h('button', { tid: 'leaderboard', onclick: () => openLeaderboard(app) }, '排行榜')),
       h('button', { class: 'plain', onclick: () => showGuide(app.engines) }, '先看規則說明'))));
 }

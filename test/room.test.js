@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, cleanAction, GRACE_MS, NUDGE_MS, ROUND_MS, EARLY_MS, REVEAL_MS, SEAT_MS, PROXY_MS, BACK_MS, EASE_MS, AVATARS } from '../src/room.js';
+import { Room, cleanAction, cleanProfile, cleanTicket, GRACE_MS, NUDGE_MS, ROUND_MS, EARLY_MS, REVEAL_MS, SEAT_MS, PROXY_MS, BACK_MS, EASE_MS, AVATARS } from '../src/room.js';
 import { Outbox, Receipts, RETRY_MS, MAX_TRIES } from '../src/outbox.js';
 import bigtwo from '../src/engine/bigtwo.js';
 import bluff from '../src/engine/bluff.js';
@@ -247,4 +247,87 @@ test('房主結束這局：不計分，累計回到上一局；投票中可取�
   const r = setup(3), t = toDeal(r); r.act(1, { type: 'play', cards: ['3C'] }, t); r.d.state.over = true; assert.ok(r.rematch(1, t).ok); assert.equal(r.endGame(2).ok, false); assert.ok(r.endGame(1).ok);
   assert.deepEqual([r.d.phase, r.d.notice], ['lobby', '房主結束了這局']); assert.equal(r.endGame(1).ok, false); add(r, 4, t); const u = toDeal(r, t); assert.deepEqual(r.d.state.prev, { winner: 0, scores: [3, -3, 0, 0] }); assert.ok(u > t);
   const q = setup(2); q.start(1, 0); assert.equal(q.cancelVote(2).ok, false); assert.ok(q.cancelVote(1).ok); assert.equal(q.lobbyFor(2, 0).phase, 'lobby'); assert.equal(q.tick(100), null); assert.ok(q.start(1, 200).ok);
+});
+
+// ---- 局終報告、票券與名片 ----
+const finishAll = (r, t) => { let now = t; for (let k = 0; k < 9000 && r.d.phase === 'playing'; k++) { r.tick(now += 3000); const s = r.d.state, i = s?.turn, m = r.d.phase === 'playing' && r.member(r.d.seats[i]); if (m && !m.bot && !s.window) r.apply(i, r.byId[r.d.game].autoAct(s, i), now); } return now; };
+test('局終報告：每局恰好一次，重新載入不重複，作廢不送；票券不廣播', () => {
+  for (const game of ['bigtwo', 'bluff']) {
+    const got = [], open = (saved, now = 0) => new Room({ engines: [bigtwo, bluff], code: 'ABCDEF', now, saved, onOver: x => { got.push(x); throw new Error('接收端出錯也不影響牌局'); } });
+    const error = console.error; console.error = () => {};
+    try {
+      let r = open(); for (const i of [1, 2, 3]) r.join(tok(i), 'P' + i, 0, { ticket: 'ticket.' + i, profile: { level: i, avatar: 'a5', evil: { a: 'x\u202e' + 'y'.repeat(200) } } });
+      assert.equal(r.join(tok(1), 'P1', 0, { ticket: 'ticket.1', profile: { level: 1 } }).back, true); let t = toDeal(r, 0, game, 'classic', 'last');
+      const l = JSON.stringify(r.lobbyFor(2, t)); assert.ok(!l.includes('ticket')); assert.equal(r.lobbyFor(2, t).members[1].profile.level, 2); assert.equal(r.member(2).avatar, 'a5'); assert.equal(r.member(2).profile.evil.a.length, 80);
+      r = open(r.serialize(), t); for (const i of [1, 2, 3]) add(r, i, t); r.quitGame(3, t); t = finishAll(r, t); assert.equal(r.d.phase, 'over'); assert.equal(got.length, 1);
+      const x = got[0]; assert.match(x.gameId, /^[0-9a-f]{24}$/); assert.deepEqual([x.game, x.mode, x.finish, x.practice], [game, 'classic', 'last', false]);
+      assert.deepEqual(x.players.map(p => [p.pid, p.ticket, p.bot, p.quit]), [1, 2, 3].map(i => [i, 'ticket.' + i, null, i === 3])); assert.deepEqual(x.players.map(p => p.rank).sort(), [1, 2, 3]); assert.equal(x.players.find(p => p.rank === 1).win, true);
+      for (const p of x.players) { assert.equal(p.delta, 4 - 2 * p.rank); assert.equal(typeof p.stats.left, 'number'); assert.ok(p.stats.topTier >= 0); }
+      r = open(r.serialize(), t); r.tick(t); assert.equal(got.length, 1); add(r, 1, t); add(r, 2, t); add(r, 3, t); assert.ok(r.rematch(1, t).ok); assert.ok(r.endGame(1).ok); assert.equal(got.length, 1);
+      r = open(r.serialize(), t); for (const i of [1, 2, 3]) add(r, i, t); t = toDeal(r, t, game, 'classic'); finishAll(r, t); assert.equal(got.length, 2); assert.notEqual(got[1].gameId, got[0].gameId);
+    } finally { console.error = error; }
+  }
+});
+test('票券與名片：格式不對就當作沒有', () => {
+  assert.equal(cleanTicket('a b'), null); assert.equal(cleanTicket('x'.repeat(3000)), null); assert.equal(cleanTicket('abc.DEF-_'), 'abc.DEF-_'); assert.equal(cleanProfile([1]), null); assert.equal(cleanProfile({ a: 'x'.repeat(3000) }), null);
+  assert.deepEqual(cleanProfile(JSON.parse('{"a":1,"__proto__":{"x":1},"b":[1,{"c":"d"}],"壞":1}')), { a: 1, b: [1, { c: 'd' }] });
+});
+// ---- 電腦玩家 ----
+const withBots = (humans, bots, level = 'normal', opt = {}) => { const r = new Room({ engines: [bigtwo, bluff], code: 'ABCDEF', now: 0, rng: opt.rng, ...opt }); for (let i = 1; i <= humans; i++) add(r, i); for (let i = 0; i < bots; i++) assert.ok(r.addBot(1, level).ok); return r; };
+const V2 = (r, t) => r.lobbyFor(1, t).vote;
+function vote2(r, t, game, mode = 'classic', finish = 'first') {
+  assert.ok(r.start(1, t).ok); for (const [k, x] of [['game', game], ['mode', mode], ['finish', finish]]) { if (V2(r, t)?.kind !== k) continue; for (const m of r.d.members) if (!m.bot && m.connected) assert.ok(r.vote(m.pid, x, t).ok, x); r.tick(t += EARLY_MS); assert.deepEqual(V2(r, t).result.void, []); r.tick(t += REVEAL_MS); }
+  assert.equal(r.d.phase, 'playing'); return t;
+}
+test('加入、移除、調難度：只有房主、只在牌局外；電腦最多補到 8 人', () => {
+  const r = withBots(2, 2); assert.equal(r.addBot(2, 'easy').ok, false); assert.equal(r.addBot(1, 'god').ok, false); assert.deepEqual(r.lobbyFor(2, 0).members.map(m => m.bot), [null, null, 'normal', 'normal']); assert.ok(!JSON.stringify(r.lobbyFor(2, 0)).includes('bot-'));
+  assert.equal(new Set(r.d.members.map(m => m.name)).size, 4); assert.equal(new Set(r.d.members.map(m => m.avatar)).size, 4); assert.ok(r.setBot(1, 3, 'hard').ok); assert.equal(r.setBot(1, 2, 'hard').ok, false); assert.equal(r.setBot(2, 3, 'easy').ok, false);
+  assert.equal(r.kick(2, 3).ok, false); assert.ok(r.kick(1, 3).ok); assert.equal(r.d.members.length, 3); assert.equal(r.d.banned.length, 0); for (let k = 0; k < 5; k++) assert.ok(r.addBot(1, 'easy').ok); assert.match(r.addBot(1, 'easy').error, /最多 8 人/);
+  const bot = r.d.members.find(m => m.bot).name; r.join(tok(40), bot, 0); assert.equal(r.d.members.at(-1).name, bot); assert.equal(new Set(r.d.members.map(m => m.name)).size, r.d.members.length); // 名字讓給真人
+  const one = withBots(1, 1); vote2(one, 0, 'bigtwo'); assert.equal(one.addBot(1, 'easy').ok, false); assert.equal(one.kick(1, 2).ok, false); assert.equal(one.setBot(1, 2, 'easy').ok, false);
+});
+test('電腦不投票、不算廢票，不影響提早收尾；一個真人加電腦就能開始', () => {
+  const r = withBots(1, 3); assert.equal(r.startError(), null); r.start(1, 0); assert.equal(V2(r, 0).remaining, ROUND_MS); r.vote(1, 'bluff', 10); assert.equal(V2(r, 10).remaining, EARLY_MS);
+  const q = withBots(2, 2); q.start(1, 0); q.vote(1, 'bluff', 0); q.tick(ROUND_MS); assert.deepEqual(V2(q, ROUND_MS).result.void, [2]); assert.equal(q.vote(3, 'bluff', 0).ok, false);
+});
+test('房主重新整理時，有電腦湊人數也會等真人接回才揭曉', () => {
+  const r = withBots(2, 2); r.start(1, 0); r.vote(1, 'bluff', 100); const b = new Room({ engines: [bigtwo, bluff], saved: r.serialize(), now: 1000 }); add(b, 1, 1000); assert.ok(b.d.members.filter(m => m.bot).every(m => m.connected));
+  assert.equal(b.tick(ROUND_MS + 500), null); assert.equal(V2(b, ROUND_MS + 500).result, null); add(b, 2, 12000); assert.ok(b.vote(2, 'bluff', 12100).ok); b.tick(13200); assert.equal(V2(b, 13200).result.id, 'bluff');
+});
+test('兩真人兩電腦：兩個遊戲、三種難度都打得完，出手與質疑有自然的時間', () => {
+  for (const [game, level] of [['bigtwo', 'easy'], ['bigtwo', 'hard'], ['bluff', 'normal']]) {
+    let k = 7; const rng = () => (k = (k * 48271) % 2147483647) / 2147483647, r = withBots(2, 2, level, { rng }); let now = vote2(r, 0, game, 'joker' , 'last'), since = now, first = true; const moves = [];
+    for (let n = 0; n < 60000 && r.d.phase === 'playing'; n++) {
+      now += 250; const s = r.d.state, spot = r.spot, x = r.tick(now); if (x && r.d.phase === 'playing') { const e = x.events[0]; if (e.type === 'play' && r.member(r.d.seats[e.player]).bot && !first) moves.push(now - since); first = false; }
+      const t = r.d.state; if (r.d.phase === 'playing') for (const p of [1, 2]) { const i = r.seatOf(p); if (t.window ? r.byId[game].view(t, i).canChallenge : t.turn === i) r.act(p, r.byId[game].autoAct(t, i), now); } if (r.spot !== spot) since = now; void s;
+    }
+    assert.equal(r.d.phase, 'over'); assert.ok(moves.every(ms => ms >= 700), JSON.stringify(moves.slice(0, 9))); assert.ok(r.rematch(1, now).ok); assert.equal(r.d.seats.length, 4);
+  }
+});
+test('質疑窗：真人都表態、只剩電腦時很快結束，不用等 8 秒', () => {
+  const r = withBots(2, 4, 'easy', { rng: () => .999 }); const t = vote2(r, 0, 'bluff'); r.d.state = { ...r.d.state, turn: 0, leader: 0, hands: r.d.state.hands.map(h => h.filter(c => c[0] !== 'X')) }; r.d.step++;
+  const c = r.d.state.hands[0][0]; assert.ok(r.act(1, { type: 'play', cards: [c], claim: c[0] }, t).ok); let now = t; for (let k = 0; k < 4; k++) r.tick(now += 100); assert.ok(r.d.state.window); assert.ok(r.act(2, { type: 'trust' }, now).ok); const from = now;
+  while (r.d.state.window && now < from + 9000) r.tick(now += 50); assert.ok(now - from < 1500, `等了 ${now - from}`);
+});
+test('真人進來就取代最後加入的電腦；真人走了電腦補回來', () => {
+  const r = withBots(3, 1); let t = vote2(r, 0, 'bigtwo'); assert.deepEqual(r.d.seats, [1, 2, 3, 4]); add(r, 9, t); r.d.phase = 'over'; r.d.state = { ...r.d.state, phase: 'over', result: { winner: 0, delta: [3, -1, -1, -1], scores: [3, -1, -1, -1], hands: [[], [], [], []] } };
+  const pid = r.d.members.at(-1).pid; assert.ok(r.rematch(1, t).ok); assert.deepEqual(r.d.seats, [1, 2, 3, pid]); assert.ok(r.member(4).bot); r.d.phase = 'over'; r.d.state.phase = 'over'; r.leave(pid); assert.ok(r.rematch(1, t).ok); assert.ok(r.d.seats.includes(4));
+  const q = withBots(2, 6); for (let i = 20; i < 25; i++) assert.ok(add(q, i).ok); assert.equal(q.d.members.length, 12); q.start(1, 0); assert.equal(V2(q, 0).kind, 'mode'); // 7 個真人，只能玩吹牛
+  const s = withBots(2, 6); s.start(1, 0); assert.deepEqual(V2(s, 0).options.map(o => o.off), ['', '']); // 電腦太多不擋大老二，只是少坐幾個
+});
+test('真人全部退出就作廢，電腦不算真人；報告標出電腦難度', () => {
+  const got = [], r = withBots(2, 2, 'hard', { onOver: x => got.push(x) }), t = vote2(r, 0, 'bigtwo'); r.quitGame(1, t); assert.equal(r.d.phase, 'playing'); r.quitGame(2, t); assert.equal(r.d.phase, 'lobby'); assert.equal(got.length, 0); assert.equal(r.d.members.length, 4);
+  const u = vote2(r, t, 'bigtwo'); finishAll(r, u); assert.deepEqual(got[0].players.map(p => p.bot), [null, null, 'hard', 'hard']); assert.equal(got[0].ranked, true);
+});
+test('思考到一半局面變了：結果作廢，不會套到新的局面；算不出來就用保守的走法', () => {
+  const jobs = [], r = withBots(1, 2, 'hard', { brain: (job, done) => jobs.push({ job, done }) }); let t = vote2(r, 0, 'bigtwo') + 20000; const bot = r.d.seats.findIndex(p => r.member(p).bot); r.d.state = { ...r.d.state, turn: bot, mustInclude: null }; r.d.step++;
+  r.tick(t); const old = jobs.at(-1); assert.ok(old.job.alive()); assert.ok(r.apply(bot, { type: 'play', cards: [r.d.state.hands[bot][0]] }, t).ok); assert.equal(old.job.alive(), false); const before = JSON.stringify(r.d.state); old.done({ type: 'play', cards: ['2S'] }); r.tick(t += 100); assert.equal(JSON.stringify(r.d.state), before);
+  const next = r.d.state.turn; if (r.member(r.d.seats[next]).bot) { jobs.at(-1).done(null); r.tick(t += 5000); assert.notEqual(r.d.state.turn, next); }
+});
+test('單人練習：直接發牌、可換設定、報告標示練習；重新載入接著打', () => {
+  const got = [], r = new Room({ engines: [bigtwo, bluff], code: 'P-1', practice: true, onOver: x => got.push(x) }); r.join('practice-self-00', '我', 0);
+  assert.equal(r.startPractice(1, { game: '__proto__', mode: 'x', level: 'easy', bots: 1 }, 0).ok, false); assert.ok(r.startPractice(1, { game: 'bluff', mode: 'classic', level: 'easy', bots: 5, finish: 'last' }, 0).ok); assert.deepEqual([r.d.seats.length, r.d.rules.finish, r.lobbyFor(1, 0).practice], [6, 'last', true]);
+  assert.ok(r.startPractice(1, { game: 'bigtwo', mode: 'joker', level: 'hard', bots: 9 }, 0).ok); assert.deepEqual([r.d.seats.length, r.d.game, r.d.roundNo], [4, 'bigtwo', 2]); assert.ok(r.d.members.slice(1).every(m => m.bot === 'hard'));
+  const b = new Room({ engines: [bigtwo, bluff], saved: r.serialize(), practice: true, now: 10, onOver: x => got.push(x) }); b.join('practice-self-00', '我', 10); assert.ok(b.viewFor(1, 10).view.hand.length); finishAll(b, 10); assert.equal(got.length, 1); assert.equal(got[0].practice, true); assert.ok(b.rematch(1, 1e6).ok);
+  assert.equal(withBots(1, 1).startPractice(1, { game: 'bluff', mode: 'classic', level: 'easy', bots: 1 }, 0).ok, false);
 });

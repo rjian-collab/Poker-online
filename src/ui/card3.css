@@ -1,0 +1,77 @@
+/* 玩家名片。大名片的尺寸單位是 --u（寬度的 1%），比例 320:474；橫式用 --bh（高度）。
+   兩款名片框（.st-ab、.st-ac）共用同一套材質：雲母底（模糊放大的名片圖）加毛玻璃與細顆粒，框邊透出圖的顏色。
+   --img、--bg 由 card3.js 依名片上的圖設定；凹角路徑（--clip 等）依實際大小計算。模糊與光暈都不做動畫。 */
+.c3{--sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;position:relative;font-family:var(--sans);line-height:1.2;text-align:left;text-shadow:none;user-select:none;-webkit-user-select:none;color:#1d1e1c}
+.c3 i{font-style:normal}.c3 img{display:block;max-width:none;pointer-events:none}.c3 svg{display:block}
+/* ---- 框的各層 ---- */
+.cf{--rad:14px;--ref:1;--mut:#5f625c;--rule:#282d2321;isolation:isolate}
+.c3 .cf-halo,.c3 .cf-glow,.c3 .cf-glass,.c3 .cf-rim,.c3 .cf-l1,.c3 .cf-l2,.cf>.cf-gold{position:absolute;display:block;pointer-events:none}
+.cf-img{display:block;background:var(--img) center/cover no-repeat,var(--bg)}
+.c3 .cf-halo{inset:-4px;z-index:-1;border-radius:calc(var(--rad) + 4px);filter:blur(var(--soft,12px)) saturate(2) brightness(1.2);opacity:.55}
+.c3 .cf-glow{inset:0;z-index:-1}.c3 .cf-glow.g2{filter:blur(var(--soft,12px));opacity:.55}.c3 .cf-glow.g1{filter:blur(calc(var(--soft,12px)/3));opacity:.75}
+.cf-cut{position:absolute;inset:-3px;display:block;overflow:hidden;clip-path:var(--halo)}.cf-cut>.cf-img{position:absolute;inset:-20px;filter:blur(20px) saturate(2.2) brightness(1.2)}
+.c3 .cf-glass{inset:0;z-index:-1;overflow:hidden;border-radius:var(--rad);background:#f8f7f3d1}
+.cf-glass>.cf-mica{position:absolute;inset:-25%;filter:blur(var(--fog,26px)) saturate(1.5);opacity:.24}
+.cf-grain{position:absolute;inset:0;opacity:.3;mix-blend-mode:soft-light;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncG type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncB type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+.c3 .cf-rim{inset:0;overflow:hidden}.cf-rim>.cf-img{position:absolute;inset:-20px;filter:blur(var(--fog,20px)) saturate(2.4) brightness(1.2)}
+.cf-shine{position:absolute;inset:0;display:block;background:linear-gradient(150deg,#fff 0,#ffffff8c 18%,#fff0 45%,#fff0 68%,#ffffffe6 100%)}
+/* AB：圓角、兩圈細線、文字置中 */
+.st-ab .cf-rim{border-radius:var(--rad);padding:2px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.st-ab>.cf-glass{box-shadow:0 calc(18px*var(--ref)) calc(36px*var(--ref)) calc(-12px*var(--ref)) #0006}
+.c3 .cf-l1{inset:var(--line,4px);border:1px solid #30342a66;border-radius:calc(var(--rad) - var(--line,4px) + 1px)}
+.c3 .cf-l2{inset:calc(var(--line,4px)*1.5);border:1px solid #30342a38;border-radius:calc(var(--rad) - var(--line,4px)*1.5 + 1px)}
+/* AC：內凹角、淡金細線、文字靠左 */
+.st-ac>.cf-glass,.st-ac>.cf-rim{clip-path:var(--clip)}.st-ac>.cf-rim{clip-path:var(--ring)}
+.cf>.cf-gold{inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#8d7a4e;stroke-opacity:.8}
+.c3-face.st-ac .c3-pic,.c3.st-ac .c3-pic{clip-path:var(--pclip);border-radius:0;box-shadow:none}
+/* 省電模式：拿掉模糊層 */
+html.lite .c3 .cf-halo,html.lite .c3 .cf-glow,html.lite .cf-mica{display:none}html.lite .cf-rim>.cf-img{filter:none}
+/* ---- 共用零件 ---- */
+.c3-name{display:block;font-weight:700;white-space:nowrap;min-width:0}.c3-name span{display:block}
+.c3-pic{display:block;overflow:hidden;background:#d8d4ca}.c3-pic .avatar{display:block;width:100%;height:100%;border-radius:0;box-shadow:none}.c3-pic .avatar>.photo{border-radius:0}
+.c3-print{display:block}.c3-print .c3-pic{width:100%;height:100%}
+.c3-sub{display:flex;gap:.45em;color:var(--mut,#5f625c);white-space:nowrap}.c3-sub i+i::before{content:"·";margin-right:.45em}
+.st-ab .c3-sub{justify-content:center}
+.c3 .c3-track{display:block;background:var(--rule);overflow:hidden}.c3 .c3-track i{display:block;height:100%;background:#8d7a4e;transform-origin:0 50%}
+.c3 .c3-face dl,.c3 .c3-face dt,.c3 .c3-face dd{margin:0}
+/* ---- 直式大名片 ---- */
+.c3-full{--u:3.2px;width:calc(var(--u)*100);height:calc(var(--u)*148.1);perspective:calc(var(--u)*400);touch-action:pan-y;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.c3-tilt{position:absolute;inset:0;transition:transform .22s ease-out}.c3-full.live .c3-tilt{transition-duration:.06s}
+.c3-face{position:absolute;inset:0;--rad:calc(var(--u)*7.5);--line:calc(var(--u)*2.5);--ref:calc(var(--u)/3.2px);--soft:calc(var(--u)*5.6);--fog:calc(var(--u)*9)}
+.c3-face>.cf-glass{-webkit-backdrop-filter:blur(30px) saturate(1.5);backdrop-filter:blur(30px) saturate(1.5)}
+.c3-face>.c3-in{position:absolute;inset:0;box-sizing:border-box;padding:calc(var(--u)*6.25);display:flex;flex-direction:column}
+.st-ab .c3-in{text-align:center}
+.c3-front .c3-print{width:100%;aspect-ratio:1;flex:none}.c3-front .c3-pic{border-radius:calc(var(--u)*2.5);box-shadow:0 0 0 1px #ffffffb3,0 calc(var(--u)*1.9) calc(var(--u)*5) calc(var(--u)*-2.5) #00000059}
+.c3-front .c3-name{margin-top:calc(var(--u)*4);font-size:min(calc(var(--u)*9.4),calc(var(--u)*82/var(--n)));line-height:1.3}
+.c3-front .c3-name.two{margin-top:calc(var(--u)*2);line-height:1.08;font-size:min(calc(var(--u)*6.4),calc(var(--u)*82/var(--n)))}
+.st-ab .c3-name{letter-spacing:.09em;text-indent:.09em}
+.c3-front .c3-sub{font-size:calc(var(--u)*4.4)}
+.c3-nums{display:grid;grid-template-columns:repeat(3,1fr)}.c3-nums div,.c3-total div{display:flex;flex-direction:column-reverse}
+.c3-front .c3-nums{border-top:1px solid var(--rule);margin-top:calc(var(--u)*3.8)!important;padding-top:calc(var(--u)*3.1)}
+.c3-nums dd{font-size:calc(var(--u)*7.2);font-weight:700;line-height:1.35;font-variant-numeric:tabular-nums}.c3-nums dt{font-size:calc(var(--u)*3.75);color:var(--mut)}
+/* 背面 */
+.c3-face.c3-back>.c3-in{padding:calc(var(--u)*8) calc(var(--u)*7);justify-content:space-between}
+.c3 .c3-back header{position:static;display:block;padding:0;border:0;background:none}.c3-back header b{display:block;font-size:calc(var(--u)*9)}.c3-back header small{display:block;font-size:calc(var(--u)*4.2);color:var(--mut)}.c3-back header .c3-track{height:max(2px,calc(var(--u)*1));margin-top:calc(var(--u)*2.5)}
+.c3-slots{display:flex;gap:calc(var(--u)*2)}.st-ab .c3-slots{justify-content:center}.c3-slots>*{width:calc(var(--u)*11);height:calc(var(--u)*11)}
+.c3-total{display:grid;grid-template-columns:repeat(4,1fr)}.c3-total dd{font-size:calc(var(--u)*7);font-weight:700}.c3-total dt,.c3-back section dt{font-size:calc(var(--u)*3.75);color:var(--mut)}
+.c3-back section{border-top:1px solid var(--rule);padding-top:calc(var(--u)*2.6)}.c3-back h4{font-size:calc(var(--u)*4.4);font-weight:700}
+.c3-back section dl{display:grid;grid-template-columns:repeat(3,1fr);margin-top:calc(var(--u)*1.4)!important}.c3-back section dl div{display:flex;flex-direction:column-reverse}.c3-back section dd{font-size:calc(var(--u)*6.4);font-weight:700}.c3-back p{font-size:calc(var(--u)*3.75);color:var(--mut)}
+/* ---- 橫式 ---- */
+.c3-banner{--bh:76px;--bw:340px;--soft:5px;--fog:14px;--rad:14px;--line:3px;--ref:.35;width:100%;height:var(--bh)}
+.c3-banner>.c3-in{display:flex;align-items:center;box-sizing:border-box;height:100%;gap:calc(var(--bh)*.14);padding:0 calc(var(--bh)*.22) 0 calc(var(--bh)*.16)}
+.c3-banner .c3-pic{flex:none;width:calc(var(--bh)*.72);height:calc(var(--bh)*.72);border-radius:6px}
+.c3-who{flex:1;min-width:0;display:grid;gap:2px;white-space:nowrap;overflow:hidden}.st-ab .c3-who{text-align:center;justify-items:center}
+.c3-banner .c3-name{font-size:min(calc(var(--bh)*.27),calc((var(--bw) - var(--bh)*3.4)/var(--n)))}.c3-banner .c3-name.two{line-height:1.08;font-size:min(calc(var(--bh)*.2),calc((var(--bw) - var(--bh)*3.4)/var(--n)))}
+.c3-banner .c3-sub{font-size:max(11px,calc(var(--bh)*.16));overflow:hidden}
+.c3-end{flex:none;font-size:max(12px,calc(var(--bh)*.19));font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.c3-no{flex:none;width:1.6em;margin-right:-.3em;text-align:center;font-size:max(14px,calc(var(--bh)*.26));font-weight:700;color:var(--mut);font-variant-numeric:tabular-nums}
+/* ---- 勝利 ---- */
+.c3-win{--bh:112px;--bw:330px;--soft:10px;--fog:18px;--rad:16px;--line:4px;--ref:.5;box-sizing:border-box;width:100%;height:var(--bh);margin:12px 0 6px}
+.c3-win>.c3-in{display:flex;align-items:center;box-sizing:border-box;height:100%;gap:12px;padding:0 18px 0 13px}
+.c3-win .c3-print{flex:none;width:calc(var(--bh) - 26px);height:calc(var(--bh) - 26px)}.c3-win .c3-pic{border-radius:8px}
+.win-word{font-size:calc(var(--bh)*.14);font-weight:700;color:#7a672f;letter-spacing:.3em}
+.c3-win .c3-name{font-size:min(calc(var(--bh)*.23),calc((var(--bw) - var(--bh)*1.9)/var(--n)))}.c3-win .c3-name.two{line-height:1.08;font-size:min(calc(var(--bh)*.17),calc((var(--bw) - var(--bh)*1.9)/var(--n)))}
+.c3-win .c3-sub{font-size:calc(var(--bh)*.11)}
+@media(min-width:900px){.c3-win{--bh:124px;--bw:420px}}
+/* 結算面板已經有勝利名片，下面的標題縮小 */
+.over .c3-win+h1{font-size:1.55rem;margin:-2px 0 -6px}

@@ -1,0 +1,13 @@
+/* 電腦玩家：座位小牌、難度按鈕、單人練習設定 */
+.bot-tag{position:absolute;z-index:2;left:50%;bottom:19px;transform:translateX(-50%);padding:2px 6px 3px;border-radius:6px;font:800 .68rem/1.15 var(--face);white-space:nowrap;color:#fff;background:#2f6b57;box-shadow:0 0 0 1px #0009;pointer-events:none}
+.bot-tag.normal{background:#2d5488}.bot-tag.hard{background:#9c2338}.seat.in-game .bot-tag{left:0;transform:none}
+@media(min-width:700px){.bot-tag{font-size:.8rem;bottom:25px}}
+.lb-two>button{padding-inline:8px;white-space:nowrap}
+.levels{display:grid;gap:10px}.levels button{display:grid;gap:3px;justify-items:start;text-align:left;padding:10px 14px;min-height:56px}.levels b{font-size:1.12rem}.levels small{font-size:.88rem;line-height:1.35}
+.members .lv{min-height:44px;padding:4px 10px;font-size:.88rem}
+.pr{display:grid;gap:14px}.pr fieldset{border:0;margin:0;padding:0;min-width:0}.pr legend{font-weight:800;padding:0;margin-bottom:6px}
+.pr .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}.pr .opts.three{grid-template-columns:repeat(3,minmax(0,1fr))}.pr .opts.nums{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}
+.pr label{position:relative;display:grid;align-content:center;justify-items:center;min-height:46px;padding:6px 8px;border-radius:10px;text-align:center;font-weight:800;line-height:1.25;cursor:pointer;background:#fffdf6;box-shadow:inset 0 0 0 1.5px #1d1b1845}
+.pr label small{font-weight:500;font-size:.8rem;color:var(--muted)}.pr input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+.pr label.on{background:#1c5749;color:#fff;box-shadow:inset 0 0 0 2px #e5b95c}.pr label.on small{color:#e6efe9}.pr label:focus-within{outline:3px solid var(--gold);outline-offset:2px}
+.pr .go{position:sticky;bottom:8px;z-index:1;min-height:54px;font-size:1.2rem;width:100%}.pr [hidden]{display:none}

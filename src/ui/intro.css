@@ -1,0 +1,10 @@
+/* 開局登場 */
+.intro{position:fixed;inset:0;z-index:30;overflow:hidden;cursor:pointer;touch-action:none}.in-back{position:absolute;inset:0;background:#0e3a2c}
+.c3.in-tile{position:absolute;--soft:9px;--fog:16px;--rad:16px;--line:4px;--ref:.4}
+.in-tile>.c3-in{box-sizing:border-box;height:100%;display:flex;flex-direction:column;justify-content:center;padding:calc(var(--w)*.075);gap:5px}
+.in-tile .c3-print{flex:none;align-self:center;width:min(100%,calc(var(--h) - 82px));aspect-ratio:1}.in-tile .c3-pic{border-radius:7px}
+.in-tile .c3-who{flex:none}.in-tile .st-ac .c3-who{text-align:left}.in-tile .c3-name{font-size:min(calc(var(--w)*.13),calc(var(--w)*.84/var(--n)))}.in-tile .c3-name.two{line-height:1.08;font-size:min(calc(var(--w)*.09),calc(var(--w)*.84/var(--n)))}
+.in-tile .c3-sub{font-size:clamp(10px,calc(var(--w)*.065),14px)}
+.in-tile.row>.c3-in{flex-direction:row;align-items:center;gap:12px;padding:8px 16px 8px 13px}.in-tile.row .c3-print{width:calc(var(--h) - 26px);height:calc(var(--h) - 26px)}
+.in-tile.row .c3-who{flex:1}.in-tile.row .c3-name{font-size:min(26px,calc((var(--w) - var(--h) - 40px)/var(--n)))}.in-tile.row .c3-name.two{font-size:min(18px,calc((var(--w) - var(--h) - 40px)/var(--n)))}.in-tile.row .c3-sub{font-size:13px}
+.in-skip{position:absolute;right:10px;top:calc(8px + env(safe-area-inset-top));font-size:12px;padding:2px 12px;border-radius:99px;background:#0006;color:#fff}

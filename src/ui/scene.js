@@ -2,7 +2,9 @@ import './table.css';
 import { h, mount, onLeave } from './dom.js';
 import { back } from './cards.js';
 import { avatar } from './avatars.js';
+import { levelText } from './practice.js';
 import { roomBar, statusBar } from './lobby.js';
+import { openSeat } from '../career.js';
 /* 全程同一張牌桌。等候室、投票、牌局、結算都用這個場景，節點不會重建。
    getScene(app) → {
      root    整個畫面（data-phase = lobby|voting|playing|over）
@@ -52,7 +54,7 @@ function place() {
 }
 function makeSeat(pid) {
   const s = { pid, marks: {} };
-  s.li = h('li', { class: 'seat', 'data-pid': String(pid) }, s.pose = h('div', { class: 'pose' }),
+  s.li = h('li', { class: 'seat', 'data-pid': String(pid) }, s.pose = h('div', { class: 'pose', role: 'button', tabindex: '0', 'aria-label': '看名片', onclick: () => openSeat(pid), onkeydown: e => { if (e.key === 'Enter') openSeat(pid); } }),
     s.stack = h('div', { class: 'stack' }, s.backs = h('span', { class: 'backs' }, back(), back(), back()), h('span', { class: 'left' }, s.num = h('span', {}), h('small', {}, '張'))),
     s.name = h('b', {}), s.chips = h('div', { class: 'chips' }));
   return s;
@@ -75,6 +77,7 @@ function update(app) {
     s.li.className = `seat${place && !last ? ' out' : ''}${me ? ' me' : ''}${turn ? ' turn' : ''}${off ? ' off' : ''}${v ? ' in-game' : ''}${m?.quit ? ' quit' : ''}`;
     turn ? s.li.setAttribute('aria-current', 'true') : s.li.removeAttribute('aria-current');
     slot(s.pose, `${m?.avatar}`, () => avatar(m?.avatar, pid));
+    slot(s.tag ??= s.li.insertBefore(h('span', {}), s.name), m?.bot ?? '', () => m?.bot && h('small', { class: `bot-tag ${m.bot}`, tid: 'bot' }, `電腦 ${levelText(m.bot)}`));
     const name = m?.name || `玩家 ${i + 1}`; if (s.name.textContent !== name) s.name.textContent = name;
     if (!v) s.num.textContent = '';
     slot(s.chips, JSON.stringify([place, quit, v?.phase, v && v.dealer === i, off, v?.passed?.[i], !v && pid === l.hostId, !v && m?.ready, s.marks]), () => [

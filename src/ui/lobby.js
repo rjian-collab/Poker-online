@@ -1,8 +1,11 @@
 // 等候室：玩家就坐在桌邊，桌面中央放邀請。節點建一次，之後只更新內容。
 import './vote.css';
-import { h, toast, dialog } from './dom.js';
+import './bots.css';
+import { h, toast, dialog, closeDialog } from './dom.js';
 import { finishText, showGuide } from './rules.js';
 import { getScene } from './scene.js';
+import { LEVELS } from '../ai/index.js';
+import { LEVEL_HELP, levelText, openPractice } from './practice.js';
 import { liteMode, report, setLite } from '../health.js';
 let owner = null; // 分享過房號就不能再換號
 const linkOf = code => { const u = new URL(location.href); u.searchParams.set('room', code); u.hash = ''; return u.href; };
@@ -28,6 +31,7 @@ async function qr(code) {
 export const invite = app => copy(shareLink(app.lobby.code));
 export function roomBar(app) {
   const { code, phase } = app.lobby, plain = (t, f) => h('button', { class: 'plain', onclick: f }, t);
+  if (app.lobby.practice) return h('header', { class: 'bar' }, h('strong', { tid: 'practice-bar' }, '單人練習'), plain('換玩法', () => openPractice(app)), plain('離開', () => app.leave()));
   return h('header', { class: 'bar' }, h('strong', { class: 'code', tid: 'room-code' }, code),
     phase === 'lobby' && plain('規則說明', () => showGuide(app.engines)),
     ['playing', 'over'].includes(phase) && [plain('複製連結', () => copy(shareLink(code))), plain('QR code', () => qr(code))], plain('離開', () => app.leave()));
@@ -42,10 +46,19 @@ function netText(n) {
 export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text, app.parked && h('button', { tid: 'resume-here', onclick: () => app.resumeHere() }, '在這裡繼續'), diagButton())
   : app.status.net && h('p', { class: 'net', tid: 'net' }, netText(app.status.net), diagButton());
 export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+// 點一下換下一種難度
+function levelButton(app, m) {
+  let at = LEVELS.findIndex(l => l.id === m.bot); const b = h('button', { class: 'lv', tid: `level-${m.pid}`, onclick: () => { at = (at + 1) % LEVELS.length; app.send({ t: 'bot-set', pid: m.pid, level: LEVELS[at].id }); show(); } });
+  const show = () => { b.textContent = `難度：${LEVELS[at].label}`; b.setAttribute('aria-label', `${m.name} 的難度：${LEVELS[at].label}，按一下換下一種`); }; show(); return b;
+}
+function pickBot(app) {
+  dialog('加入電腦', h('p', {}, '選難度。人滿了又有朋友進來時，電腦會自動讓位。'), h('div', { class: 'levels' }, LEVELS.map(l => h('button', { tid: `bot-${l.id}`, onclick: () => { app.send({ t: 'bot-add', level: l.id }); closeDialog(); } }, h('b', {}, l.label), h('small', {}, LEVEL_HELP[l.id])))));
+}
 export function memberList(app) {
   const l = app.lobby, host = l.me === l.hostId;
   return h('ul', { class: 'members' }, l.members.filter(m => !m.gone).map(m => h('li', { class: m.connected ? '' : 'off' },
-    h('b', {}, m.name), h('span', {}, [m.pid === l.me && '你', m.pid === l.hostId && '房主', !m.connected && '斷線中'].filter(Boolean).join('、')),
+    h('b', {}, m.name), h('span', {}, [m.bot && (host ? '電腦' : `電腦，${levelText(m.bot)}`), m.pid === l.me && '你', m.pid === l.hostId && '房主', !m.connected && '斷線中'].filter(Boolean).join('、')),
+    host && m.bot && levelButton(app, m),
     host && m.pid !== l.me && h('button', { class: 'plain', 'aria-label': `移出 ${m.name}`, onclick: e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定移出'; return; } app.send({ t: 'kick', pid: m.pid }); b.closest('li').remove(); } }, '移出'))));
 }
 let ui = null;
@@ -60,7 +73,7 @@ function build(app, sc, kind) {
   const c = qrCanvas(); drawQr(c, l.code, 320).then(ok => { if (!ok) c.remove(); });
   ui.people = h('button', { class: 'lb-manage', tid: 'members', onclick: () => dialog('玩家', memberList(app)) });
   const center = h('div', { class: 'lb' }, h('div', { class: 'lb-qr' }, c), h('div', { class: 'lb-text' }, h('p', {}, '房號'), h('strong', { class: 'code lb-code' }, l.code),
-    h('button', { onclick: () => copy(shareLink(l.code)) }, '複製連結'), ui.people));
+    h('button', { onclick: () => copy(shareLink(l.code)) }, '複製連結'), h('div', { class: 'row lb-two' }, host && (ui.bot = h('button', { tid: 'add-bot', onclick: () => pickBot(app) }, '加入電腦')), ui.people)));
   ui.start = host && h('button', { tid: 'start-game', class: 'primary lb-start', onclick: () => app.send({ t: 'start' }) }, '開始遊戲');
   const lite = h('button', { tid: 'lite', class: 'plain', style: small, onclick: () => { setLite(!liteMode()); lite.sync(); app.render(); } });
   (ui.lite = lite).sync = () => { put(lite, `省電模式：${liteMode() ? '開' : '關'}`); lite.setAttribute('aria-pressed', String(liteMode())); };
@@ -79,8 +92,9 @@ export function renderLobby(app) {
     put(ui.hint, over ? '房主按「再來一局」或「重新投票」後，你就會加入。' : '牌局正在進行。重新投票時你也能投，不用重新進房。');
     return;
   }
-  put(ui.people, `玩家名單（${l.members.filter(m => !m.gone).length} 人）`);
-  put(ui.hint, l.notice || (l.startError ? `${l.startError}${host ? '。把連結傳給朋友吧。' : ''}` : host ? '人到齊就開始，接著大家一起投票。' : '等房主按「開始遊戲」，接著大家一起投票。'));
+  put(ui.people, `名單（${l.members.filter(m => !m.gone).length} 人）`);
+  put(ui.hint, l.notice || (l.startError ? `${l.startError}${host ? '。把連結傳給朋友，或加入電腦。' : ''}` : host ? '人到齊就開始，接著大家一起投票。' : '等房主按「開始遊戲」，接著大家一起投票。'));
   ui.now.hidden = !l.gameId; put(ui.now, l.gameId ? `上一局：${played(app, l)}` : '');
+  if (ui.bot) ui.bot.disabled = l.members.filter(m => !m.gone).length >= 8;
   ui.lite.sync(); if (ui.start) ui.start.disabled = !!l.startError;
 }

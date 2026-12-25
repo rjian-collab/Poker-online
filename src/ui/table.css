@@ -11,7 +11,7 @@
 .pose{position:absolute;inset:0 0 14px;display:flex;justify-content:center}
 .avatar{position:relative;height:100%;aspect-ratio:1;border-radius:50%;background:url(./img/avatars.webp) 0 0/800% 100% no-repeat;box-shadow:0 0 0 2.5px #2c180c,0 0 0 4.5px #c89a4a,0 0 0 5.5px #4a2e14}
 .seat b{position:absolute;z-index:1;left:50%;bottom:0;transform:translateX(-50%);max-width:calc(100% + 6px);min-width:70%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem;line-height:1.35;text-align:center;padding:1px 9px 2px;border-radius:7px;background:linear-gradient(#5b3a22,#371f10);box-shadow:0 0 0 1px #c89a4a}
-.seat.me{transition:none}
+.seat.me{transition:none}.seat .pose{pointer-events:auto;cursor:pointer}
 .seat.off .pose,.seat.off .stack{opacity:.45}
 .seat.turn .avatar{box-shadow:0 0 0 2.5px #2c180c,0 0 0 6px var(--gold),0 0 0 10px #ffd36e59}
 .seat.turn b{background:linear-gradient(#ffe2a0,var(--gold));color:var(--ink)}

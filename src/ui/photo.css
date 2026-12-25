@@ -1,0 +1,11 @@
+/* 自己上傳的頭像：圓框裡的圖、裁切視窗、頭像選單 */
+.avatar.has-photo{overflow:hidden;background-image:none!important}.avatar>.photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;pointer-events:none;-webkit-user-drag:none}
+.over tbody th>.avatar{display:inline-block;vertical-align:middle;height:30px;margin:0 9px 0 2px;box-shadow:0 0 0 1.5px #c89a4a}
+.call .who>.avatar{display:inline-block;vertical-align:middle;height:1.35em;margin-right:.35em;box-shadow:0 0 0 2px #fff}
+.ph{display:grid;gap:14px;justify-items:center;text-align:center}.ph .row{width:100%;flex-wrap:wrap}.ph .row>button{min-width:120px}:is(.ph,.ph-row) input[type=file]{display:none}
+.ph-face{height:112px;display:block}.ph-face .avatar{display:block;height:112px}
+.ph-crop{position:relative;width:min(280px,72vw);aspect-ratio:1;border-radius:14px;overflow:hidden;background:#1d1b18;touch-action:none;cursor:grab}.ph-crop:active{cursor:grabbing}.ph-crop:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.ph-crop canvas{display:block;width:100%;height:100%}.ph-crop i{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 200px #14110e52,inset 0 0 0 2.5px #fff;pointer-events:none}
+.ph-zoom{display:flex;align-items:center;gap:12px;width:min(280px,72vw);font-weight:700}.ph-zoom input{flex:1;min-width:0;min-height:44px;accent-color:#1c5749}
+.ph-err{color:#a3172d;font-weight:700}.ph-err:empty{display:none}
+.ph-row{display:flex;align-items:center;gap:14px;margin-bottom:14px;text-align:left}.ph-row .avatar{height:64px;flex:none}.ph-row>div{display:grid;gap:8px;flex:1;min-width:0}.ph-row p{margin:0;font-size:.9rem;line-height:1.4}.ph-row .row{flex-wrap:wrap}

@@ -10,6 +10,12 @@ import { diagButton, renderLobby, clearLobby } from './ui/lobby.js';
 import { renderVote, clearVote } from './ui/vote.js';
 import { renderTable, unmountTable } from './ui/table.js';
 import { destroyScene } from './ui/scene.js';
+import { setName } from './profile.js';
+import { show, take, wire } from './career.js';
+import { brain } from './ai/runner.js';
+import { PhotoDesk, dripper } from './photos.js';
+import { enterRoom, fromDesk, leaveRoom, photoMessage } from './ui/photo.js';
+import { openPractice } from './ui/practice.js';
 import './net.css';
 
 const box = area => ({
@@ -56,6 +62,10 @@ function enter(code) { setUrl(code); if (history.state?.rj !== 1) { history.repl
 const app = {
   engines: [bigtwo, bluff], name: store.get('rj-name') || tabStore.get('rj-name') || '', wanted: normCode(new URLSearchParams(location.search).get('room')),
   lobby: null, view: null, status: { state: 'ok', text: '' }, session: null, selected: new Set(), claim: null, sort: 'rank', log: [], events: [], eventSeq: 0, nudgeAt: Infinity, windowEnd: 0, windowTotal: 1,
+  // 給雲端存檔接的兩個口：ident() 回 { ticket, profile }，進房時帶上；onOver(report) 只在房主端、每局打完呼叫一次（格式見 room.js 的 report）
+  ident: () => ({}), onOver: null,
+  // 票券或名片更新後呼叫，會送給房主
+  sendIdent() { this.session?.ident?.(safe(() => this.ident(), '玩家檔案') ?? {}); },
   send(m) { this.session?.send(m); },
   outbox: new Outbox({ send: m => app.session?.vote(m), onChange: () => app.render(), onFail: text => toast(text) }),
   castVote(id) { const v = this.lobby?.vote; if (v && !v.result) this.outbox.push(id, v.ballot); },
@@ -65,14 +75,26 @@ const app = {
     return p && p.ballot === v.ballot && !v.result ? p.value : Object.keys(v.votes).find(k => v.votes[k].includes(l.me)) ?? null;
   },
   seatName(i) { const l = this.lobby; const pid = l.seats[i]; return pid === l.me ? '你' : l.members.find(m => m.pid === pid)?.name || `玩家 ${i + 1}`; },
-  takeName(raw) { const n = cleanName(raw); if (!n) { toast('請先輸入你的名字'); document.getElementById('name')?.focus(); return false; } this.name = n; store.set('rj-name', n); return true; },
+  takeName(raw) { const n = cleanName(raw); if (!n) { toast('請先輸入你的名字'); document.getElementById('name')?.focus(); return false; } this.name = n; store.set('rj-name', n); setName(n); return true; },
   create(raw) { if (this.takeName(raw)) this.session = hostSession(newCode(), null); },
   join(raw, c) {
     const code = normCode(c); if (!this.takeName(raw)) return;
     if (!validCode(code)) return toast('房號是 6 碼英文和數字，不含 0、1、I、L、O');
     this.wanted = code; this.session = clientSession(code); this.render();
   },
+  // 單人練習：set 是設定；null 表示接著打上次沒打完的
+  practice(set) {
+    if (this.session?.practice) return this.session.send({ t: 'practice', set });
+    const saved = set ? null : this.savedPractice(true); if (this.session || (!set && !saved)) return;
+    this.session = practiceSession(saved); this.session.begin(set);
+  },
+  savedPractice(any) { const x = store.get('rj-practice'); return x?.v === VERSION && (x.phase === 'playing' || any && x.phase === 'over') && x.members?.length > 1 ? x : null; },
   leave() {
+    if (this.lobby?.practice) {
+      const end = f => () => { closeDialog(); f(); }, playing = this.lobby.phase === 'playing';
+      return dialog('要離開練習嗎？', h('p', {}, playing ? '這局會留著，之後可以在「單人練習」接著打。' : '下次可以從首頁的「單人練習」再開始。'), h('div', { class: 'choices' },
+        h('button', { tid: 'leave-yes', class: 'choice', onclick: end(() => { this.session?.leave(); this.reset(); }) }, h('b', {}, '回首頁')), h('button', { tid: 'practice-change', class: 'choice', onclick: end(() => openPractice(this)) }, h('b', {}, '換玩法或難度')), h('button', { tid: 'stay', class: 'choice primary', onclick: () => closeDialog() }, h('b', {}, playing ? '繼續玩' : '留在這裡'))));
+    }
     const go = () => { note('離開', '自己離開'); this.session?.leave(); this.reset(); }; if (!this.lobby || this.parked) return this.parked ? this.reset() : go();
     const l = this.lobby, host = l.me === l.hostId, tell = t => () => { closeDialog(); this.send({ t }); }, opt = (tid, text, note, fn, cls = '') => h('button', { tid, class: `choice ${cls}`, onclick: fn }, h('b', {}, text), note && h('small', {}, note));
     if (l.phase === 'playing' && this.view) {
@@ -88,7 +110,7 @@ const app = {
       h('div', { class: 'row' }, h('button', { tid: 'leave-yes', onclick: () => { closeDialog(); go(); } }, '離開'), h('button', { tid: 'stay', class: 'primary', onclick: () => closeDialog() }, '留在牌桌')));
   },
   reset(msg) { // 只有三種情況會走到這裡：自己離開、房主移出、房主結束這一桌
-    this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = ''; this.parked = this.shared = false;
+    leaveRoom(); this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = ''; this.parked = this.shared = false;
     release(); setUrl(''); closeDialog(); this.render(); if (msg) toast(msg);
   },
   // 這個身分在別的分頁繼續了
@@ -100,9 +122,10 @@ const app = {
   setStatus(state, text, net) { if (state !== this.status.state) note('狀態', `${state} ${text}`); this.status = { state, text, net }; this.render(); },
   receive(m) {
     if (m.t === 'lobby') {
+      for (const x of m.members) if (x.profile === undefined) x.profile = this.lobby?.members.find(y => y.pid === x.pid)?.profile ?? null;
       if (this.lobby && this.lobby.roundNo !== m.roundNo) { this.log = []; this.selected.clear(); closeDialog(); }
       if (this.lobby?.phase !== m.phase) { clearToast(); if (['voting', 'lobby'].includes(m.phase)) closeDialog(); }
-      if (this.lobby?.phase !== m.phase) note('階段', m.phase);
+      if (this.lobby?.phase !== m.phase) { note('階段', m.phase); this.before = this.lobby?.phase; after(show, 0); }
       if (m.members.length !== this.lobby?.members.length) hide([m.code, token, this.name, ...m.members.map(x => x.name)]);
       this.lobby = m; this.nudgeAt = m.nudgeIn == null ? Infinity : performance.now() + m.nudgeIn;
       if (this.outbox.pending && this.outbox.pending.ballot !== m.vote?.ballot) this.outbox.clear();
@@ -119,6 +142,7 @@ const app = {
       this.log = this.log.slice(-20); return;
     } else if (m.t === 'ack') { this.outbox.ack(m.n); return; }
     else if (m.t === 'nack') { this.outbox.nack(m.n, m.text); return; }
+    else if (m.t === 'result') { take(m); return; } // 這局的戰績，房主存好雲端後送來
     else if (m.t === 'error') { toast(String(m.text)); return; }
     else if (m.t === 'kicked') { note('回首頁', '房主移出或結束'); this.session?.leave(); this.reset(String(m.text)); return; }
     else return;
@@ -155,18 +179,58 @@ function renderJoining(a) {
   joining.here.hidden = !a.parked; joining.h1.textContent = a.status.state === 'fail' ? '沒辦法連線' : '正在進房'; joining.p.textContent = a.status.text || '正在等房主回應。';
 }
 
+const ident = () => { const { ticket = null, profile = null } = safe(() => app.ident(), '玩家檔案') ?? {}; return { ticket, profile }; };
+// 測試時可以讓電腦動快一點；只在本機網址有效
+const PACE = ['localhost', '127.0.0.1'].includes(location.hostname) && Number(new URLSearchParams(location.search).get('botpace')) || 1;
+/** 每 250 毫秒走一次時限與電腦；裝置睡著的時間要補回來 */
+function clockwork(room, sync) {
+  let seen = Date.now();
+  const beat = () => { const now = Date.now(), gap = now - seen; seen = now; if (gap > 1500) room.pause(gap, now); const r = room.tick(now); if (r) sync(r.events); else if (gap > 1500) sync(); }, clock = every(beat, PACE < 1 ? 60 : 250); // 沒變化就不廣播
+  document.addEventListener('visibilitychange', beat);
+  return () => { cancel(clock); document.removeEventListener('visibilitychange', beat); };
+}
+// 單人練習：同一個 Room，沒有連線。牌局存在分頁裡，重新整理會接回；中途離開時另外留一份給「接著打」
+function practiceSession(saved) {
+  tabStore.set('rj-practice', 1); app.wanted = ''; setUrl(''); if (history.state?.rj !== 1) { history.replaceState({ rj: 0 }, ''); history.pushState({ rj: 1 }, ''); }
+  const code = saved?.code ?? `P-${newToken().slice(0, 10)}`, room = new Room({ engines: app.engines, code, now: Date.now(), saved, practice: true, onOver: r => app.onOver?.(r), brain, pace: PACE });
+  const me = room.join('practice-self-00', app.name || '我', Date.now(), { profile: ident().profile }).pid; let stop = null; enterRoom(app, me);
+  const sync = events => {
+    if (app.session !== self) return; const now = Date.now(), v = room.viewFor(me, now); store.set('rj-practice', room.serialize());
+    app.receive(room.lobbyFor(me, now)); if (events?.length) app.receive({ t: 'events', events }); if (v) app.receive(v);
+  };
+  const send = m => {
+    const now = Date.now(), r = m.t === 'act' ? room.act(me, m.action, now) : m.t === 'rematch' ? room.rematch(me, now) : m.t === 'practice' ? room.startPractice(me, m.set, now) : m.t === 'ident' ? room.setIdentity(me, { profile: m.profile }) : m.t === 'nudge' ? room.nudge(me, now) : null;
+    if (r) r.ok ? sync(r.events) : app.receive({ t: 'error', text: r.error });
+  };
+  const self = { practice: true, send, vote() {}, ident: x => send({ t: 'ident', ...x }), park() {},
+    begin(set) { app.status = { state: 'ok', text: '' }; stop = clockwork(room, sync); set ? send({ t: 'practice', set }) : sync(); if (!app.lobby) { this.leave(); app.reset(); } },
+    leave() { stop?.(); tabStore.del('rj-practice'); } };
+  return self;
+}
 function hostSession(code, saved) {
+  tabStore.del('rj-practice');
   if (saved?.v !== VERSION) saved = null; // 改版前留下的牌局格式不同，重新開桌
   enter(code); hold(code, true);
-  const room = new Room({ engines: app.engines, code, now: Date.now(), saved });
+  const room = new Room({ engines: app.engines, code, now: Date.now(), saved, onOver: r => app.onOver?.(r), brain, pace: PACE });
   const pids = new Map(), joins = new Map(), lost = new Map(), receipts = new Receipts(); // pids：連線 -> pid，身分只看這裡。joins：pid -> 最近一次 join
-  const me = room.join(token, app.name, Date.now()).pid;
+  const me = room.join(token, app.name, Date.now(), ident()).pid;
+  // 上傳的頭像另外走，不進牌局的存檔與廣播
+  const desk = new PhotoDesk({ has: p => !!room.member(p) && !room.member(p).gone, changed: () => { fromDesk(desk); for (const [c, p] of pids) photosTo(c, p); } }), photosTo = (c, p, fresh) => net.send(c, { t: 'photos', me: p, list: desk.list(), fresh }), drips = new Map(); // 每條連線各自慢慢送
+  const slow = (c, list) => { for (const x of drips.keys()) if (!pids.has(x)) { drips.get(x).clear(); drips.delete(x); } if (!drips.has(c)) drips.set(c, dripper(m => pids.has(c) && net.send(c, m), after)); drips.get(c).add(list); };
+  after(() => { enterRoom(app, me, desk); fromDesk(desk); }, 0);
   const save = () => { if (!taken()) store.set(`rj-room-${code}`, room.serialize()); };
   function emit(pid, events, to) {
     const now = Date.now(), v = room.viewFor(pid, now);
     to(room.lobbyFor(pid, now)); if (events?.length) to({ t: 'events', events }); if (v) to(v);
   }
-  function sync(events) { save(); for (const [c, pid] of pids) safe(() => emit(pid, events, m => net.send(c, m)), '送出牌局'); emit(me, events, m => app.receive(m)); }
+  // 名片很少變：這條線送過一樣的就不再附上，玩家端會沿用
+  const told = new Map();
+  function thin(c, m) {
+    if (m.t !== 'lobby') return m; const k = JSON.stringify(m.members.map(x => [x.pid, x.profile]));
+    if (told.get(c) === k) return { ...m, members: m.members.map(({ profile, ...x }) => x) };
+    for (const x of told.keys()) if (!pids.has(x)) told.delete(x); told.set(c, k); return m;
+  }
+  function sync(events) { save(); for (const [c, pid] of pids) safe(() => emit(pid, events, m => net.send(c, thin(c, m))), '送出牌局'); emit(me, events, m => app.receive(m)); }
   function handle(pid, m, reply, key) {
     const now = Date.now(); let r;
     switch (m.t) {
@@ -175,10 +239,13 @@ function hostSession(code, saved) {
         const out = receipts.handle(key, m.n, () => { const x = room.vote(pid, m.value, now, m.ballot); fresh = x.ok; return x; });
         if (fresh) sync(); reply(out); return;
       }
+      case 'ident': r = room.setIdentity(pid, m); break;
       case 'avatar': r = room.setAvatar(pid, m.id); break;
       case 'act': r = room.act(pid, m.action, now, m.n);
         if (m.n !== undefined) { if (r.ok && !r.dup) sync(r.events); reply({ t: 'did', n: m.n, text: r.ok ? '' : r.error }); return; }
         break;
+      case 'bot-add': r = room.addBot(pid, m.level); break;
+      case 'bot-set': r = room.setBot(pid, m.pid, m.level); break;
       case 'start': r = room.start(pid, now); break;
       case 'nudge': r = room.nudge(pid, now); break;
       case 'rematch': r = room.rematch(pid, now); break;
@@ -200,12 +267,12 @@ function hostSession(code, saved) {
     if (seated(c)) return emit(pids.get(c), null, x => net.send(c, x));
     const no = (id, text) => net.send(c, { t: 'error', fatal: true, code: id, text });
     if (m.token === token) return no('token', '這個分頁是從房主複製來的');
-    const r = room.join(m.token, m.name, Date.now()); if (!r.ok) return no(r.code, r.error);
+    const r = room.join(m.token, m.name, Date.now(), { ticket: m.ticket, profile: m.profile }); if (!r.ok) return no(r.code, r.error);
     // 同一個人換了連線。訊息可能晚到，所以比編號：編號較小的是舊連線，直接關掉，不可動到現用的那條
     const n = Number.isSafeInteger(m.n) ? m.n : 0, cur = joins.get(r.pid), old = [...pids].filter(([, p]) => p === r.pid).map(x => x[0]);
     if (old.length && cur && n < cur.n && (m.sid === cur.sid || cur.n - n < KEEP_MS)) return net.drop(c); // 差太多是手機時鐘被調過，不算舊的
     for (const o of old) { pids.delete(o); if (cur?.sid !== m.sid) net.send(o, { t: 'replaced', sid: m.sid }); after(() => net.drop(o), 1500); }
-    cancel(lost.get(r.pid)); lost.delete(r.pid); joins.set(r.pid, { n, sid: m.sid }); pids.set(c, r.pid); sync();
+    cancel(lost.get(r.pid)); lost.delete(r.pid); joins.set(r.pid, { n, sid: m.sid }); pids.set(c, r.pid); sync(); photosTo(c, r.pid, true);
   }
   const net = hostNet({
     code, restoring: !!saved, onStatus: (s, t, n) => app.setStatus(s, t, n), canMove: () => !app.shared && room.d.nextId === 2,
@@ -221,22 +288,21 @@ function hostSession(code, saved) {
       if (!seated(c)) return net.send(c, { t: 'rejoin' }); // 沒入座的連線說什麼都不默默吞掉
       const pid = pids.get(c); if (m.t === 'ping' || m.t === 'pong') return;
       if (m.t === 'leave') { pids.delete(c); room.leave(pid); net.drop(c); return sync(); }
+      if (desk.handle(pid, m, x => slow(c, x))) return;
       handle(pid, m, x => net.send(c, x), c);
     },
   });
-  let seen = Date.now();
-  const beat = () => { const now = Date.now(), gap = now - seen; seen = now; if (gap > 1500) room.pause(gap, now); const r = room.tick(now); if (r) sync(r.events); else if (gap > 1500) sync(); }, clock = every(beat, 250); // 沒變化就不廣播
-  document.addEventListener('visibilitychange', beat);
-  const stop = () => { cancel(clock); document.removeEventListener('visibilitychange', beat); for (const t of lost.values()) cancel(t); lost.clear(); };
+  const rest = clockwork(room, sync), stop = () => { rest(); for (const t of lost.values()) cancel(t); lost.clear(); };
   after(() => app.session === self && sync(), 0);
   const own = m => handle(me, m, x => app.receive(x), 'me');
-  const self = { send: own, vote: own, park() { stop(); net.close(); }, leave() { stop(); for (const c of pids.keys()) net.send(c, { t: 'kicked', text: '房主離開了，這一桌已經結束' }); net.close(); } };
+  const self = { send: own, vote: own, tell(pid, m) { for (const [c, p] of pids) if (p === pid) net.send(c, m); }, ident: x => own({ t: 'ident', ...x }), park() { stop(); net.close(); }, leave() { stop(); for (const c of pids.keys()) net.send(c, { t: 'kicked', text: '房主離開了，這一桌已經結束' }); net.close(); } };
   return self;
 }
 function clientSession(code) {
-  enter(code); hold(code, false);
+  tabStore.del('rj-practice');
+  enter(code); hold(code, false); enterRoom(app);
   let self = null, act = null, full = null, state = ['retry', '']; // act：還沒收到回覆的動作，換線後補送；房主用編號去重
-  const join = () => { net.send({ t: 'join', name: app.name, token, n: nextN(), sid: tabId }); app.outbox.flush(); if (act) Date.now() - act.at < 20000 ? net.send(act.m) : act = null; };
+  const join = () => { net.send({ t: 'join', name: app.name, token, n: nextN(), sid: tabId, ...ident() }); app.outbox.flush(); if (act) Date.now() - act.at < 20000 ? net.send(act.m) : act = null; };
   const done = () => { cancel(full); act = null; };
   const net = clientNet({ code, onStatus(...s) { state = s; if (self && app.session === self) app.setStatus(...s); else if (!self) app.status = { state: s[0], text: s[1], net: s[2] }; }, onOpen: () => join(),
     onMessage(m) {
@@ -245,6 +311,7 @@ function clientSession(code) {
       if (m.t === 'did') { if (act?.m.n === m.n) act = null; if (m.text) toast(String(m.text)); return; }
       if (m.t === 'replaced') { if (m.sid !== tabId) app.park(); return; }
       if (m.t === 'error' && m.fatal) return refused(m);
+      if (photoMessage(m)) return;
       if (m.t === 'lobby' && full) { cancel(full); full = null; app.status = { state: state[0], text: state[1], net: state[2] }; }
       app.receive(m);
     } });
@@ -261,13 +328,17 @@ function clientSession(code) {
       if (act && Date.now() - act.at < 5000 && JSON.stringify(act.m.action) === JSON.stringify(m.action)) return; // 連點
       act = { m: { ...m, n: nextN() }, at: Date.now() }; net.send(act.m);
     },
+    ident(x) { if (net.up) net.send({ t: 'ident', ...x }); }, // 斷線時不用留，重連的 join 會帶最新的
+    photo(m) { if (net.up) net.send(m); }, // 沒送到也沒關係，重連後房主會再給清單
     vote(m) { if (!net.up) return false; net.send(m); }, // 斷線時先留著，接回後自動補送
     park() { done(); net.close(); }, leave() { done(); net.send({ t: 'leave' }); net.close(); },
   };
   return self;
 }
 
+wire(app);
 (async () => {
+  if (tabStore.get('rj-practice') && !app.wanted && app.name && app.savedPractice(true)) { note('自動接回', '單人練習'); app.practice(null); return app.render(); }
   const force = tabStore.get('rj-force'), tab = tabStore.get('rj-tab'); tabStore.del('rj-force');
   let code = app.wanted || tab?.code || seats().sort((a, b) => b.at - a.at)[0]?.code || '', seat = tab?.code === code ? tab : code && store.get(`rj-seat-${code}`);
   if (seat && !force && await inOtherTab(seat.token)) { note('身分', '另一個分頁正在使用，這一頁當成新玩家'); seat = null; tabStore.del('rj-tab'); }

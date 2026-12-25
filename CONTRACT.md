@@ -205,3 +205,85 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 - 在座的人全部退出或離開就作廢。作廢與 `end-game` 都不計分，累計分數回到上一局結束時（`d.kept`）。
 
 投票每輪改為 **10 秒**（使用者 2026-12-24 23:50 指定），畫面上方固定顯示倒數條。
+
+# 第五版：AI 電腦玩家、玩家 ID、戰績與成就
+
+使用者的選擇：雲端存檔；AI 用於「人不夠時補位」「單人練習」「可選難度」（**不**要用 AI 接手斷線或退出的人，那部分維持現狀）；戰績同房可見，再加全體排行榜。
+
+## AI（甲）
+- `src/ai/index.js`：`decide(view, level, rng) -> action`。**只能用該座位的 view**（公開資訊＋自己的手牌），不可碰 state 或別人的牌。level：easy／normal／hard。在房主裝置本機執行，不連任何外部服務。
+- 成員加 `bot: 'easy'|'normal'|'hard'`。電腦有名字與頭像，座位顯示「電腦」與難度小牌；不投票、不算在「所有人都投了」裡、不觸發廢票；不能當房主。
+- 等候室房主按「加入電腦」選難度；玩家名單可移除。人數滿時有真人進來，下一局由真人取代最後加入的電腦。全部真人離開或退出，牌局作廢（電腦不算真人）。
+- 首頁「單人練習」：選遊戲、玩法、難度、對手人數，直接開局，不連網也能玩；沿用同一個 Room 與牌桌。
+- 出手延遲 0.7–1.8 秒，看起來像在思考；質疑窗也有自然的反應時間。困難級的運算不可卡住畫面（單次主執行緒阻塞 50ms 以內，必要時用 Worker 或分段）。
+
+## 玩家檔案（乙）
+- 儲存：Vercel Blob（私人），單一檔 `db.json`，條件式寫入（ETag／ifMatch）失敗就重讀重試。免費額度每月寫 2,000、讀 10,000，**一局最多一次寫入**，暖機中的函式用記憶體快取，排行榜回應加 CDN 快取。db 內自行累計當月寫入數，超過 1,700 時回 `{ok:false, later:true}`，客戶端留在本機待送。
+- 身分：客戶端產生玩家 ID（顯示為 `名字#1234`，內部另有不可猜的 id）與救援碼（16 碼、分組、排除易混字元）。伺服器只存救援碼的雜湊。換裝置輸入救援碼找回。沒有密碼、email 或任何個資。
+- 票券：`POST /api/profile {op:'ticket'}` 用伺服器密鑰簽出 12 小時有效的票券（無狀態，不寫入）。密鑰第一次啟動時隨機產生並存在 db 內，絕不外送。玩家把票券（不是救援碼）交給房主，局終房主一次送出整局報告；伺服器驗證每張票券、以 gameId 去重。
+- 排行榜只計「至少兩位不同真人」的牌局，單人練習只算個人紀錄與部分成就，且先累積在本機、合併後才上傳（最多每 10 分鐘一次）。
+- 玩家可選「不上排行榜」與「刪除我的資料」。
+- 沒網路或雲端失敗時，牌局完全不受影響，戰績先存本機待送。
+- 限制輸入大小、型別、名字長度，每 IP 速率限制（記憶體），名字一律用 textContent 顯示。
+
+## 檔案分工
+- 甲：src/ai/*、src/room.js、src/main.js、src/ui/lobby.js、src/ui/practice.js、test/ai.test.js、test/room.test.js、test/e2e.mjs 的 AI 情境
+- 乙：api/profile.js、src/profile.js、src/achievements.js、src/ui/profile.js、src/ui/profile.css、src/ui/home.js、test/profile.test.js、test/profile-e2e.mjs
+- 乙需要在 room.js、main.js、lobby.js、table.js、scene.js 接線時，只用小範圍 Edit，不可整檔覆寫；甲先給出 Room 的 `onOver(report)` 掛鉤與成員 `ticket`、`profile` 欄位（join 訊息帶 `ticket` 與公開摘要）。
+
+## 玩家名片（丙；使用者指定「好看的名片與動畫，參考荒野亂鬥和其他 MOBA 的名片設計」）
+只借鏡類型慣例（大角色、斜切構圖、分級外框、稱號、徽章展示欄、對戰登場），圖案、圖示、名稱、版面全部原創，不使用任何遊戲的角色、標誌、字型或素材。
+- 資料介面（乙提供，丙先用假資料）：
+  `Profile = { id, tag:'名字#1234', name, avatar:'a1', level, xp, xpNext, title:'稱號id', frame:'ab|ac', badges:[成就id 最多3], stats:{ games, wins, winRate, streak, bestStreak, bigtwo:{games,wins,...}, bluff:{games,wins,caught,fooled,...} }, achievements:{id:{at,progress}}, unlocked:{titles:[],frames:[]} }`
+- `src/ui/card3.js`：`playerCard(profile, { size:'full'|'banner', animate }) -> Element`
+  - full：直式大名片（320×474）：方形照片、名字、等級・稱號、勝場／勝率／最高連勝。可拖曳傾斜、點一下翻面看詳細戰績與徽章。
+  - banner：橫式，用於排行榜、首頁。
+  - 名片框兩款可切換（profile.frame）：`ab` 邊緣光＋雙細線、文字置中；`ac` 邊緣光＋內凹角＋淡金細線、文字靠左。材質是雲母底加毛玻璃。沒有段位。舊存檔的 `theme` 忽略，舊的段位外框值視為 `ab`。
+  - 模糊與光暈不做動畫；省電模式拿掉模糊層。
+- `src/ui/intro.js`：`playIntro(app, profiles)`：投票結束、洗牌前播 2.5 秒登場，各家 banner 從兩側斜切飛入、停頓、收回到座位；可點擊跳過；電腦玩家也有名片。中途接回不播。
+- 勝利時結算面板上方出現贏家名片的勝利動畫；升級、解鎖成就各有演出（成就通知從上方滑入，稀有度分色，多個依序播放）。
+- 名片編輯畫面：換頭像（現有 8 個，順便完成先前預留的選角）、稱號、名片框、展示徽章；未解鎖的顯示條件。
+- 2 款名片框、11 個稱號、24 個以上成就圖示（SVG，同一套風格）。
+- 效能標準照第四版（390x844@3x 合成層：閒置 40MB、峰值 90MB 以下；閒置不重繪；lite、prefers-reduced-motion 有靜態版）。
+- 檔案分工補充：丙負責 src/ui/card3.js、src/ui/intro.js、src/ui/profile.js（名片編輯與檢視、排行榜畫面）、src/ui/profile.css、src/ui/badges.js、public/ 內的新圖；乙改為只負責 api/profile.js、src/profile.js、src/achievements.js、src/ui/home.js 與接線。
+- 成就清單（id、名稱、說明、稀有度 1–6、目標數）由乙在 src/achievements.js 定義並**最先完成**，丙依此畫圖示。
+
+## 戰績資料與接線（乙；甲、丙請看）
+- `src/achievements.js`（已完成）：`ACHIEVEMENTS`（27 個，含 rarity 1–6、goal、hidden、solo）、`RARITY`、`TITLES`、`FRAMES`、`needText(need)`、`normalize(raw)`（外來資料一律先過它）、`newProfile({id,name,avatar})`、`applyReport(profile, report, pid) → { profile, unlocked, levelUp, items, xpGain, win, ranked }`。`celebrate(result)` 收到的就是這個物件。別人的公開檔案沒有 id，其餘欄位相同；隱藏成就未解鎖時不要顯示說明。
+- `src/tally.js`（乙）：房主端的每局事實統計（`newTally`、`feed`、`makeReport`、`reportFor`）。甲已在 Room 接好，先前說要改用 stats.js 的那段作廢。
+- `src/profile.js`（乙）：`getProfile()`、`onChange(fn)`、`publicProfile()`、`updateCard({name,avatar,title,frame,badges,hide})`、`fetchLeaderboard()`、`recover(code)`、`deleteMe()`、`recoveryCode()`、`syncState()`。畫面（丙）只透過這些存取資料。
+
+### 甲已接好（乙不用再改 room.js 的 deal、apply、tick、after）
+- `new Room({ ..., onOver, practice })`：每局恰好呼叫一次，用的就是乙的 `newTally`／`feed`／`makeReport`，另加 `practice`、`players[].ticket`、`rank`、`stats`。先記 `d.reported` 才呼叫，重新整理不會重複；作廢不呼叫。
+- `room.join(token, name, now, { ticket, profile })`、`room.setIdentity(pid, { ticket, profile })`。ticket 上限 2048 個可見 ASCII 字元，profile 是純 JSON、上限 2500 字元；lobby 的 `members[]` 有 `bot`、`profile`，沒有 ticket。profile.avatar 合法時會變成座位頭像。profile 是玩家自報的，畫面顯示前要過 `normalize`。
+- main.js：`app.ident = () => ({ ticket, profile })`、`app.onOver = report => {}` 由乙指定；票券或名片更新後呼叫 `app.sendIdent()`。單人練習也走 `app.onOver`，`report.practice` 為 true。
+
+### 乙的接線（src/career.js；甲、丙請看）
+- `src/career.js`：`wire(app)`（main.js 開機呼叫）、`myCard()`（首頁自己的 banner）、`openSeat(pid)`（點座位看名片）、`profiles(lobby)`（給 `playIntro` 的檔案陣列，依座位順序，每筆另有 `bot`）、`show()`（局終演出）、`askCode()`（救援碼提示）。
+- 丙的匯出要符合：`celebrate(result)` 回 Promise，全部播完才 resolve；`playIntro(app, profiles)` 回 Promise，播完或跳過就 resolve；`playerCard()` 收到的檔案可能有 `bot:'easy'|'normal'|'hard'|null`、`guest:true`（沒有檔案的真人）。`openProfile(app, profile)` 的 profile 有 id 就是自己（可編輯），沒有 id 是別人（只能看）。編輯畫面請放：救援碼（`recoveryCode()`）、輸入救援碼找回（`recover(code)`）、「不上排行榜」（`updateCard({hide})`）、「刪除我的資料」（`deleteMe()`，要再確認一次，並說明備份檔最多會再保留 7 次每日備份）、「排行榜會顯示你的名字，建議用綽號」。
+- 給甲：投票後第一局會先播約 2.5 秒登場再洗牌發牌（約 3 秒），再來一局只有洗牌發牌。電腦的第一手請等這段播完再出（投票後 6 秒、再來一局 3.5 秒），否則會打斷動畫。
+- 甲的 `src/ui/practice.js` 匯出 `openPractice(app)`，首頁按鈕會呼叫它。
+
+### 電腦玩家與單人練習（甲，已完成）
+- `src/ai/index.js`：`decide(view, level, rng, effort?, late?)`、`think(...)`（產生器，可分段）、`LEVELS`。`bigtwo.js`、`bluff.js` 是兩套打法；`memory.js` 由 Room 累積公開事件（`d.memory`，只在有電腦時），`recall(i)` 只多給本人「自己打出去的是哪幾張」，放在 `view.memory`；`runner.js` 在瀏覽器主執行緒每段約 4 毫秒分段算，不用 Worker。
+- Room：`addBot(by, level)`、`setBot(by, pid, level)`、`kick` 移除、`startPractice(pid, { game, mode, level, bots, finish }, now)`；建構子多 `brain`、`pace`、`practice`。lobby 帶 `practice` 與 `members[].bot`。訊息：房主 `bot-add {level}`、`bot-set {pid, level}`。
+- 座位不夠時真人優先，電腦照加入順序，最後加入的先讓位；讓位的電腦留在名單上，有空位就回來。人數上限只看真人，電腦再多也不擋大老二。
+- 局面編號 `room.spot`：思考結果回來時編號變了就丟掉。有人按「相信」不算新局面。
+- 出手前會等演出播完（`DEAL_MS`、`INTRO_MS`、`SHOW_MS`）。改動畫長度時要一起改。
+- 單人練習存在 localStorage `rj-practice`，沒有房號、不開任何連線。`?botpace=0.05` 讓電腦動快，只在本機網址有效。
+- 強度量測：`node test/arena.mjs 400`。
+
+### 帳號登入（乙；選用）
+- 規則在 `src/account.js`（伺服器與畫面共用），畫面 `src/ui/account.js` 的 `openAccount(view?)`。`src/profile.js` 新增 `account()`、`hasRecord()`、`register(user, pw)`、`login(user, pw)`、`changePassword(old, pw)`、`resetPassword(救援碼, pw)`、`logout(force)`、`takeNotice()`。
+- 憑證：沒有帳號用 id＋救援碼；註冊或登入後用 id＋裝置金鑰（伺服器只存雜湊，最多 5 台）。改密碼後其他金鑰失效，那台裝置收到 `logout` 就換成新玩家。用帳號登入的裝置沒有救援碼，`recoveryCode()` 回空字串。
+- 換身分一律走 `become()`：還沒送出的牌局會帶著舊身分的票券繼續補送。
+- 玩家存檔多了 `u`、`pw`、`dev`；改寫 `d.players[id]` 時一定要保留（`...extraOf(p)`），否則帳號會不見。
+
+## 上傳的圖片（甲；名片請用這裡的介面）
+- `src/ui/photo.js`：
+  - `photoOf(member)`：給有 `pid` 的物件（`lobby.members[]` 那筆、`profiles()` 或 `cardOf()` 的結果）或直接給 pid，回 `data:image/webp|jpeg;base64,…` 字串，沒有圖、還沒收到、或被我隱藏時回 `null`。電腦玩家一定是 `null`。
+  - `myPhoto()`：自己的圖或 `null`，不在房間裡也能用（首頁名片、「我的名片」用這個，因為自己的 profile 沒有 pid）。
+  - `onPhoto(fn) → 取消函式`：圖有變時呼叫 `fn(pid)`；`fn(null)` 表示自己的圖變了但不在房間裡。在房間裡改自己的圖，pid 就是自己的 pid。
+- 圖固定 256×256 方形，小於 24KB。只能指派給 `img.src`，不可進 innerHTML。排行榜與雲端都沒有這張圖，排行榜一律用小人。
+- 小圓頭像用 `avatar(id, pid)`：有給 pid 就會自動換成照片並跟著更新，不用自己監聽。
+- 傳送規則寫在 `src/photos.js` 開頭。圖不在 Room 狀態、存檔或廣播裡。
