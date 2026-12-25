@@ -7,13 +7,13 @@
 .cf{--rad:14px;--ref:1;--mut:#5f625c;--rule:#282d2321;isolation:isolate}
 .c3 .cf-halo,.c3 .cf-glow,.c3 .cf-glass,.c3 .cf-rim,.c3 .cf-l1,.c3 .cf-l2,.cf>.cf-gold{position:absolute;display:block;pointer-events:none}
 .cf-img{display:block;background:var(--img) center/cover no-repeat,var(--bg)}
-.c3 .cf-halo{inset:-4px;z-index:-1;border-radius:calc(var(--rad) + 4px);filter:blur(var(--soft,12px)) saturate(2) brightness(1.2);opacity:.55}
-.c3 .cf-glow{inset:0;z-index:-1}.c3 .cf-glow.g2{filter:blur(var(--soft,12px));opacity:.55}.c3 .cf-glow.g1{filter:blur(calc(var(--soft,12px)/3));opacity:.75}
-.cf-cut{position:absolute;inset:-3px;display:block;overflow:hidden;clip-path:var(--halo)}.cf-cut>.cf-img{position:absolute;inset:-20px;filter:blur(20px) saturate(2.2) brightness(1.2)}
+.c3 .cf-halo{inset:-4px;z-index:-1;border-radius:calc(var(--rad) + 4px);filter:blur(var(--soft,12px)) saturate(1.2);opacity:.35}
+.c3 .cf-glow{inset:0;z-index:-1}.c3 .cf-glow.g2{filter:blur(var(--soft,12px));opacity:.3}.c3 .cf-glow.g1{filter:blur(calc(var(--soft,12px)/3));opacity:.4}
+.cf-cut{position:absolute;inset:-3px;display:block;overflow:hidden;clip-path:var(--halo)}.cf-cut>.cf-img{position:absolute;inset:-20px;filter:blur(20px) saturate(1.2)}
 .c3 .cf-glass{inset:0;z-index:-1;overflow:hidden;border-radius:var(--rad);background:#f8f7f3d1}
 .cf-glass>.cf-mica{position:absolute;inset:-25%;filter:blur(var(--fog,26px)) saturate(1.5);opacity:.24}
 .cf-grain{position:absolute;inset:0;opacity:.3;mix-blend-mode:soft-light;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncG type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncB type='linear' slope='2.4' intercept='-.7'/%3E%3CfeFuncA type='linear' slope='0' intercept='1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
-.c3 .cf-rim{inset:0;overflow:hidden}.cf-rim>.cf-img{position:absolute;inset:-20px;filter:blur(var(--fog,20px)) saturate(2.4) brightness(1.2)}
+.c3 .cf-rim{inset:0;overflow:hidden}.cf-rim>.cf-img{position:absolute;inset:-20px;filter:blur(var(--fog,20px)) saturate(1.4) brightness(1.08)}
 .cf-shine{position:absolute;inset:0;display:block;background:linear-gradient(150deg,#fff 0,#ffffff8c 18%,#fff0 45%,#fff0 68%,#ffffffe6 100%)}
 /* AB：圓角、兩圈細線、文字置中 */
 .st-ab .cf-rim{border-radius:var(--rad);padding:2px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
@@ -24,6 +24,8 @@
 .st-ac>.cf-glass,.st-ac>.cf-rim{clip-path:var(--clip)}.st-ac>.cf-rim{clip-path:var(--ring)}
 .cf>.cf-gold{inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:#8d7a4e;stroke-opacity:.8}
 .c3-face.st-ac .c3-pic,.c3.st-ac .c3-pic{clip-path:var(--pclip);border-radius:0;box-shadow:none}
+/* 小卡（排行榜、橫幅、首頁、登場、勝利、框的選項）不發光，只留細框 */
+.c3-banner>:is(.cf-halo,.cf-glow),.c3-win>:is(.cf-halo,.cf-glow),.c3.in-tile>:is(.cf-halo,.cf-glow),.c3.sw-card>:is(.cf-halo,.cf-glow){display:none}
 /* 省電模式：拿掉模糊層 */
 html.lite .c3 .cf-halo,html.lite .c3 .cf-glow,html.lite .cf-mica{display:none}html.lite .cf-rim>.cf-img{filter:none}
 /* ---- 共用零件 ---- */
