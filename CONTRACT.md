@@ -51,10 +51,10 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
   - straightAllowed：不同花的五張順子能不能出（預設可以；選 no 時同花順仍可出）
   - miniStraight：小順，三張同花連號（預設不行）。只能壓小順，不和三條互壓；怪物牌依 bombs。tw：234 最大、QKA 次大、A23 最小；hk：A23、234、QKA 依序最大；pure：QKA 最大。點數相同比花色
   - jokers：不加（預設）／加 2 張百搭（wild）
-    - 可當任一張牌，但不可和同一手的其他牌重複。`classify` 取最強的合法解讀；跟牌時取壓得過桌面的最強解讀，記在 `table.as`，之後比較都用它。
-    - 單出當最大的 2，要嚴格大於才壓得過。mustInclude 要真牌；四張 2 重洗、lastTwo、計分的 2 都只看真的 2；計分時鬼牌算一張。
+    - 可當 2 以外的任一張牌（任何牌型裡都不能當 2），但不可和同一手的其他牌重複。`classify` 取最強的合法解讀；跟牌時取壓得過桌面的最強解讀，記在 `table.as`，之後比較都用它。
+    - 單出當黑桃 A，要嚴格大於才壓得過（壓不過真的黑桃 A 和任何 2）。只有鬼牌的組合也不能當 2。mustInclude 要真牌；四張 2 重洗、lastTwo、計分的 2 都只看真的 2；計分時鬼牌算一張。
     - 領出時同一手可當三條或小順，取三條。
-    - 另匯出 `reading(view, cards)`（合法時回牌型與 as）、`jokerText(as)`（「鬼牌當 ♠2」）。
+    - 另匯出 `reading(view, cards)`（合法時回牌型與 as）、`jokerText(as)`（「鬼牌當 ♠A」）。
   - twoPair：兩對加一張單張（預設不行）。比大對子點數→小對子點數→大對子最大花色
   - flush：不可單獨出／花色優先／點數優先
   - triple：是否可出三條（單獨三張）
@@ -188,7 +188,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 ## 有人出完後呢（finish）
 - 引擎規則 `finish: 'first'|'last'`，預設 first（第一名就結束，依剩牌計分）。共用程式在 `src/engine/finish.js`。
 - last：出完的人排入 `state.order`，其他人繼續，剩一人有牌就結束，那人是末名。第 k 名得「人數 + 1 − 2k」分。`result.order` 是完整名次，winner 是第一名。
-- 大老二：出完者的最後一手留在桌上照常可壓；都不出就由他的下一位接手。若其他人這輪都已不出，引擎直接清桌，`view.swept` 帶那一手給畫面演出。
+- 大老二：有人出完就直接清桌，下一位還在玩的人自由領出（不用壓那一手），`view.swept` 帶那一手給畫面演出。
 - 吹牛：最後一手過關才算出完。出完者不能質疑，不算進全員相信、全員跳過與下家。
 - `view.order`：已出完的座位，依名次。事件 `{type:'finish', player, rank, text}`。
 - 投票第 3 輪 `kind:'finish'`，入座 3 人以上才問；2 人局一律 first。再來一局沿用。vote 帶 `final`，表示這輪結束後就發牌。lobby 帶 `finish`。

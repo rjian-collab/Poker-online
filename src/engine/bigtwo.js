@@ -14,7 +14,7 @@ const rules = [
   { key: 'twoPair', label: '兩對', help: '兩個配再加一張，共五張。', default: 'no', options: [
     o('no', '不行', '配只能一個一個出。'), o('yes', '可以', '先比大的配，再比小的配，最後比大配的花色。')] },
   { key: 'jokers', label: '鬼牌', help: '要不要加 2 張鬼牌當百搭。', default: 'none', options: [
-    o('none', '不加', '只用一般的 52 張牌。'), o('wild', '加 2 張百搭', '鬼牌可以當任何一張牌，系統會自動選最大的用法。單出時當最大的 2，但壓不過真的那張。')] },
+    o('none', '不加', '只用一般的 52 張牌。'), o('wild', '加 2 張百搭', '鬼牌可以當 2 以外的任何一張牌，系統會自動選最大的用法。單出時當黑桃 A。')] },
   { key: 'flush', label: '同花', help: '同花是五張同花色的牌。同花順不受影響，永遠可以出。', default: 'no', options: [
     o('no', '不能單獨出', '只有同花順可以出。'), o('suit', '可以，先比花色', '花色一樣再比點數。'), o('rank', '可以，先比點數', '從最大張比起，全一樣再比花色。')] },
   { key: 'triple', label: '三條', help: '可不可以只出三張同點數的牌。', default: 'no', options: [
@@ -43,7 +43,7 @@ const fixedRules = [
   '鐵支和同花順是怪物牌，什麼牌都能壓。同花順大於鐵支。',
   '喊「不出」之後，這一輪就不能再出牌，要等下一輪。',
   '投票選「第一名就結束」時，輸家剩幾張牌扣幾分，剩 10 張以上×2，13 張以上×3；每剩一張 2 再×2。贏家拿走全部。',
-  '投票選「打到剩一人」時，出完的人依序排名次，其他人繼續。大家都不壓他的最後一手，就由他的下一位接手，出什麼都可以。四人局得 +3、+1、−1、−3 分，三人局 +2、0、−2 分。',
+  '投票選「打到剩一人」時，出完的人依序排名次，其他人繼續。他的最後一手不用壓，直接由下一位自由領出。四人局得 +3、+1、−1、−3 分，三人局 +2、0、−2 分。',
 ];
 const defaults = Object.fromEntries(rules.map((r) => [r.key, r.default]));
 const mode = (id, label, help, extra) => ({ id, label, help, rules: { ...defaults, ...extra } });
@@ -58,8 +58,8 @@ const modes = [
 // 只有鬼牌模式會用到，規則頁另外列出
 const jokerRules = [
   '共 54 張：2 人各 27 張，3 人各 18 張，都不補牌。4 人各 13 張，剩下 2 張由有梅花 3 和方塊 3 的人各補 1 張；這兩張如果在剩牌裡，就整副重洗。',
-  '鬼牌可以當任何一張牌，但不能和同一手裡的牌重複。系統會自動選最大的用法。',
-  '鬼牌單出時當黑桃 2，可以壓過其他的 2，但壓不過真的黑桃 2。',
+  '鬼牌可以當 2 以外的任何一張牌，但不能和同一手裡的牌重複。系統會自動選最大的用法。任何牌型裡鬼牌都不能當 2。',
+  '鬼牌單出時當黑桃 A，可以壓過其他花色的 A，但壓不過真的黑桃 A，也壓不過任何 2。',
   '第一手的梅花 3 要用真的那張，不能用鬼牌代替。',
 ];
 const fill = (r) => Object.fromEntries(rules.map((d) =>
@@ -130,13 +130,15 @@ const WRAP = { JQKA2: 'JQKA2', '3QKA2': 'QKA23', '34KA2': 'KA234', KA2: 'KA2' };
 const bits = (ranks) => [...ranks].reduce((m, x) => m | (1 << ORDER.indexOf(x)), 0);
 const withBits = (lists, f) => Object.fromEntries(Object.entries(lists).map(([k, l]) => [k, l.map((x) => [bits(f(x)), f(x)]).reverse()]));
 const RUNS = { 3: withBits(MINIS, (x) => x), 5: withBits(STRAIGHTS, (x) => x[0]) }; // 由大到小
+const TWO = bits('2');
 
 /** 鬼牌值得考慮的代替法。不必試遍每一種，但各牌型的最大解讀一定在裡面。 */
 function fills(real, k, r) {
   const n = real.length + k, out = [], [u, t] = SUIT.slice(2);
-  const ranks = [...new Set(real.map(rankOf))], fresh = [...ORDER].reverse().filter((x) => !ranks.includes(x));
+  // 鬼牌不能當 2：新點數和可代替的點數都不含 2
+  const ranks = [...new Set(real.map(rankOf))], fresh = [...ORDER].reverse().filter((x) => x !== '2' && !ranks.includes(x));
   // 湊同點：手上有的點數，加上一個最大的新點數；花色由大到小取還沒用到的
-  const pool = [...ranks, fresh[0]];
+  const pool = [...ranks.filter((x) => x !== '2'), fresh[0]];
   for (let a = 0; a < pool.length; a++) for (let b = a; b < (k === 2 ? pool.length : a + 1); b++) {
     const want = k === 2 ? [pool[a], pool[b]] : [pool[a]];
     if (ranks.length + (want.includes(fresh[0]) ? 1 : 0) > (n === 5 ? 3 : 1)) continue;
@@ -149,8 +151,8 @@ function fills(real, k, r) {
   }
   if (n < 3 || ranks.length < real.length) return out;
   const suit = suitOf(real[0]), same = real.every((c) => suitOf(c) === suit);
-  // 湊連號：只需要看放得進去的最大一組
-  const have = bits(ranks), run = (n === 5 || same) && (RUNS[n][r.straight] || RUNS[n].tw).find((x) => (x[0] & have) === have);
+  // 湊連號：只需要看放得進去的最大一組（連號裡有 2 時，2 必須是真牌）
+  const have = bits(ranks), run = (n === 5 || same) && (RUNS[n][r.straight] || RUNS[n].tw).find((x) => (x[0] & have) === have && !(x[0] & ~have & TWO));
   if (run) {
     const miss = [...run[1]].filter((x) => !ranks.includes(x));
     if (same) out.push(miss.map((x) => x + suit));
@@ -374,7 +376,7 @@ function act(state, p, action) {
   const s = structuredClone(state), n = s.hands.length, events = [];
   s.swept = null;
   const next = () => { do s.turn = (s.turn + 1) % n; while (s.passed[s.turn] || isOut(s, s.turn)); };
-  // 除了最後出牌的人，還在玩的都不出了：清桌，由他領出；他已經出完就由下一位接手
+  // 除了最後出牌的人，還在玩的都不出了：清桌，由他領出。有人出完時也清桌，由下一位接手（舊存檔的桌面可能還是出完者的牌）
   const closed = () => s.passed.every((x, i) => x || i === s.table.player || isOut(s, i));
   const round = () => {
     const by = s.table.player, lead = isOut(s, by) ? nextIn(s, by) : by;
@@ -382,7 +384,7 @@ function act(state, p, action) {
     s.notices = [];
     s.passed.fill(false);
     s.turn = lead;
-    events.push({ type: 'round', player: lead, text: `沒人要壓，{p${lead}} ${lead === by ? '重新' : '接手'}出牌` });
+    events.push({ type: 'round', player: lead, text: lead === by ? `沒人要壓，{p${lead}} 重新出牌` : `{p${lead}} 接手，自由出牌` });
   };
   if (action?.type === 'pass') {
     if (!s.table) return fail('輪到你先出，不能不出');
@@ -409,9 +411,10 @@ function act(state, p, action) {
       return { ok: true, state: s, events };
     }
     if (rankOut(s, p, events)) { finish(s, s.order[0]); return { ok: true, state: s, events }; }
-  }
-  // 其他人這輪都已經不出（只會在領先者出完之後發生）：這手沒人能壓，直接清桌。swept 給畫面演出這一手
-  if (closed()) { s.swept = s.table; round(); } else next();
+    // 出完者的最後一手不用壓：直接清桌，下一位自由領出。swept 給畫面演出這一手
+    s.swept = s.table;
+    round();
+  } else next();
   return { ok: true, state: s, events };
 }
 
@@ -428,7 +431,9 @@ function view(s, me) {
 function autoAct(s, p) {
   if (s.phase !== 'playing' || s.turn !== p) return null;
   if (s.table) return { type: 'pass' };
-  return { type: 'play', cards: [s.mustInclude ?? sorted(s.hands[p])[0]] };
+  // 鬼牌單出算黑桃 A，比 2 小
+  const low = (c) => (isJoker(c) ? cv('AS') : cv(c));
+  return { type: 'play', cards: [s.mustInclude ?? [...s.hands[p]].sort((a, b) => low(a) - low(b))[0]] };
 }
 
 export default { id: 'bigtwo', name: '大老二', about: '比大小，最先出完手牌就贏', minPlayers: 2, maxPlayers: 4, rules, fixedRules, jokerRules, modes, create, act, tick: () => null, view, autoAct };

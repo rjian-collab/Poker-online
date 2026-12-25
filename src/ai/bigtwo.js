@@ -1,5 +1,6 @@
 // 大老二電腦。只看自己座位的 view：自己的手牌、桌面、各家張數、已經打出來的牌。
 // 內部用整數代表牌：v*4+s（v：0=3 … 12=2；s：♣♦♥♠），52、53 是鬼牌。
+// 鬼牌單出算黑桃 A，任何牌型都不能當 2。
 import { classify, legalReason } from '../engine/bigtwo.js';
 
 const ORDER = '3456789TJQKA2', SUIT = 'CDHS';
@@ -7,6 +8,7 @@ const toInt = (c) => (c[0] === 'X' ? 51 + Number(c[1]) : ORDER.indexOf(c[0]) * 4
 const toId = (i) => (i > 51 ? `X${i - 51}` : ORDER[i >> 2] + SUIT[i & 3]);
 const TYPES = ['single', 'pair', 'triple', 'ministraight', 'twopair', 'straight', 'flush', 'fullhouse', 'quads', 'straightflush'];
 const [SINGLE, PAIR, TRIPLE, MINI, TWO, STR, , FULL, QUAD, SF] = TYPES.map((_, i) => i);
+const JOKER = 47; // 單張鬼牌的大小：黑桃 A
 const FLUSH = 6, SIZE = [1, 2, 3, 3, 5, 5, 5, 5, 5, 5];
 // 由小到大的順與小順（台式）；[點數…, 決定大小的點數]
 const RUN5 = [[0, 1, 2, 11, 12, 2], ...Array.from({ length: 8 }, (_, i) => [i, i + 1, i + 2, i + 3, i + 4, i + 4]), [0, 1, 2, 3, 12, 12]];
@@ -17,7 +19,7 @@ const flags = (r) => ({ mini: r.miniStraight === 'yes', two: r.twoPair === 'yes'
 
 // 還沒出現的牌（每個點數幾張）。困難級會記牌，所以知道 K 什麼時候變成最大；null 表示不記牌
 let LIVE = null;
-const above = (k) => { let n = 0; for (let v = (k >> 2) + 1; v < 13; v++) n += LIVE[v]; return n + LIVE[13]; };
+const above = (k) => { let n = 0; for (let v = (k >> 2) + 1; v < 13; v++) n += LIVE[v]; return n + (k < JOKER ? LIVE[13] : 0); };
 const pairsAbove = (k) => { let n = 0; for (let v = (k >> 2) + 1; v < 13; v++) n += LIVE[v] > 3 ? 0.9 : LIVE[v] === 3 ? 0.6 : LIVE[v] === 2 ? 0.3 : 0; return n; };
 /** 這手牌有多可能拿到牌權，0–1；怪物更高。拿來估「還要幾輪才能出完」 */
 function power(it) {
@@ -52,9 +54,9 @@ function fives(m, F, all) {
     for (let j = 0; j < 5; j++) { if (!m[r[j]]) miss++; }
     for (let s = 0; s < 4; s++) { // 同花順
       let lack = 0; for (let j = 0; j < 5; j++) if (!(m[r[j]] >> s & 1)) lack++;
-      if (lack <= J) { const c = []; for (let j = 0; j < 5; j++) if (m[r[j]] >> s & 1) c.push(r[j] * 4 + s); out.push(item(SF, i * 4 + s, [...c, ...jokers(m, lack)])); }
+      if (lack <= J && !(r.slice(0, 5).includes(12) && !(m[12] >> s & 1))) { const c = []; for (let j = 0; j < 5; j++) if (m[r[j]] >> s & 1) c.push(r[j] * 4 + s); out.push(item(SF, i * 4 + s, [...c, ...jokers(m, lack)])); }
     }
-    if (!F.str || miss > J || miss > 1 && !all) continue;
+    if (!F.str || miss > J || miss > 1 && !all || r.slice(0, 5).includes(12) && !m[12]) continue;
     // 先拿不成對的花色；最大張可以挑最大花色
     for (const hi of all && m[top] ? [0, 1] : [0]) {
       const c = []; for (let j = 0; j < 5; j++) { const b = m[r[j]]; if (b) c.push(r[j] * 4 + (r[j] === top && hi ? HIGH[b] : LOW[b])); inter &= b; }
@@ -69,12 +71,12 @@ function fives(m, F, all) {
   };
   for (let v = 0; v < 13; v++) {
     const n = BITS[m[v]]; if (!n) continue;
-    if (n + J >= 4) { const k = kick([v], 1); if (k) out.push(item(QUAD, v, [...take(m, v, 4), ...jokers(m, 4 - n), ...k])); }
+    if (n + (v === 12 ? 0 : J) >= 4) { const k = kick([v], 1); if (k) out.push(item(QUAD, v, [...take(m, v, 4), ...jokers(m, 4 - n), ...k])); }
     const need = 3 - Math.min(3, n);
-    if (need <= J) {
+    if (need <= (v === 12 ? 0 : J)) {
       let seen = 0;
       for (let u = 0; u < 13 && seen < (all ? 3 : 2); u++) {
-        const n2 = BITS[m[u]]; if (u === v || !n2 || n2 > 2 && !all && seen) continue; const lack = 2 - Math.min(2, n2); if (need + lack > J) continue;
+        const n2 = BITS[m[u]]; if (u === v || !n2 || n2 > 2 && !all && seen) continue; const lack = 2 - Math.min(2, n2); if (need + lack > J || u === 12 && lack) continue;
         seen++; out.push(item(FULL, v, [...take(m, v, 3), ...take(m, u, 2), ...jokers(m, need + lack)]));
       }
     }
@@ -94,7 +96,7 @@ function rest(m, F) { // 剩下的零散牌
     else if (n === 3) { if (F.triple) out.push(item(TRIPLE, v, c)); else { out.push(item(PAIR, c[1], [c[0], c[1]]), item(SINGLE, c[2], [c[2]])); } }
     else out.push(item(PAIR, c[1], [c[0], c[1]]), item(PAIR, c[3], [c[2], c[3]]));
   }
-  for (const j of jokers(m, J)) out.push(item(SINGLE, 51, [j]));
+  for (const j of jokers(m, J)) out.push(item(SINGLE, JOKER, [j]));
   return out;
 }
 const total = (list) => { let s = 0; for (const x of list) s += 1 - x.w * 0.92; return s; };
@@ -168,14 +170,14 @@ function candidates(m, F, table) {
     if (!table || table.t === SINGLE) { const low = c.find((x) => !table || x > table.k); if (low !== undefined) { add(item(SINGLE, low, [low])); if (c.at(-1) !== low && v > 9) add(item(SINGLE, c.at(-1), [c.at(-1)])); } }
     if (!table || table.t === PAIR) {
       if (c.length > 1) { add(item(PAIR, c[1], [c[0], c[1]])); if (c.length > 2) add(item(PAIR, c.at(-1), [c.at(-2), c.at(-1)])); if (c.length === 4) add(item(PAIR, c[3], [c[0], c[3]])); }
-      if (m[13]) add(item(PAIR, v * 4 + 3, [c[0], ...jokers(m, 1)]));
+      if (m[13] && v !== 12) add(item(PAIR, v * 4 + 3, [c[0], ...jokers(m, 1)]));
     }
     if (F.triple && c.length > 2 && (!table || table.t === TRIPLE)) add(item(TRIPLE, v, c.slice(0, 3)));
   }
-  if (m[13] && (!table || table.t === SINGLE)) add(item(SINGLE, 51, jokers(m, 1)));
+  if (m[13] && (!table || table.t === SINGLE)) add(item(SINGLE, JOKER, jokers(m, 1)));
   if (F.mini && (!table || table.t === MINI)) {
     minis(m).forEach(add);
-    if (m[13]) for (let i = 0; i < 12; i++) for (let s = 0; s < 4; s++) { const c = RUN3[i].filter((v) => m[v] >> s & 1).map((v) => v * 4 + s); if (c.length < 3 && c.length + m[13] >= 3 && c.length) add(item(MINI, i * 4 + s, [...c, ...jokers(m, 3 - c.length)])); }
+    if (m[13]) for (let i = 0; i < 12; i++) for (let s = 0; s < 4; s++) { const c = RUN3[i].filter((v) => m[v] >> s & 1).map((v) => v * 4 + s); if (c.length < 3 && c.length + m[13] >= 3 && c.length && !(RUN3[i].includes(12) && !(m[12] >> s & 1))) add(item(MINI, i * 4 + s, [...c, ...jokers(m, 3 - c.length)])); }
   }
   if (!table || F.any || SIZE[table.t] === 5) fives(m, F, true).forEach(add);
   return out;
@@ -203,7 +205,7 @@ const play = (x) => ({ type: 'play', cards: x.ids });
 const PASS = { type: 'pass' };
 function moves(v, R) {
   let list = legal(v, R.m, candidates(R.m, R.F, R.table));
-  if (!list.length && !v.canPass) list = legal(v, R.m, [...(v.mustInclude ? [item(SINGLE, toInt(v.mustInclude), [toInt(v.mustInclude)])] : []), ...R.hand.map((c) => item(SINGLE, Math.min(c, 51), [c]))]);
+  if (!list.length && !v.canPass) list = legal(v, R.m, [...(v.mustInclude ? [item(SINGLE, toInt(v.mustInclude), [toInt(v.mustInclude)])] : []), ...R.hand.map((c) => item(SINGLE, c > 51 ? JOKER : c, [c]))]);
   return list;
 }
 
@@ -253,6 +255,8 @@ function rollout(P, me, turn, table, by, passed, ranked, F, rnd) {
         if (turn === me) { if (ranked) return 1 - (2 * (out - 1)) / (n - 1); let w = WIN; for (const q of P) w += Math.min(60, penalty(q.n, BITS[q.m[12]])) * LOSS; return w; }
         if (!ranked) return -Math.min(60, penalty(P[me].n, BITS[P[me].m[12]])) * LOSS;
         if (alive === 1) return -1;
+        // 出完者的最後一手不用壓，下一位自由領出
+        table = null; passed.fill(false); do turn = (turn + 1) % n; while (!P[turn].n); continue;
       }
     } else passed[turn] = true;
     // 換下一位；沒人能接就清桌

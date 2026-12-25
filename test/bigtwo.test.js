@@ -277,7 +277,7 @@ test('RULES.md 與引擎資料一致', () => {
 const ALL = { triple: 'yes', miniStraight: 'yes', twoPair: 'yes', flush: 'rank', jokers: 'wild' };
 const PW = ['ministraight', 'triple', 'twopair', 'straight', 'flush', 'fullhouse', 'quads', 'straightflush'];
 function brute(cards, r) {
-  const real = cards.filter((x) => x[0] !== 'X'), k = cards.length - real.length, free = D.filter((x) => !real.includes(x)), best = {};
+  const real = cards.filter((x) => x[0] !== 'X'), k = cards.length - real.length, free = D.filter((x) => !real.includes(x) && x[0] !== '2'), best = {};
   const see = (...f) => { const sub = [...real, ...f], y = classify(sub, r); if (y && !(best[y.type]?.key >= y.key)) best[y.type] = { key: y.key, sub }; };
   free.forEach((a, i) => (k === 1 ? see(a) : free.slice(i + 1).forEach((b) => see(a, b))));
   return best;
@@ -326,19 +326,22 @@ function below(ty, key, r) {
 }
 test('鬼牌：基本用法與不可重複', () => {
   const as = (x, r) => { const y = classify(c(x), { ...TW, ...ALL, ...r }); return y && [y.type, ...Object.values(y.as)]; };
-  assert.deepEqual(as('X1'), ['single', '2S']); assert.deepEqual(as('X1 X2'), ['pair', '2S', '2H']);
-  assert.deepEqual(as('2S X1'), ['pair', '2H']); assert.deepEqual(as('5S 6S X1'), ['ministraight', '7S']);
+  assert.deepEqual(as('X1'), ['single', 'AS']); assert.deepEqual(as('X1 X2'), ['pair', 'AS', 'AH']);
+  assert.equal(as('2S X1'), null); assert.equal(as('2C 2D X1'), null); assert.deepEqual(as('5S 6S X1'), ['ministraight', '7S']);
+  assert.equal(as('3S 4S X1')[1], '5S'); assert.equal(as('KS AS X1')[1], 'QS'); assert.equal(as('3C 4D 5H 6S X1')[1], '7S');
+  assert.equal(as('3C 4D 5H 6S X1', { straight: 'pure' })[0], 'straight'); assert.equal(as('2C 3D 4H 5S X1')[1], '6S'); assert.equal(as('3C 4D 5H AS X1'), null); // 缺 2 補不起來
+  assert.deepEqual(as('2C 2D 2H X1 X2'), ['fullhouse', 'AS', 'AH']);
   assert.equal(as('5S 6D X1'), null); assert.equal(as('5S X1 X2')[0], 'triple');
-  assert.deepEqual(as('5C 5D 5H 5S X1'), ['quads', '2S']); assert.deepEqual(as('2C 2D 2H 2S X1'), ['quads', 'AS']); // 沒有五張同點
+  assert.deepEqual(as('5C 5D 5H 5S X1'), ['quads', 'AS']); assert.deepEqual(as('2C 2D 2H 2S X1'), ['quads', 'AS']); // 鬼牌只能當單張
   assert.deepEqual(as('JS QS KS AS X1'), ['straightflush', 'TS']);
   assert.equal(jokerText({ X1: 'TS', X2: '2H' }), '鬼牌當 ♠10、♥2');
   assert.equal(legalReason(G.view(st(['5S 6S X1', '4C'], { jokers: 'wild' }), 0), c('5S 6S X1')), '這局不能出小順');
 });
 test('鬼牌：一張要嚴格大於，桌面沿用出牌時的解讀', () => {
-  assert.ok(can('X1', '2H')); assert.ok(!can('X1', '2S'));
-  let s = st(['X1 9C', '2S 4C', '5C 6C']), q = G.act(s, 0, { type: 'play', cards: ['X1'] });
-  assert.ok(q.ok); assert.deepEqual(G.view(q.state, 1).table.as, { X1: '2S' }); assert.equal(q.events[0].text, '{p0} 出一張 鬼牌（鬼牌當 ♠2）');
-  assert.equal(legalReason(G.view(q.state, 1), ['2S']), '要比桌上的牌大');
+  assert.ok(can('X1', 'AH')); assert.ok(!can('X1', 'AS')); assert.ok(!can('X1', '2C'));
+  let s = st(['X1 9C', 'AS 4C', '5C 6C']), q = G.act(s, 0, { type: 'play', cards: ['X1'] });
+  assert.ok(q.ok); assert.deepEqual(G.view(q.state, 1).table.as, { X1: 'AS' }); assert.equal(q.events[0].text, '{p0} 出一張 鬼牌（鬼牌當 ♠A）');
+  assert.equal(legalReason(G.view(q.state, 1), ['AS']), '要比桌上的牌大');
   s = st(['5C 5D 6H 6S X1 9C', '7C 7D 7H 3S 3H 4C', '8C'], {}, '3C 3D 3H 4D 4S');
   q = G.act(s, 0, { type: 'play', cards: c('5C 5D 6H 6S X1') }); assert.ok(q.ok, q.error);
   assert.equal(q.state.table.as.X1, '6D'); assert.equal(q.state.table.combo.type, 'fullhouse');
@@ -356,7 +359,7 @@ test('鬼牌：最小牌、收尾、計分、張數', () => {
   const s = st(['3C X1 5D', '4C 4D'], ALL, null, { mustInclude: '3C' });
   assert.match(legalReason(G.view(s, 0), ['X1']), /第一手/); assert.equal(legalReason(G.view(s, 0), ['3C', 'X1']), null);
   const ban = { ...ALL, lastTwo: 'ban' };
-  assert.equal(legalReason(G.view(st(['X1', '4C'], ban, 'AS'), 0), ['X1']), null); assert.match(legalReason(G.view(st(['2C X1', '4C'], ban), 0), ['2C', 'X1']), /2/);
+  assert.equal(legalReason(G.view(st(['X1', '4C'], ban, 'AH'), 0), ['X1']), null); assert.match(legalReason(G.view(st(['2C 3D 4H 5S X1', '4C'], ban), 0), c('2C 3D 4H 5S X1')), /2/);
   assert.deepEqual(G.act(st(['5C', '6C X1 X2']), 0, { type: 'play', cards: ['5C'] }).state.result.delta, [3, -3]);
   assert.deepEqual(G.autoAct(st(['X1 X2 KC', '4C']), 0).cards, ['KC']);
   assert.deepEqual(suggest(G.view(st(['9C AS X1', '4C'], ALL, 'KS'), 0)), ['AS']); // 提示先用真牌
@@ -439,7 +442,7 @@ test('出牌事件帶字幕用的牌種與點數，鬼牌用代替後的牌', ()
   const say = (h, r) => { const e = G.act(st([h + ' 3C', '4C'], { ...ALL, ...r }), 0, { type: 'play', cards: c(h) }); assert.ok(e.ok, e.error); const { type: t, label, key } = e.events[0].combo; assert.deepEqual(e.state.table.combo, e.events[0].combo); return `${key} ${label}|${t}`; };
   for (const [h, want] of [['TS', '10 一張|single'], ['KC KD', 'K 配|pair'], ['7C 7D 7H', '7 三條|triple'], ['7C 7D 7H 2S 2H', '7 胡|fullhouse'], ['5C 5D 5H 5S 2C', '5 鐵支|quads'], ['7C 7D 9H 9S KD', '9、7 兩對|twopair'],
     ['4C 5D 6H 7S 8D', '4–8 順|straight'], ['AC 2D 3H 4S 5D', 'A–5 順|straight'], ['2D 3H 4S 5D 6C', '2–6 順|straight'], ['TD JD QS KD AC', '10–A 順|straight'], ['QS KS AS', 'Q–A 小順|ministraight'], ['AS 2S 3S', 'A–3 小順|ministraight'],
-    ['4S 5S 6S 7S 8S', '4–8 同花順|straightflush'], ['4S 6S 9S JS AS', 'A 同花|flush'], ['4S 5S 6S 7S X1', '4–8 同花順|straightflush'], ['9C 9D X1', '9 三條|triple'], ['X1', '2 一張|single']]) assert.equal(say(h), want, h);
+    ['4S 5S 6S 7S 8S', '4–8 同花順|straightflush'], ['4S 6S 9S JS AS', 'A 同花|flush'], ['4S 5S 6S 7S X1', '4–8 同花順|straightflush'], ['9C 9D X1', '9 三條|triple'], ['X1', 'A 一張|single']]) assert.equal(say(h), want, h);
 });
 
 // ---- 打到剩一人 ----
@@ -451,41 +454,32 @@ test('last：預設是 first，舊狀態沒有 finish／order 照舊', () => {
   const s = st(['5C', '6C 7C', '8C 9C']); delete s.rules.finish; delete s.order;
   const r = go(s, 0, '5C').state; assert.equal(r.phase, 'over'); assert.deepEqual(G.view(s, 0).order, []); assert.deepEqual(r.result.delta, [4, -2, -2]);
 });
-test('last：出完後繼續，最後一手可被壓，之後跳過出完的人', () => {
-  let r = go(st(['5C', '6C 7C', '8C 9C 3D', '4C 4D'], LAST), 0, '5C');
-  assert.deepEqual(r.events.filter((e) => e.type === 'finish').map((e) => [e.player, e.rank]), [[0, 1]]);
-  assert.deepEqual([r.state.phase, r.state.turn, r.state.order, r.state.table.player], ['playing', 1, [0], 0]);
+test('last：有人出完就清桌，下一位自由領出，之後跳過出完的人', () => {
+  const r = go(st(['5C', '6C 7C 3S', '8C 9C 3D', '4C 4D'], LAST), 0, '5C');
+  assert.deepEqual(r.events.map((e) => e.type), ['play', 'finish', 'round']); assert.match(r.events.at(-1).text, /\{p1\} 接手，自由出牌/);
+  assert.deepEqual([r.state.phase, r.state.turn, r.state.order, r.state.table, r.state.swept.cards], ['playing', 1, [0], null, ['5C']]);
   assert.equal(G.act(r.state, 0, { type: 'pass' }).ok, false); assert.equal(G.autoAct(r.state, 0), null); assert.equal(suggest(G.view(r.state, 0)), null);
-  let s = steps(r.state, [[1, '6C'], [2, '8C'], [3, null]]); assert.equal(s.turn, 1); // 跳過 0
-  s = steps(s, [[1, null]]); assert.deepEqual([s.turn, s.table, s.passed], [2, null, [false, false, false, false]]);
-});
-test('last：出完後全員不出，下一位還在玩的人接手', () => {
-  const s = steps(st(['5C', '6C 7C', '8C 9C', '4C 4D'], LAST), [[0, '5C'], [1, null], [2, null]]), r = go(s, 3, null);
-  assert.deepEqual([r.state.turn, r.state.table], [1, null]); assert.match(r.events.at(-1).text, /\{p1\} 接手出牌/);
-  assert.equal(legalReason(G.view(r.state, 1), ['7C']), null); assert.equal(G.view(r.state, 1).canPass, false);
+  // 出比贏家那手小的牌也可以，而且不能不出
+  assert.equal(legalReason(G.view(r.state, 1), ['3S']), null); assert.equal(G.view(r.state, 1).canPass, false); assert.equal(G.view(r.state, 1).swept.player, 0);
+  let s = steps(r.state, [[1, '3S']]); assert.equal(s.swept, null);
+  s = steps(s, [[2, null], [3, null]]); assert.deepEqual([s.turn, s.table, s.passed], [1, null, [false, false, false, false]]);
   // 下一位也已出完：再往下找
-  const t = steps(st(['5C', '6C', '8C 9C', '4C 4D'], LAST, null, {}), [[0, '5C'], [1, '6C'], [2, null], [3, null]]);
+  const t = steps(st(['5C', '6C', '8C 9C', '4C 4D'], LAST), [[0, '5C'], [1, '6C']]);
   assert.deepEqual([t.order, t.turn, t.table], [[0, 1], 2, null]);
 });
-test('last：其他人都已不出時出完，直接接手，不會卡住', () => {
-  // 0 出、1 和 2 不出、3 用最後一張壓過，0 已出完：1、2 這輪鎖住，由 3 的下一位還在玩的人接手
-  const s = steps(st(['5C', '6C 7C', '8C 9C', 'KC'], LAST), [[0, '5C'], [1, null], [2, null]]), r = go(s, 3, 'KC');
-  assert.deepEqual([r.state.order, r.state.turn, r.state.table, r.state.swept.cards], [[0, 3], 1, null, ['KC']]); assert.deepEqual(G.view(r.state, 1).swept.player, 3);
-  assert.equal(go(r.state, 1, '6C').state.swept, null);
-  // 沒出完但其他人都鎖住：自己重新領出
-  const t = go(steps(st(['5C', '6C 7C', '8C 9C', 'KC 3D'], LAST), [[0, '5C'], [1, null], [2, null]]), 3, 'KC').state;
-  assert.deepEqual([t.turn, t.table, t.order], [3, null, [0]]);
-  // passLock 選 free：還能再出，不清桌
-  const f = steps(st(['5C', '6C AS', '8C 9C', 'KC'], { ...LAST, passLock: 'free' }), [[0, '5C'], [1, null], [2, null], [3, 'KC']]); assert.deepEqual([f.turn, f.table.player], [1, 3]);
+test('last：跟牌出完時，之前不出的人也能再出', () => {
+  const s = steps(st(['5C 3D', '6C 7C', '8C 9C', 'KC'], LAST), [[0, '5C'], [1, null], [2, null]]), r = go(s, 3, 'KC');
+  assert.deepEqual([r.state.order, r.state.turn, r.state.table, r.state.passed], [[3], 0, null, [false, false, false, false]]);
 });
-test('last：怪物壓出完者的牌；剩兩人照常輪流直到結束並依名次計分', () => {
+test('last：剩兩人照常輪流直到結束並依名次計分', () => {
   let s = steps(st(['2S', '6C 6D 6H 6S 7C 9D', '8C 9C', '4C 4D'], LAST), [[0, '2S'], [1, '6C 6D 6H 6S 7C'], [2, null], [3, null]]);
-  assert.deepEqual([s.turn, s.table], [1, null]); s = steps(s, [[1, '9D']]); assert.deepEqual([s.order, s.turn], [[0, 1], 2]);
-  s = steps(s, [[2, null], [3, null]]); assert.equal(s.turn, 2); // 剩兩人
-  s = steps(s, [[2, '8C'], [3, null], [2, '9C']]); assert.equal(s.phase, 'over');
+  assert.deepEqual([s.turn, s.table], [1, null]); s = steps(s, [[1, '9D']]); assert.deepEqual([s.order, s.turn, s.table], [[0, 1], 2, null]);
+  s = steps(s, [[2, '8C'], [3, null]]); assert.equal(s.turn, 2); // 剩兩人
+  s = steps(s, [[2, '9C']]); assert.equal(s.phase, 'over');
   assert.deepEqual([s.result.order, s.result.winner, s.result.delta], [[0, 1, 2, 3], 0, [3, 1, -1, -3]]); assert.deepEqual(G.view(s, 0).order, [0, 1, 2, 3]);
-  const x = steps(st(['5C', '4C 4D', '6C'], LAST, null, { base: [1, 2, -3] }), [[0, '5C'], [1, null], [2, '6C']]).result; assert.deepEqual([x.order, x.delta, x.scores], [[0, 2, 1], [2, -2, 0], [3, 0, -3]]);
+  const x = steps(st(['5C', '4C 4D', '6C'], LAST, null, { base: [1, 2, -3] }), [[0, '5C'], [1, '4C'], [2, '6C']]).result; assert.deepEqual([x.order, x.delta, x.scores], [[0, 2, 1], [2, -2, 0], [3, 0, -3]]);
 });
+
 for (const m of G.modes) for (const n of [3, 4]) test(`模擬 last ${m.id} ${n} 人 60 局`, () => {
   let prev = null;
   for (let g = 0; g < 60; g++) {
