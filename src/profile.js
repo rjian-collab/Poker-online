@@ -1,7 +1,8 @@
 // 玩家檔案（客戶端）：本機資料、票券、待送佇列、名片設定。不碰畫面；雲端連不上時一切照常，之後補送。
 /* localStorage 的 rj-player：
    { id, code:救援碼（用帳號登入的裝置沒有，是空字串）, key:登入時發給這台裝置的金鑰, account:帳號名, base:雲端版本|null, rank, total, seen:[雲端算過的 gameId], card:{還沒存到雲端的名片設定}, over:[還沒進 base 的報告], out:[{ report, tickets, solo, id:打這局的身分 }], ticket:{ text, exp, key }, told, soloAt }
-   畫面上的檔案 = base ＋ card ＋ over 逐局算上去，所以離線時也看得到最新戰績。 */
+   畫面上的檔案 = base ＋ over 逐局算上去，最後蓋上 card，所以離線時也看得到最新戰績。
+   card 一定要最後蓋：剛打完還沒上傳的局拿到的徽章、稱號，base 裡還沒有，先蓋會被當成沒解鎖而丟掉。 */
 import { after, cancel, fault, hide, note, safe } from './health.js';
 import { applyReport, newProfile, normalize, tidyName, FACTS } from './achievements.js';
 
@@ -32,8 +33,9 @@ const secret = () => hide([S.id, S.code, S.key, S.account]);
 /** 自己的完整檔案。格式見 achievements.js 的 normalize，另有 rank（全體名次或 null）、total（上榜人數）、saved（雲端有存檔）。 */
 export function getProfile() {
   const s = ready(); if (shown) return shown;
-  let p = normalize({ ...(s.base ?? newProfile({ id: s.id, name: myName() })), ...s.card, id: s.id }); if (myName()) p = normalize({ ...p, name: myName() });
+  let p = normalize({ ...(s.base ?? newProfile({ id: s.id, name: myName() })), id: s.id });
   for (const r of s.over) p = applyReport(p, r, r.me).profile;
+  p = normalize({ ...p, ...s.card, id: s.id, ...(myName() && { name: myName() }) });
   return shown = { ...p, rank: s.rank, total: s.total, saved: !!s.base };
 }
 export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
@@ -56,7 +58,7 @@ export function setName(raw) { const n = tidyName(raw); if (n && n !== getProfil
 export function updateCard(patch) {
   const before = getProfile(), picked = patch?.badges ? { ...patch, bare: !patch.badges.length } : patch ?? {}, next = normalize({ ...before, ...Object.fromEntries(CARD.filter(k => k in picked).map(k => [k, picked[k]])) }), name = tidyName(patch?.name);
   if (name) { typed = name; try { localStorage.setItem('rj-name', JSON.stringify(name)); } catch { /* 同上 */ } }
-  edit(s => { for (const k of CARD) if (JSON.stringify(next[k]) !== JSON.stringify(before[k])) s.card[k] = next[k]; if (name && name !== before.name) s.card.name = name; });
+  edit(s => { for (const k of CARD) if (JSON.stringify(next[k]) !== JSON.stringify(before[k]) || (patch?.badges && (k === 'badges' || k === 'bare'))) s.card[k] = next[k]; if (name && name !== before.name) s.card.name = name; });
   saveSoon(); return getProfile();
 }
 const dirty = () => Object.keys(ready().card).length > 0;
@@ -122,7 +124,15 @@ export async function refresh() { const x = await mine({ op: 'get' }); if (x.ok)
 async function saveCard(keepalive) {
   cancel(saving); if (!dirty() || !ready().base) return true; const sent = { ...S.card };
   const x = await mine({ op: 'save', card: sent }, { keepalive });
-  if (x.ok && x.profile) { edit(s => { for (const k of Object.keys(sent)) if (JSON.stringify(s.card[k]) === JSON.stringify(sent[k])) delete s.card[k]; }, true); took(x); return true; }
+  if (x.ok && x.profile) {
+    took(x); // 先收雲端版本，它已經算進去的局會從 over 拿掉
+    edit(s => {
+      // 還有局沒上雲端時，雲端可能還不認得新徽章、新稱號而沒收：留著，等戰績送到再存一次
+      const pending = s.over.length || s.out.length, refused = k => k in sent && JSON.stringify(x.profile[k]) !== JSON.stringify(sent[k]);
+      for (const k of Object.keys(sent)) if (JSON.stringify(s.card[k]) === JSON.stringify(sent[k]) && !(pending && ['badges', 'bare', 'title'].includes(k) && refused(k === 'bare' ? 'badges' : k))) delete s.card[k];
+    });
+    return true;
+  }
   if (!gone(x)) state.error = x.error ?? ''; return !!x.ok;
 }
 export async function fetchLeaderboard() {
