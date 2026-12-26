@@ -11,6 +11,7 @@ import { forge, forgeTime } from './forge.js';
 import { showCurrent } from './rules.js';
 import { createTaunt } from './taunt.js';
 import { cardOf, playIntro, profiles, winnerCard } from '../career.js';
+import { createJoker } from './joker.js';
 import { jokerText, legalReason, reading, suggest } from '../engine/bigtwo.js';
 import { createHand, arrange, KINDS, kindText } from './hand.js';
 import { go, halt, flip, riffle, reduced, lite, onHide, Scene, BOTH } from './motion.js';
@@ -42,6 +43,7 @@ function build(app) {
   S = { app, sc, root: sc.root, el, view: null, round: undefined, kind: 'rank', cur: null, aside: null, pile: [], gone: new Map(), scene: null, bubbles: new Set(), n: 0 };
   S.hand = createHand(el.box, el.live, { makeCard: id => card(id), makeBack: back, cardName, onSelect: () => { paintTools(); paintControls(); save(); }, onSave: save });
   S.taunt = createTaunt({ host: sc.root, anchor: () => el.tools, seat: pid => sc.seat(pid)?.li, me: () => S?.app.lobby?.me, send: m => S?.app.send(m), onToggle: () => S?.view && paintTools() });
+  S.joker = createJoker({ host: sc.root, anchor: () => el.tools, play: (cards, as) => act({ type: 'play', cards, as }) });
   S.skip = e => !e.target?.closest?.('.tn-panel') && S?.scene?.skippable && S.scene.finish();
   sc.root.addEventListener('pointerdown', S.skip, true); addEventListener('keydown', S.skip, true);
   S.ro = new ResizeObserver(() => { if (S?.view) { size(); S.hand.resize(); regroup(0); } }); S.ro.observe(sc.root); S.ro.observe(el.spot);
@@ -58,7 +60,7 @@ export const showTaunt = m => S?.taunt.show(m);
 /** 離開牌局時收掉手牌、桌上的牌與所有計時器；場景與座位留著。重複呼叫沒有關係。 */
 export function unmountTable() {
   if (!S) return;
-  const s = S; s.scene?.finish(); s.call?.(); clearLayer(); S = null; s.taunt.destroy();
+  const s = S; s.scene?.finish(); s.call?.(); clearLayer(); S = null; s.taunt.destroy(); s.joker.close();
   clearTimeout(s.overTimer); clearTimeout(s.medalTimer); s.quadTimers?.forEach(clearTimeout); clearTimeout(s.sweptTimer); s.bubbles.forEach(clearTimeout); s.off(); for (const id of s.gone.keys()) clearTimeout(id); s.ro.disconnect();
   s.root.removeEventListener('pointerdown', s.skip, true); removeEventListener('keydown', s.skip, true); s.root.classList.remove('my-turn');
   s.hand.destroy(); for (const k of ['info', 'tools', 'box', 'controls', 'live', 'over']) s.el[k].remove();
@@ -317,6 +319,7 @@ function paintTools() {
 }
 function paintControls() {
   const { app } = S, v = S.view, sel = [...app.selected], mine = v.turn === v.me, claims = v.allowedClaims || [];
+  S.joker.sync(v, sel);
   if (v.game === 'bluff' && !claims.includes(app.claim)) app.claim = claims.length === 1 ? claims[0] : null;
   slot(S.el.controls, JSON.stringify([v.phase, v.turn, v.window && [v.window.player, v.window.trusted], v.canPass, v.canChallenge, claims, app.claim, sel, v.table, v.mustInclude, v.hand.length, v.order, v.quit, v.refill]), () => {
     if (v.phase !== 'playing') return h('p', { class: 'why' }, '這局結束了');
@@ -334,7 +337,7 @@ function paintControls() {
       const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，請選牌' : legalReason(v, sel), as = why ? '' : jokerText(reading(v, sel)?.as);
       return [h('p', { class: 'why', role: 'status' }, why || (as ? `可以出，${as}` : `可以出：${reading(v, sel)?.label ?? ''}`)), h('div', { class: 'row' },
         h('button', { tid: 'hint', disabled: !mine, onclick: () => { const s = suggest(S.view); app.selected = new Set(s || []); S.hand.setOpen(true); S.hand.refresh(app.selected); paintControls(); if (!s) toast('沒有能出的牌，可以按「不出」'); } }, '提示'), h('button', { tid: 'pass', disabled: !mine || !v.canPass, onclick: () => act({ type: 'pass' }) }, '不出'),
-        h('button', { tid: 'play', class: 'primary', disabled: !!why, onclick: () => act({ type: 'play', cards: [...app.selected] }) }, sel.length ? `出 ${sel.length} 張` : '出牌'))];
+        h('button', { tid: 'play', class: 'primary', disabled: !!why, onclick: () => sel.some(c => c[0] === 'X') ? S.joker.open(S.view, [...app.selected]) : act({ type: 'play', cards: [...app.selected] }) }, sel.length ? `出 ${sel.length} 張` : '出牌'))];
     }
     if (v.window) {
       const trusted = v.window.trusted?.includes(v.me);

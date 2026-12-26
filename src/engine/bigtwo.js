@@ -14,7 +14,7 @@ const rules = [
   { key: 'twoPair', label: '兩對', help: '兩個配再加一張，共五張。', default: 'no', options: [
     o('no', '不行', '配只能一個一個出。'), o('yes', '可以', '只比大的配：先比點數，再比那一配的最大花色。')] },
   { key: 'jokers', label: '鬼牌', help: '要不要加 2 張鬼牌當百搭。', default: 'none', options: [
-    o('none', '不加', '只用一般的 52 張牌。'), o('wild', '加 2 張百搭', '鬼牌可以當 2 以外的任何一張牌，系統會自動選最大的用法。單出時當黑桃 A。')] },
+    o('none', '不加', '只用一般的 52 張牌。'), o('wild', '加 2 張百搭', '鬼牌可以當 2 以外的任何一張牌，有多種可能時可以自己選。單出時當黑桃 A。')] },
   { key: 'flush', label: '同花', help: '同花是五張同花色的牌。同花順不受影響，永遠可以出。', default: 'no', options: [
     o('no', '不能單獨出', '只有同花順可以出。'), o('suit', '可以，先比花色', '花色一樣再比點數。'), o('rank', '可以，先比點數', '從最大張比起，全一樣再比花色。')] },
   { key: 'triple', label: '三條', help: '可不可以只出三張同點數的牌。', default: 'no', options: [
@@ -38,7 +38,7 @@ const fixedRules = [
   '補牌蓋在桌中央，只有拿到的人能按「領牌」，也只有他看得到牌面。全部領完才開始出牌；超過 15 秒沒領、斷線或退出時自動領。',
   '發完牌後，如果有人拿到四張 2，就整副重洗。鬼牌不算 2。',
   '點數一樣時比花色：♣<♦<♥<♠，黑桃最大。',
-  '順 23456 最大，10JQKA 第二大，A2345 最小。JQKA2、QKA23、KA234 都不算順，KA2 也不算小順。',
+  '順 23456 最大，10JQKA 第二大，A2345 最小。兩手順的大小一樣時比決定牌的花色，23456 和 A2345 都看「2」的花色。JQKA2、QKA23、KA234 都不算順，KA2 也不算小順。',
   '三條和同花不能單獨出。三條要再加一個配變成胡；同花要連號變成同花順。',
   '五張牌要同一種才能互壓，例如順壓順、胡壓胡。',
   '鐵支和同花順是怪物牌，除了一張 2 和一對 2，什麼牌都能壓。同花順大於鐵支。',
@@ -60,7 +60,7 @@ const modes = [
 // 只有鬼牌模式會用到，規則頁另外列出
 const jokerRules = [
   '共 54 張：2 人各 27 張，3 人各 18 張，都不補牌。4 人各 13 張，剩下 2 張由有梅花 3 和方塊 3 的人各補 1 張；這兩張如果在剩牌裡，就整副重洗。兩張補牌由本人各自領。',
-  '鬼牌可以當 2 以外的任何一張牌，但不能和同一手裡的牌重複。系統會自動選最大的用法。任何牌型裡鬼牌都不能當 2。',
+  '鬼牌可以當 2 以外的任何一張牌，但不能和同一手裡的牌重複。出牌時有兩種以上可能會讓你自己選，也可以按「自動」用最大的用法。任何牌型裡鬼牌都不能當 2。',
   '鬼牌單出時當黑桃 A，可以壓過其他花色的 A，但壓不過真的黑桃 A，也壓不過任何 2。',
   '第一手的梅花 3 要用真的那張，不能用鬼牌代替。',
   '一條龍缺的點數可以用鬼牌補，但鬼牌不能當 2，所以一定要有真的 2。',
@@ -80,7 +80,7 @@ const isTwo = (c) => rankOf(c) === '2';
 // 由小到大；[組成, 決定大小的那張]
 const MID = Array.from({ length: 8 }, (_, i) => [ORDER.slice(i, i + 5), ORDER[i + 4]]);
 const STRAIGHTS = {
-  tw: [['345A2', '5'], ...MID, ['34562', '2']],
+  tw: [['345A2', '2'], ...MID, ['34562', '2']],
   hk: [...MID, ['34562', '2'], ['345A2', '2']],
   pure: MID,
 };
@@ -295,6 +295,24 @@ function check(v, cards, as) {
 export const legalReason = (v, cards, as) => check(v, cards, as).why ?? null;
 /** 這手合法時的牌型與鬼牌解讀，不合法回 null。 */
 export const reading = (v, cards, as) => check(v, cards, as).combo ?? null;
+/** 鬼牌選擇面板用：回 {combo} 或 {why}；湊得成牌型時附 name（例如「兩對 K、5」），出不去也一樣。 */
+export function readingAs(v, cards, as) {
+  const res = check(v, cards, as), sub = cards.map((c) => (isJoker(c) ? as[c] : c));
+  const c = sub.some((x, i) => isJoker(cards[i]) && isTwo(x)) || new Set(sub).size !== sub.length ? null : identify(sub, { ...defaults, ...v.rules });
+  return c ? { ...res, name: `${c.label} ${keyText(c.type, sub)}`.trim() } : res;
+}
+/** 鬼牌怎麼選，會出現幾種「不一樣的結果」（牌型或大小不同，而且出得出去）。兩種以上才需要問玩家。 */
+export function jokerOutcomes(v, cards) {
+  const jokers = cards.filter(isJoker), seen = new Set();
+  if (!jokers.length) return 0;
+  const deck = [...SUIT].flatMap((s) => [...ORDER].filter((x) => x !== '2').map((x) => x + s));
+  for (const a of deck) for (const b of jokers.length > 1 ? deck : [null]) {
+    const c = check(v, cards, { [jokers[0]]: a, ...(b && { [jokers[1]]: b }) }).combo;
+    if (c) seen.add(`${c.type}|${c.key}`);
+    if (seen.size > 1) return 2; // 知道不只一種就夠了
+  }
+  return seen.size;
+}
 /** 例如「鬼牌當 ♠2」；沒有鬼牌回空字串。as 來自 table.as 或 reading()。 */
 export const jokerText = (as) => { const l = Object.values(as ?? {}); return l.length ? `鬼牌當 ${l.map(show).join('、')}` : ''; };
 

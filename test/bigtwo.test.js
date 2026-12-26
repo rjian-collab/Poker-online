@@ -35,7 +35,7 @@ test('straight 台式', () => {
   wins('2C 3D 4D 5D 6D', 'TS JD QD KD AS'); wins('TC JD QD KD AC', '9S TD JS QS KS');
   wins('4D 5C 6C 7S 8C', 'AS 2S 3S 4S 5D');
   wins('2S 3D 4D 5D 6C', '2H 3S 4S 5S 6S'); // 比 2 的花色
-  wins('AC 2C 3D 4D 5S', 'AS 2S 3S 4S 5H'); // 比 5 的花色
+  wins('AS 2S 3S 4S 5H', 'AC 2C 3D 4D 5S'); // 比 5 的花色
   wins('4C 5C 6C 7D 8S', '4S 5S 6S 7S 8H');
 });
 test('straight 港式', () => {
@@ -506,8 +506,8 @@ test('指定鬼牌：照指定的算，不能是 2 或重複，房主端驗證',
   assert.deepEqual(cleanAction({ type: 'play', cards: ['X1'], as: { X1: '7H' } }), { type: 'play', cards: ['X1'], as: { X1: '7H' } });
   for (const as of [5, [], { X2: '7H' }, { X1: 7 }, { X1: '7H#2' }, { '7C': '7H' }]) assert.equal(cleanAction({ type: 'play', cards: ['X1'], as }), null, JSON.stringify(as));
 });
-test('順子：23456 比 2 的花色，A2345 比 5 的花色', () => {
-  wins('2S 3C 4C 5C 6C', '2H 3S 4S 5S 6S'); wins('AC 2C 3C 4D 5S', 'AS 2S 3S 4S 5H');
+test('順子：23456 和 A2345 都比 2 的花色', () => {
+  wins('2S 3C 4C 5C 6C', '2H 3S 4S 5S 6S'); wins('AC 2S 3C 4D 5C', 'AS 2H 3S 4S 5S'); // 後面那手的 5 比較大，但輸在 2 的花色
 });
 
 const variants = [...G.modes, { id: 'hk', rules: HK }, { id: 'easy', rules: EASY }, { id: 'tw+禁2收尾', rules: { ...TW, lastTwo: 'ban' } },

@@ -4,8 +4,8 @@ import './forge.css';
 import { h } from './dom.js';
 import { card } from './cards.js';
 import { mid } from './motion.js';
-const SPEED = 1.125, END = 2250, CY = 320, X = [72, 126, 180, 234, 296];
-export const forgeTime = END / SPEED; // 2 秒
+const SPEED = 1.125, END = 2700, CY = 320, X = [72, 126, 180, 234, 296];
+export const forgeTime = END / SPEED; // 2.4 秒
 // 狀聲詞：[字, 樣式, 左, 上, 字級, 開始, 長度]。兩下敲擊、一下重擊、淬火、成形
 const WORDS = [['カン！', '', 22, 196, 54, 560, 320], ['カン！', '', 186, 212, 58, 880, 320], ['ガキン！', '', 62, 352, 68, 1220, 340], ['ジュウウ', 'cool', 28, 168, 46, 1540, 560], ['キィン', 'cool', 196, 236, 46, 1740, 460]];
 const T = (x, y, s = 1, r = 0) => `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`;
@@ -23,7 +23,7 @@ export function forge(layer, { who, face, text, ids, delay = 0 }) {
     root = h('div', { class: 'forge', tid: 'callout', onclick: stop });
     an(el(root, 'fg-dim'), [{ opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .88 }, { opacity: 0 }], 0, END, 'linear');
     const stage = el(root, 'fg-stage', `left:${innerWidth / 2 - 180}px;top:${innerHeight / 2 - 320}px;transform:scale(${k})`);
-    const anvil = el(stage, 'fg-full');
+    const anvil = el(stage, 'fg-full', 'top:-108px;bottom:108px'); // 鐵塊往上讓出中央給叫牌字
     an(el(anvil, 'fg-heat'), [{ opacity: 0, transform: 'scale(.5)' }, { opacity: .9, transform: 'scale(.95)', offset: .3 }, { opacity: 1, transform: 'scale(1.2)', offset: .55 }, { opacity: 0, transform: 'scale(.8)' }], 150, 1500);
     const hand = el(anvil, 'fg-full');
     an(hand, [{ opacity: 0 }, { opacity: 1, offset: .08 }, { opacity: 1, offset: .9 }, { opacity: 0 }], 0, END, 'linear');
@@ -51,8 +51,8 @@ export function forge(layer, { who, face, text, ids, delay = 0 }) {
       an(el(anvil, 'fg-steam', `width:${s}px;height:${s}px;margin:${-s / 2}px`), [{ opacity: 0, transform: T(x, CY + 40, .3) }, { opacity: .8, transform: T(x + rnd(-20, 20), CY - 30, 1), offset: .3 }, { opacity: 0, transform: T(x + rnd(-50, 50), CY - rnd(130, 210), 1.7) }], 1540 + rnd(0, 140), 560);
     }
     const name = el(stage, 'fg-name', '', h('small', {}, face, `${who}使用了`), h('strong', {}, `${text}！`));
-    an(name, [{ opacity: 0, transform: 'scale(2.2)' }, { opacity: 1, transform: 'scale(.94)', offset: .75 }, { opacity: 1, transform: 'scale(1)' }], 1400, 260);
-    an(name, [{ opacity: 1 }, { opacity: 0 }], END - 180, 180, 'linear', { fill: 'forwards' });
+    [...name.children].forEach((n, i) => an(n, [{ opacity: 0, transform: `translateX(${i ? 260 : -260}px)` }, { opacity: 1, transform: `translateX(${i ? -8 : 8}px)`, offset: .75 }, { opacity: 1, transform: 'none' }], 1340 + i * 80, 280));
+    an(name, [{ opacity: 1 }, { opacity: 0 }], END - 180, 180, 'linear');
     for (const a of runs) a.playbackRate = SPEED;
     layer.append(root);
     addEventListener('keydown', stop);

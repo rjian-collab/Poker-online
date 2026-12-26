@@ -1,7 +1,7 @@
-/* 鐵支動畫。蓋住整桌、接住那一下點擊（跳過用），兩秒內移除。 */
+/* 鐵支動畫。蓋住整桌、接住那一下點擊（跳過用），2.4 秒後移除。 */
 .forge{position:absolute;inset:0;z-index:310;pointer-events:auto;cursor:pointer;overflow:hidden;touch-action:none}
 .forge div{pointer-events:none}
-.fg-dim,.fg-full{position:absolute;inset:0}.fg-dim{background:radial-gradient(70% 45% at 50% 50%,#2a1206ee,#070302f5)}
+.fg-dim,.fg-full{position:absolute;inset:0}.fg-dim{background:radial-gradient(75% 50% at 50% 45%,#14070273,#00000026)}
 .fg-stage{position:absolute;width:360px;height:640px}
 .fg-at,.fg-mv,.fg-ring,.fg-spark,.fg-steam{position:absolute;left:0;top:0}
 .fg-mv .card.card{--w:50px;position:absolute;display:block;left:-25px;top:-35px}
@@ -9,13 +9,15 @@
 .fg-hot{background:linear-gradient(#ffd45a,#ff4d0e 60%,#b3150a)}
 .fg-steel{background:linear-gradient(135deg,#dfe8ee,#8c9ca8 35%,#f4fafd 50%,#6f808d 68%,#c4d0d8)}
 .fg-heat{position:absolute;left:-60px;top:80px;width:480px;height:480px;border-radius:50%;opacity:0;background:radial-gradient(closest-side,#ffb02eee,#ff4a0a77 55%,transparent)}
-.fg-flash{background:#fff0c0;opacity:0}
+.fg-flash{background:radial-gradient(52% 30% at 50% 50%,#fff0c0,#fff0c000);opacity:0}
 .fg-ring{border-radius:50%;border:5px solid #ffb02e;opacity:0}
 .fg-spark{height:3px;border-radius:3px;opacity:0;background:linear-gradient(90deg,transparent,#ffb02e 40%,#fff8d8)}
 .fg-steam{border-radius:50%;opacity:0;background:radial-gradient(closest-side,#f4f8faee,#dfe8ec77 55%,transparent)}
 .fg-word{position:absolute;white-space:nowrap;font:900 56px/1.2 var(--face);color:#fff0c0;text-shadow:0 0 10px #ff5a0a,3px 3px 0 #3a0d02;opacity:0}
 .fg-word.cool{color:#f2fbff;text-shadow:0 0 10px #6fb4e0,3px 3px 0 #0c2436}
-.fg-name{position:absolute;left:0;right:0;top:420px;padding:4px 0 8px;text-align:center;opacity:0;font-family:var(--face);background:linear-gradient(90deg,transparent,#000c 25% 75%,transparent)}
-.fg-name small{display:flex;justify-content:center;align-items:center;gap:6px;font-size:15px;font-weight:800}
-.fg-name small .avatar{width:26px;height:26px;flex:none}
-.fg-name strong{display:block;font-size:38px;font-weight:900;line-height:1.2;color:#fff8e4;text-shadow:0 0 12px #c8d8e4,0 3px 0 #000}
+/* 叫牌字在畫面正中央；沒有底框，靠深色描邊在任何底色上都讀得到 */
+.fg-name{position:absolute;left:0;right:0;top:272px;text-align:center;font-family:var(--face);-webkit-text-stroke:4px #1c0a04cc;paint-order:stroke fill}
+.fg-name>*{opacity:0}
+.fg-name small{display:flex;justify-content:center;align-items:center;gap:8px;font-size:20px;font-weight:800;color:#fff8e4;text-shadow:0 0 8px #000,0 2px 10px #000c}
+.fg-name small .avatar{width:30px;height:30px;flex:none}
+.fg-name strong{display:block;font-size:50px;font-weight:900;line-height:1.25;color:#fff8e4;-webkit-text-stroke-width:6px;text-shadow:0 0 14px #ff8a2a,0 3px 10px #000}

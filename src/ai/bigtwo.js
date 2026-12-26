@@ -11,7 +11,7 @@ const [SINGLE, PAIR, TRIPLE, MINI, TWO, STR, , FULL, QUAD, SF, DRAGON] = TYPES.m
 const JOKER = 47; // 單張鬼牌的大小：黑桃 A
 const FLUSH = 6, SIZE = [1, 2, 3, 3, 5, 5, 5, 5, 5, 5, 13];
 // 由小到大的順與小順（台式）；[點數…, 決定大小的點數]
-const RUN5 = [[0, 1, 2, 11, 12, 2], ...Array.from({ length: 8 }, (_, i) => [i, i + 1, i + 2, i + 3, i + 4, i + 4]), [0, 1, 2, 3, 12, 12]];
+const RUN5 = [[0, 1, 2, 11, 12, 12], ...Array.from({ length: 8 }, (_, i) => [i, i + 1, i + 2, i + 3, i + 4, i + 4]), [0, 1, 2, 3, 12, 12]];
 const RUN3 = [[0, 11, 12], ...Array.from({ length: 10 }, (_, i) => [i, i + 1, i + 2]), [0, 1, 12]];
 const LOW = [0, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0], HIGH = [0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3], BITS = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
 

@@ -34,7 +34,7 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 
 ### 大老二
 - 動作：`{type:'play', cards:[id], as?:{鬼牌id:代替的牌}}`、`{type:'pass'}`
-  - `as`（選填）指定鬼牌代表的點數與花色：這手的每張鬼牌都要指定、不能是 2、不能和同一手其他牌重複，由引擎（房主端）驗證；省略時自動取最大。`legalReason(view, cards, as?)`、`reading(view, cards, as?)` 同樣接受。選擇畫面尚未做。
+  - `as`（選填）指定鬼牌代表的點數與花色：這手的每張鬼牌都要指定、不能是 2、不能和同一手其他牌重複，由引擎（房主端）驗證；省略時自動取最大。`legalReason(view, cards, as?)`、`reading(view, cards, as?)` 同樣接受。選擇畫面在 `src/ui/joker.js`：`jokerOutcomes(view, cards)` 有兩種以上結果才跳出來，用 `readingAs` 顯示每種選法。
   - 一條龍（`combo.type:'dragon'`，13 張，3 到 2 各一張、花色不限）：輪到自己隨時可出，壓過任何牌型（不受 bombs、fiveRank 限制），沒有牌能壓它（另一條龍也不行）。鬼牌只能補缺的點數，2 要真牌。第一手仍須含梅花 3。匯出 `dragonIn(hand, mustInclude)`。`key` 是空字串。
   - 鐵支、同花順不能壓一張 2 和一對 2（鬼牌單出算黑桃 A，仍可壓）。
 - view 另有：`table:{player,cards,combo:{type,label}, as?:{鬼牌id:代替的牌}}|null`、`dealer:座位編號`、`passed:[bool]`、`mustInclude:id|null`、`canPass:bool`
@@ -50,7 +50,7 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 - 花色固定用台式 ♣<♦<♥<♠，不投票。
 - 固定不允許 JQKA2、QKA23、KA234 當順子，KA2 當小順。
 - 規則項目（至少）：
-  - straight：tw（23456 最大、A2345 最小、中間依最大張，10JQKA 次大）／hk（A2345 最大、23456 次大、10JQKA 第三）／pure（2 不可入順，10JQKA 最大、34567 最小；A 不可當 1）。同花順、小順也照這項比大小
+  - straight：tw（23456 最大、A2345 最小、中間依最大張，10JQKA 次大；點數順序相同比花色，23456 與 A2345 都看 2 的花色）／hk（A2345 最大、23456 次大、10JQKA 第三）／pure（2 不可入順，10JQKA 最大、34567 最小；A 不可當 1）。同花順、小順也照這項比大小
   - straightAllowed：不同花的五張順子能不能出（預設可以；選 no 時同花順仍可出）
   - miniStraight：小順，三張同花連號（預設不行）。只能壓小順，不和三條互壓；怪物牌依 bombs。tw：234 最大、QKA 次大、A23 最小；hk：A23、234、QKA 依序最大；pure：QKA 最大。點數相同比花色
   - jokers：不加（預設）／加 2 張百搭（wild）
@@ -180,7 +180,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
   2 三條、小順、兩對：藍綠，帶掃光，0.9 秒
   3 順、同花：金色，牌依序點亮、光帶，1.1 秒
   4 胡：紫紅，牌撞擊合體、桌面震一下，1.3 秒
-  5 鐵支：橘紅火花、畫面短暫壓暗、大字，1.6 秒
+  5 鐵支：專屬動畫（`src/ui/forge.js`），淡壓暗、叫牌字停在畫面中央，2.4 秒
   6 同花順：流動彩光、慢速特寫、粒子，2 秒
 - 特效不可擋住操作：pointer-events:none，下一手出來立刻讓位；閃爍頻率每秒不超過 3 次；prefers-reduced-motion 時只顯示靜態字幕。
 
