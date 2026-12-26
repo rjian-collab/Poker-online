@@ -6,7 +6,7 @@ import { after, cancel, fault, hide, note, safe } from './health.js';
 import { applyReport, newProfile, normalize, tidyName, FACTS } from './achievements.js';
 
 const KEY = 'rj-player', CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', SOLO_MS = 10 * 60e3, KEEP_MS = 7 * 864e5, MAX_OUT = 60, BATCH = 20;
-const CARD = ['avatar', 'title', 'frame', 'badges', 'hide'], listeners = new Set();
+const CARD = ['avatar', 'title', 'frame', 'badges', 'bare', 'hide'], listeners = new Set();
 const list = x => (Array.isArray(x) ? x : []), obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : null);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 function newRecoveryCode() { let s = ''; while (s.length < 16) for (const b of crypto.getRandomValues(new Uint8Array(24))) if (b < 248 && s.length < 16) s += CHARS[b % 31]; return s; } // 248 = 31×8，不偏差
@@ -39,8 +39,8 @@ export function getProfile() {
 export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 /** 給同房的人看的摘要：只有名片用得到的欄位，內部 id、救援碼都不在裡面。 */
 export function publicProfile() {
-  const p = getProfile(), { solo, winRate, ...stats } = p.stats, keep = new Set([...p.badges, 'last_full', 'quads_single', 'sf_quads', 'comeback26', 'catch50', 'liar5', 'honest_win', 'one_left', 'sflush1']); // 稱號靠這些成就驗證
-  return { v: 1, no: p.no, avatar: p.avatar, xpTotal: p.xpTotal, title: p.title, frame: p.frame, badges: p.badges, stats, achievements: Object.fromEntries(Object.entries(p.achievements).filter(([k, x]) => x.at && keep.has(k))) };
+  const p = getProfile(), { solo, winRate, ...stats } = p.stats, keep = new Set([...p.shown, 'last_full', 'quads_single', 'sf_quads', 'comeback26', 'catch50', 'liar5', 'honest_win', 'one_left', 'sflush1']); // 稱號靠這些成就驗證
+  return { v: 1, no: p.no, avatar: p.avatar, xpTotal: p.xpTotal, title: p.title, frame: p.frame, badges: p.badges, bare: p.bare, stats, achievements: Object.fromEntries(Object.entries(p.achievements).filter(([k, x]) => x.at && keep.has(k))) };
 }
 /** 同房的人的名片。對方送來的一律重新檢查；電腦與沒有檔案的人用預設名片。 */
 export function profileOf(member) {
@@ -54,7 +54,7 @@ let saving = null;
 export function setName(raw) { const n = tidyName(raw); if (n && n !== getProfile().name) { typed = n; shown = null; } getTicket().then(emit); } // 新名字跟著下一張票券上雲端，不必為它多寫一次
 /** 換頭像、稱號、名片框、徽章、名字、不上排行榜。沒解鎖的會被忽略。回傳新的檔案。 */
 export function updateCard(patch) {
-  const before = getProfile(), next = normalize({ ...before, ...Object.fromEntries(CARD.filter(k => k in (patch ?? {})).map(k => [k, patch[k]])) }), name = tidyName(patch?.name);
+  const before = getProfile(), picked = patch?.badges ? { ...patch, bare: !patch.badges.length } : patch ?? {}, next = normalize({ ...before, ...Object.fromEntries(CARD.filter(k => k in picked).map(k => [k, picked[k]])) }), name = tidyName(patch?.name);
   if (name) { typed = name; try { localStorage.setItem('rj-name', JSON.stringify(name)); } catch { /* 同上 */ } }
   edit(s => { for (const k of CARD) if (JSON.stringify(next[k]) !== JSON.stringify(before[k])) s.card[k] = next[k]; if (name && name !== before.name) s.card.name = name; });
   saveSoon(); return getProfile();

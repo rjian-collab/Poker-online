@@ -57,7 +57,7 @@ function parse(text) { // 壞掉就丟錯，絕不當成空的
   return d;
 }
 // 存檔只留不能推算的欄位
-const pack = (p, x) => ({ h: x.h, at: x.at, seen: x.seen, name: p.name, no: p.no, avatar: p.avatar, xpTotal: p.xpTotal, stats: p.stats, achievements: p.achievements, title: p.title, frame: p.frame, badges: p.badges, hide: p.hide, rev: p.rev });
+const pack = (p, x) => ({ h: x.h, at: x.at, seen: x.seen, name: p.name, no: p.no, avatar: p.avatar, xpTotal: p.xpTotal, stats: p.stats, achievements: p.achievements, title: p.title, frame: p.frame, badges: p.badges, ...(p.bare && { bare: true }), hide: p.hide, rev: p.rev });
 const open = p => { const { id, ...x } = normalize(p); return x; }; // 給人看的版本，沒有內部 id 與雜湊
 
 export function createApi({ store, now = Date.now, limits: L = {} }) {
@@ -268,13 +268,13 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
     async get(b) { let p = await auth(b); if (!p) { await fresher(); p = who(db, b); } return mine(db, b.id, p); }, // 可能是別的執行個體剛建立的
     async leaderboard() {
       const d = await load(), list = board(d);
-      return { ok: true, at: now(), total: list.length, rows: list.slice(0, L.top).map(([, p], i) => { const { achievements, unlocked, hide, rev, ...x } = open(p), need = TITLES.find(t => t.id === x.title)?.need.ach; /* 稱號靠成就驗證，要一起給 */ return { rank: i + 1, ...x, achievements: Object.fromEntries([...p.badges, need].filter(k => achievements[k]).map(k => [k, achievements[k]])) }; }) };
+      return { ok: true, at: now(), total: list.length, rows: list.slice(0, L.top).map(([, p], i) => { const { achievements, unlocked, hide, rev, ...x } = open(p), need = TITLES.find(t => t.id === x.title)?.need.ach; /* 稱號靠成就驗證，要一起給 */ return { rank: i + 1, ...x, achievements: Object.fromEntries([...x.shown, need].filter(k => achievements[k]).map(k => [k, achievements[k]])) }; }) };
     },
     async save(b) {
       const s = plain(b.card) ? b.card : {}; await auth(b);
       return mutate(d => {
         const p = who(d, b); if (!p) return { skip: true, ok: true, profile: null }; // 還沒打過任何一局：設定留在本機，等第一局建立
-        const x = normalize({ ...p, id: b.id, ...Object.fromEntries(['avatar', 'title', 'frame', 'badges', 'hide'].filter(k => Object.hasOwn(s, k)).map(k => [k, s[k]])), name: tidyName(s.name) || p.name }); // 沒解鎖的會被 normalize 換回預設
+        const x = normalize({ ...p, id: b.id, ...Object.fromEntries(['avatar', 'title', 'frame', 'badges', 'bare', 'hide'].filter(k => Object.hasOwn(s, k)).map(k => [k, s[k]])), name: tidyName(s.name) || p.name }); // 沒解鎖的會被 normalize 換回預設
         const next = { ...pack(x, p), ...extraOf(p), nameAt: tidyName(s.name) ? now() : p.nameAt };
         if (JSON.stringify(next) === JSON.stringify({ ...p, nameAt: next.nameAt })) return { skip: true, ...mine(d, b.id, p) };
         next.rev++; d.players[b.id] = next; return mine(d, b.id, next);

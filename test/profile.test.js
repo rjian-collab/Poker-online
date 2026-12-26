@@ -78,6 +78,17 @@ test('舊存檔：段位、背景、段位外框讀得進來，欄位丟掉，�
   for (const k of ['rp', 'peak', 'tier', 'theme']) assert.ok(!(k in p), k);
   assert.deepEqual([p.frame, p.title, p.badges, p.stats.wins, Object.keys(p.achievements)], ['ab', 'rookie', ['first_game'], 4, ['first_game']]);
 });
+const owned = (...ids) => Object.fromEntries(ids.map(id => [id, { at: 1, progress: achievement(id).goal }]));
+test('名片徽章：沒挑過就放最稀有的 3 枚', () => {
+  const achievements = owned('first_game', 'quads1', 'sflush1', 'first_win', 'no_pass');
+  const p = me({ achievements, badges: [] }); // 舊存檔沒挑過就是空清單
+  assert.deepEqual([p.badges, p.bare, p.shown], [[], false, ['sflush1', 'no_pass', 'quads1']]);
+  assert.deepEqual(me({ achievements, badges: ['first_game'] }).shown, ['first_game'], '挑過的照挑的');
+  assert.deepEqual(me({ achievements, badges: [], bare: true }).shown, [], '自己全部拿掉');
+  assert.equal(me({ achievements, badges: ['first_game'], bare: true }).bare, false);
+  assert.deepEqual(me({ achievements: owned('first_game') }).shown, ['first_game']); assert.deepEqual(me().shown, []);
+  assert.deepEqual(me({ achievements: { quads1: { at: null, progress: 1 } } }).shown, [], '沒解鎖的不算');
+});
 test('等級', () => {
   assert.deepEqual(levelOf(0), { level: 1, xp: 0, xpNext: 60 }); assert.equal(levelOf(59).level, 1); assert.equal(levelOf(60).level, 2); assert.equal(levelOf(1e9).level, 99); assert.ok(xpFor(5) > xpFor(4));
 });
@@ -339,6 +350,18 @@ test('排行榜：勝場多的在前，同勝場看勝率', async () => {
   const { rows } = await c.board(); // 大華 2 勝 4 局、阿明 1 勝 3 局、小美 1 勝 2 局
   assert.deepEqual(rows.map(x => [x.name, x.stats.wins, x.stats.winRate]), [['大華', 2, 50], ['小美', 1, 50], ['阿明', 1, 33]]);
   assert.ok(rows.every(x => !('rp' in x) && !('tier' in x)));
+});
+
+test('排行榜與存檔：沒挑過的帶得到自動徽章，全部拿掉會記住', async () => {
+  const c = rig(), a = person('甲'), b = person('乙'); await c.send([a, b], rep({ f: { straightflush: 1, quads: 1 } }));
+  const row = async () => normalize({ ...(await c.board()).rows.find(x => x.name === '甲'), id: undefined });
+  const auto = (await c.call({ op: 'get', ...a })).profile.shown;
+  assert.equal(auto.length, 3); assert.equal(auto[0], 'sflush1'); assert.deepEqual((await row()).shown, auto);
+  assert.ok(!('bare' in c.db().players[a.id]));
+  const r = await c.call({ op: 'save', ...a, card: { badges: [], bare: true } });
+  assert.deepEqual([r.profile.bare, r.profile.shown], [true, []]); assert.deepEqual((await row()).shown, []);
+  await c.send([a, b], rep()); assert.equal(c.db().players[a.id].bare, true, '打完下一局也還在');
+  assert.deepEqual((await c.call({ op: 'save', ...a, card: { badges: ['first_game'], bare: false } })).profile.shown, ['first_game']);
 });
 
 test('排行榜：成就稱號帶得到需要的成就，客戶端整理後不會掉回新來的', async () => {

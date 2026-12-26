@@ -61,6 +61,12 @@ export const ACHIEVEMENTS = [
 export const RARITY = ['', '普通', '少見', '稀有', '史詩', '夢幻', '傳說'];
 export const achievement = id => ACHIEVEMENTS.find(a => a.id === id) ?? null;
 
+/** 名片上實際展示的徽章：挑過的照挑的；沒挑過就放已解鎖裡最稀有的 3 枚。bare 是自己全部拿掉。 */
+function shownBadges({ badges, bare, achievements }) {
+  if (badges.length || bare) return badges;
+  return ACHIEVEMENTS.filter(a => achievements[a.id]?.at).sort((a, b) => b.rarity - a.rarity).slice(0, 3).map(a => a.id);
+}
+
 // ---- 等級 ----
 export const MAX_LEVEL = 99;
 export const xpFor = level => 60 + (level - 1) * 20; // 從這一級升到下一級要多少經驗
@@ -133,6 +139,8 @@ export function normalize(raw) {
   p.title = has(TITLES, r.title) && p.unlocked.titles.includes(r.title) ? r.title : 'rookie';
   p.frame = has(FRAMES, r.frame) && p.unlocked.frames.includes(r.frame) ? r.frame : 'ab';
   p.badges = Array.isArray(r.badges) ? [...new Set(r.badges)].filter(id => achievements[id]?.at).slice(0, 3) : [];
+  p.bare = !!r.bare && !p.badges.length; // 舊存檔的空清單分不出是沒挑還是拿掉，一律當沒挑過
+  p.shown = shownBadges(p);
   return p;
 }
 export const newProfile = ({ id, name = '', avatar } = {}) => normalize({ id, name, avatar: avatar ?? AVATAR_IDS[Number(tagNo(id)) % 8] });

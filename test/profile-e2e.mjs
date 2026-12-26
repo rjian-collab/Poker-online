@@ -76,6 +76,21 @@ try {
     assert.ok((await a.evaluate(async () => (await import('/src/profile.js')).deleteMe())).ok); assert.equal(Object.keys(db().players).length, n - 1); const y = await me(a); assert.notEqual(y.code, x.code); assert.equal(y.stats.games, 0);
     const r = await a.evaluate(async c => (await import('/src/profile.js')).recover(c), x.code); assert.equal(r.ok, false);
   });
+  await step('徽章：沒挑過就自動放，自己、排行榜、牌桌一致；全部拿掉會記住', async () => {
+    const [a, b] = await table(2); await play();
+    const x = await until(async () => { const v = await me(a); return v.saved && v.shown.length && v; }, '有戰績', 20000); assert.deepEqual(x.badges, []);
+    const slots = async (p, what, n) => { await until(async () => await p.locator('[data-testid="profile-card"] .c3-front-slots svg').count() === n, `${what}徽章 ${n} 枚`); };
+    for (let i = 0; i < 40 && !await T(a, 'code-tip').isVisible(); i++) { await T(a, 'celebrate').tap({ timeout: 300 }).catch(() => {}); await sleep(200); }
+    await tap(a, 'go-home'); if (await see(a, 'leave-yes')) await tap(a, 'leave-yes'); await tap(a, 'my-card'); await slots(a, '自己', x.shown.length); await sleep(900); await shot(a, 'badge-own');
+    await a.keyboard.press('Escape'); await tap(a, 'leaderboard'); await a.locator('.lb-row', { hasText: '阿明' }).first().tap(); await slots(a, '排行榜', x.shown.length); await sleep(900); await shot(a, 'badge-board');
+    await a.goto(`${BASE}?${Q}`); await T(a, 'name').fill('阿明'); await tap(a, 'create-room'); const room = await until(() => new URL(a.url()).searchParams.get('room'), '房號');
+    await b.goto(`${BASE}?room=${room}&${Q}`); await T(b, 'name').fill('小美'); await tap(b, 'join-room'); await until(async () => (await b.locator('.seat').allInnerTexts()).some(t => t.includes('阿明')), '入座', 25000);
+    await b.locator('.seat', { hasText: '阿明' }).locator('.pose').tap(); await slots(b, '牌桌', x.shown.length); await sleep(900); await shot(b, 'badge-table'); await b.keyboard.press('Escape');
+    await a.getByRole('button', { name: '離開', exact: true }).first().tap(); if (await see(a, 'leave-yes')) await tap(a, 'leave-yes'); await tap(a, 'my-card'); await tap(a, 'tab-look'); await tap(a, 'part-badges'); assert.equal(await a.locator('.opt.pin.on').count(), x.shown.length, '選單標出展示中的'); await shot(a, 'badge-pick');
+    for (const id of x.shown) await tap(a, `badge-${id}`);
+    await until(async () => Object.values(db().players).some(p => p.name === '阿明' && p.bare), '全部拿掉存到雲端', 20000);
+    await a.reload(); await tap(a, 'my-card'); await until(() => a.locator('.pf').isVisible(), '名片'); await sleep(900); assert.deepEqual((await me(a)).shown, []); await slots(a, '拿掉後', 0);
+  });
   await step('介面：看別人的名片、登場、慶祝、換造型、排行榜、找回、不上排行榜、刪除', async () => {
     const [a, b] = await table(2); await b.locator('.seat', { hasText: '阿明' }).locator('.pose').tap(); await until(() => b.locator('.pf').isVisible(), '別人的名片'); await sleep(900); await shot(b, 'other-card'); assert.equal(await T(b, 'delete-me').count(), 0); assert.ok(!(await b.locator('.pf').innerText()).includes('救援')); await b.keyboard.press('Escape');
     await until(() => see(a, 'start-game'), '開始'); const intro = until(() => T(a, 'intro').isVisible(), '登場', 40000).then(async () => { await sleep(900); await shot(a, 'intro'); }); await play(); await intro;
