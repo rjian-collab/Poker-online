@@ -1,4 +1,4 @@
-// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|last|quit|ai|photo|life|relay]
+// 多裝置端對端測試。執行：NODE_PATH=/opt/npm-tools/node_modules node test/e2e.mjs [vote|game|last|quit|ai|photo|life|relay|taunt]
 // 需要 playwright；會自行啟動 PeerServer、MQTT broker 與 vite（埠號見 PORT），結束時關閉。
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -91,7 +91,8 @@ async function finish(list, max = 600) {
   }
   await until(() => see(list[0], 'rematch'), '結算', 8000);
 }
-const select = (p, card) => p.locator(`[data-testid="hand-card"][data-card="${card}"]`).tap({ position: { x: 8, y: 30 }, timeout: 8000 });
+// 手牌是扇形：最邊邊斜著的那張，左上角那一點可能落在隔壁牌上，點不到就往右挪
+const select = async (p, card) => { const c = p.locator(`[data-testid="hand-card"][data-card="${card}"]`); try { await c.tap({ position: { x: 8, y: 30 }, timeout: 4000 }); } catch { await c.tap({ position: { x: 22, y: 30 }, timeout: 4000 }); } };
 
 const exe = ['/opt/pw-browsers/chromium', '/usr/bin/google-chrome'].find(existsSync);
 let mq;
@@ -341,6 +342,27 @@ try {
   await step('life', '省電模式開關', async () => {
     const [a] = await table(1); const on = () => a.evaluate(() => document.documentElement.classList.contains('lite')); assert.equal(await on(), false); await tap(a, 'lite'); assert.equal(await on(), true); assert.match(await T(a, 'lite').innerText(), /開/);
     await a.reload(); assert.equal(await on(), true); await until(() => T(a, 'lite').isVisible(), '接回'); await tap(a, 'lite'); assert.equal(await on(), false); await a.reload(); assert.equal(await on(), false);
+  });
+  // 嗆聲：兩個遊戲、直連與備援都要看得到氣泡
+  const bubbleText = (p) => p.locator('[data-testid="taunt-bubble"]').allInnerTexts().then((t) => t.join('|'));
+  for (const [line, q, game, mode] of [['直連', DIRECT, 'bigtwo', 'classic'], ['備援', RELAY, 'bluff', 'classic']]) {
+    await step('taunt', `${line}：嗆聲兩邊看得到、限一則、自打字不當 HTML、靜音`, async () => {
+      const [h, a] = await table(2, q, [[390, 844], [360, 640]]); await startGame(game, mode);
+      await tap(a, 'taunt'); await shot(`taunt-panel-${line}`); await tap(a, 'taunt-down');
+      for (const p of pages) await until(async () => /👎/.test(await bubbleText(p)), '倒讚氣泡', 3000);
+      await shot(`taunt-down-${line}`);
+      await until(async () => /下回合再嗆/.test(await T(a, 'taunt').innerText()), '按鈕變灰'); await tap(a, 'taunt'); assert.ok(!await see(a, 'taunt-lol')); await tap(a, 'taunt');
+      await tap(h, 'taunt'); await T(h, 'taunt-text').fill('<b>慢</b>'); await tap(h, 'taunt-send');
+      for (const p of pages) await until(async () => (await bubbleText(p)).includes('<b>慢</b>'), '自打字原樣顯示', 3000);
+      assert.equal(await a.locator('[data-testid="taunt-bubble"] b').count(), 0); await shot(`taunt-text-${line}`);
+      await until(async () => !await a.locator('[data-testid="taunt-bubble"]').count(), '幾秒後消失', 7000);
+    });
+  }
+  await step('taunt', '靜音後看不到別人的氣泡，重新整理仍記得', async () => {
+    const [h, a] = await table(2); await startGame('bigtwo', 'classic');
+    await tap(a, 'taunt'); await tap(a, 'taunt-mute'); await tap(a, 'taunt'); await tap(h, 'taunt'); await tap(h, 'taunt-mercy');
+    await until(async () => /手下留情啦/.test(await bubbleText(h)), '自己看得到', 3000); await sleep(500); assert.equal(await a.locator('[data-testid="taunt-bubble"]').count(), 0);
+    await a.reload(); await until(() => see(a, 'taunt'), '接回牌桌', 15000); await tap(a, 'taunt'); assert.equal(await T(a, 'taunt-mute').getAttribute('aria-checked'), 'true');
   });
   // 直連不通：玩家的牽線服務指向沒人聽的埠，靠自動備援進房
   await step('relay', '直連不通，自動走備援', async () => {

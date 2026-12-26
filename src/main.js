@@ -8,7 +8,7 @@ import { toast, clearToast, closeDialog, dialog, mount, h } from './ui/dom.js';
 import { renderHome } from './ui/home.js';
 import { diagButton, renderLobby, clearLobby } from './ui/lobby.js';
 import { renderVote, clearVote } from './ui/vote.js';
-import { renderTable, unmountTable } from './ui/table.js';
+import { renderTable, unmountTable, showTaunt } from './ui/table.js';
 import { destroyScene } from './ui/scene.js';
 import { setName } from './profile.js';
 import { show, take, wire } from './career.js';
@@ -140,7 +140,11 @@ const app = {
       this.events = m.events; this.eventSeq++;
       for (const e of m.events) if (e.text) this.log.push(e.text.replace(/\{p(\d+)\}/g, (_, i) => this.seatName(+i)));
       this.log = this.log.slice(-20); return;
-    } else if (m.t === 'ack') { this.outbox.ack(m.n); return; }
+    } else if (m.t === 'taunt') { // 不進出牌紀錄、不存任何地方
+      if (!this.lobby) return; if (m.pid === this.lobby.me) { this.lobby.tauntUsed = true; this.render(); }
+      showTaunt(m); return;
+    }
+    else if (m.t === 'ack') { this.outbox.ack(m.n); return; }
     else if (m.t === 'nack') { this.outbox.nack(m.n, m.text); return; }
     else if (m.t === 'result') { take(m); return; } // 這局的戰績，房主存好雲端後送來
     else if (m.t === 'error') { toast(String(m.text)); return; }
@@ -199,6 +203,7 @@ function practiceSession(saved) {
     app.receive(room.lobbyFor(me, now)); if (events?.length) app.receive({ t: 'events', events }); if (v) app.receive(v);
   };
   const send = m => {
+    if (m.t === 'taunt') { const x = room.taunt(me, m); if (x.ok) store.set('rj-practice', room.serialize()); return app.receive(x.ok ? x.taunt : { t: 'error', text: x.error }); }
     const now = Date.now(), r = m.t === 'act' ? room.act(me, m.action, now) : m.t === 'rematch' ? room.rematch(me, now) : m.t === 'practice' ? room.startPractice(me, m.set, now) : m.t === 'ident' ? room.setIdentity(me, { profile: m.profile }) : m.t === 'nudge' ? room.nudge(me, now) : null;
     if (r) r.ok ? sync(r.events) : app.receive({ t: 'error', text: r.error });
   };
@@ -238,6 +243,10 @@ function hostSession(code, saved) {
         let fresh = false;
         const out = receipts.handle(key, m.n, () => { const x = room.vote(pid, m.value, now, m.ballot); fresh = x.ok; return x; });
         if (fresh) sync(); reply(out); return;
+      }
+      case 'taunt': {
+        const x = room.taunt(pid, m); if (!x.ok) return reply({ t: 'error', text: x.error });
+        save(); for (const c of pids.keys()) net.send(c, x.taunt); app.receive(x.taunt); return;
       }
       case 'ident': r = room.setIdentity(pid, m); break;
       case 'avatar': r = room.setAvatar(pid, m.id); break;

@@ -8,6 +8,7 @@ import { avatar } from './avatars.js';
 import { tinyFace } from './photo.js';
 import { callout, comboTier } from './callout.js';
 import { showCurrent } from './rules.js';
+import { createTaunt } from './taunt.js';
 import { cardOf, playIntro, profiles, winnerCard } from '../career.js';
 import { jokerText, legalReason, reading, suggest } from '../engine/bigtwo.js';
 import { createHand, arrange, KINDS, kindText } from './hand.js';
@@ -29,7 +30,7 @@ const store = {
 const fresh = v => v.phase === 'playing' && (v.game === 'bluff' ? !v.lastPlay && !v.window && !v.reveal && !v.pile && v.discard === Object.values(v.gone ?? {}).reduce((a, b) => a + b, 0) : !v.table && !v.passed.some(Boolean) && v.notices?.length > 0);
 const save = () => S.hand && store.write(S.app, { order: S.hand.order, kind: S.kind, open: S.hand.open });
 
-const ICON = { sort: 'M4 6h7M4 12h5M4 18h3M17 5v13M13.5 14.500L17 18l3.5-3.5', shut: 'M5 9l7 7 7-7', open: 'M5 15l7-7 7 7', log: 'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1', rule: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1ZM12 6v14' };
+const ICON = { taunt: 'M4 5h16v11H10l-5 4v-4H4zM8 10h.1M12 10h.1M16 10h.1', sort: 'M4 6h7M4 12h5M4 18h3M17 5v13M13.5 14.500L17 18l3.5-3.5', shut: 'M5 9l7 7 7-7', open: 'M5 15l7-7 7 7', log: 'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1', rule: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1ZM12 6v14' };
 const tool = (icon, text, props) => { const b = h('button', { class: 'tool', ...props }, h('span', {}, text)); b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[icon]}"/></svg>`); return b; };
 
 function build(app) {
@@ -39,7 +40,8 @@ function build(app) {
   sc.center.append(el.info); sc.dock.before(el.tools, el.box); sc.dock.append(el.controls); sc.root.append(el.live, el.over);
   S = { app, sc, root: sc.root, el, view: null, round: undefined, kind: 'rank', cur: null, aside: null, pile: [], gone: new Map(), scene: null, bubbles: new Set(), n: 0 };
   S.hand = createHand(el.box, el.live, { makeCard: id => card(id), makeBack: back, cardName, onSelect: () => { paintTools(); paintControls(); save(); }, onSave: save });
-  S.skip = () => S?.scene?.skippable && S.scene.finish();
+  S.taunt = createTaunt({ host: sc.root, anchor: () => el.tools, seat: pid => sc.seat(pid)?.li, me: () => S?.app.lobby?.me, send: m => S?.app.send(m), onToggle: () => S?.view && paintTools() });
+  S.skip = e => !e.target?.closest?.('.tn-panel') && S?.scene?.skippable && S.scene.finish();
   sc.root.addEventListener('pointerdown', S.skip, true); addEventListener('keydown', S.skip, true);
   S.ro = new ResizeObserver(() => { if (S?.view) { size(); S.hand.resize(); regroup(0); } }); S.ro.observe(sc.root); S.ro.observe(el.spot);
   S.off = onHide(calmDown); sc.onTable(unmountTable);
@@ -47,14 +49,15 @@ function build(app) {
 /** 頁面進背景：所有演出直接到位，暫存的牌與泡泡收掉。 */
 function calmDown() {
   if (!S) return;
-  S.scene?.finish(); stopQuads(); clearTimeout(S.medalTimer); S.call?.(); S.call = null; flushGone(); S.hand.freeze();
+  S.taunt.clear(); S.scene?.finish(); stopQuads(); clearTimeout(S.medalTimer); S.call?.(); S.call = null; flushGone(); S.hand.freeze();
   S.bubbles.forEach(clearTimeout); S.bubbles.clear(); for (const e of S.el.layer.querySelectorAll('.bubble')) { halt(e); e.remove(); }
 }
 function flushGone() { const all = [...S.gone]; S.gone.clear(); for (const [id, fn] of all) { clearTimeout(id); fn(); } }
+export const showTaunt = m => S?.taunt.show(m);
 /** 離開牌局時收掉手牌、桌上的牌與所有計時器；場景與座位留著。重複呼叫沒有關係。 */
 export function unmountTable() {
   if (!S) return;
-  const s = S; s.scene?.finish(); s.call?.(); clearLayer(); S = null;
+  const s = S; s.scene?.finish(); s.call?.(); clearLayer(); S = null; s.taunt.destroy();
   clearTimeout(s.overTimer); clearTimeout(s.medalTimer); s.quadTimers?.forEach(clearTimeout); clearTimeout(s.sweptTimer); s.bubbles.forEach(clearTimeout); s.off(); for (const id of s.gone.keys()) clearTimeout(id); s.ro.disconnect();
   s.root.removeEventListener('pointerdown', s.skip, true); removeEventListener('keydown', s.skip, true); s.root.classList.remove('my-turn');
   s.hand.destroy(); for (const k of ['info', 'tools', 'box', 'controls', 'live', 'over']) s.el[k].remove();
@@ -290,10 +293,13 @@ function paintFoot() {
 }
 function paintTools() {
   const { app, hand } = S, v = S.view, next = KINDS[(KINDS.indexOf(S.kind) + 1) % 3];
-  const out = !!v.quit || !!v.order?.includes(v.me);
-  slot(S.el.tools, `${v.phase}${next}${hand.open}${v.hand.length > 1}${out}`, () => [
+  const out = !!v.quit || !!v.order?.includes(v.me), used = !!app.lobby.tauntUsed;
+  if (v.phase !== 'playing') S.taunt.close(); else S.taunt.update(used);
+  slot(S.el.tools, `${v.phase}${next}${hand.open}${v.hand.length > 1}${out}${used}${S.taunt.open}`, () => [
     v.phase === 'playing' && !out && [tool('sort', `依${kindText(next)}排`, { tid: 'sort', 'aria-label': `理牌：依${kindText(next)}`, disabled: v.hand.length < 2, onclick: () => { S.scene?.finish(); S.kind = next; hand.sort(arrange(hand.order, S.view.game, next, S.view.rules), kindText(next)); paintTools(); } }),
       tool(hand.open ? 'shut' : 'open', hand.open ? '收合' : '展開', { tid: 'fan', 'aria-expanded': String(hand.open), 'aria-label': hand.open ? '收合手牌' : '展開手牌', onclick: () => hand.setOpen(!hand.open) })],
+    // 傳過之後變灰但仍可打開：靜音開關在面板裡
+    v.phase === 'playing' && tool('taunt', used ? '下回合再嗆' : '嗆聲', { tid: 'taunt', class: `tool${used ? ' tn-off' : ''}${S.taunt.open ? ' tn-on' : ''}`, 'aria-expanded': String(S.taunt.open), onclick: () => S.taunt.toggle() }),
     tool('log', '紀錄', { style: 'margin-left:auto', tid: 'log', onclick: () => dialog('出牌紀錄', app.log.length ? h('ol', { class: 'log-all' }, app.log.map(t => h('li', {}, t))) : h('p', {}, '還沒有人出牌。')) }),
     tool('rule', '規則', { tid: 'rules', 'aria-label': '本局規則', onclick: () => showCurrent(app.engines.find(x => x.id === S.view.game), app.lobby.rules ?? S.view.rules, app.lobby) })]);
 }

@@ -88,6 +88,7 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 - presets：中式吹牛（同點）、英美 BS（遞增）、相鄰點數
 
 ## 網路協定（C 負責）
+嗆聲（定義在 `src/taunt.js`）：client→host `taunt{code}` 或 `taunt{text}`；host→全桌 `taunt{pid,code|text}`。房主端限制：只在牌局中、入座的真人；`code` 限預設清單；`text` 清掉控制字元與換行後 20 字內；到下次輪到自己之前只能一則（出完牌的人改成牌權繞過座位時恢復）。身分以連線為準。不寫入紀錄、不存雲端。`lobby` 另帶 `tauntUsed:bool`（只說收件人自己用過了沒）。靜音是各裝置的本機設定（localStorage `rj-taunt-mute`）。
 房號 6 碼（排除易混字元），peer id = `rjpoker-v1-<房號>`。網址 `/?room=XXXXXX`，附 QR code（可用小型套件 `qrcode`）與複製連結。
 client→host：`join{name,token}` `vote{key,value}` `ready{ready}` `act{action}` `ping`
 host→client：`lobby{...}` `view{...}` `events[...]` `error{text}` `kicked`

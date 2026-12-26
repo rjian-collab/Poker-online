@@ -5,6 +5,7 @@ import { FINISH } from './engine/finish.js';
 import { feed, makeReport, newTally } from './tally.js';
 import { decide, LEVELS } from './ai/index.js';
 import { freshMemory, recall, remember } from './ai/memory.js';
+import { cleanTaunt } from './taunt.js';
 export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
 export const CLAIM_MS = 15000; // 補牌太久沒領就自動領
 export const PROXY_MS = 700; // 代打的節奏，讓大家看得清楚
@@ -290,7 +291,7 @@ export class Room {
     if (this.rng) opt.rng = this.rng;
     Object.assign(d, { state: e.create(opt), game: gameId, mode: mode.id, finish, rules, seats, phase: 'playing', ballot: null, notice: '', roundNo: d.roundNo + 1 });
     Object.assign(d, { reported: false, tally: newTally(seats.length), step: 0, memory: seats.some(p => this.member(p)?.bot) ? freshMemory(gameId, seats.length) : null }); this.plans.clear(); this.busy = 0;
-    for (const m of d.members) m.quit = false;
+    for (const m of d.members) { m.quit = false; m.taunted = false; }
     for (const p of seats) this.member(p).played++;
     this.after(now, null, e.view(d.state, 0).notices); this.busy = now + (DEAL_MS + (intro ? INTRO_MS : 0)) * this.pace; d.refillAt = this.busy; return { ok: true, events: e.view(d.state, 0).notices ?? [] };
   }
@@ -345,6 +346,23 @@ export class Room {
     if (!r.ok) return r;
     const before = this.d.state; this.d.state = r.state; this.after(now, before, r.events, i, a); return { ok: true, events: r.events || [] };
   }
+  // 嗆聲：只轉發、不存訊息內容。每人到下次輪到自己之前只能傳一則；限制記在房主端
+  taunt(pid, raw) {
+    const m = this.member(pid);
+    if (this.d.phase !== 'playing' || this.seatOf(pid) < 0 || m.bot) return fail('牌局進行中才能嗆聲');
+    const msg = cleanTaunt(raw); if (!msg) return fail('只能傳 20 字以內的文字');
+    if (m.taunted) return fail('下回合再嗆');
+    m.taunted = true; return { ok: true, taunt: { t: 'taunt', pid, ...msg } };
+  }
+  // 輪到誰，誰就可以再嗆一次。出完牌的人不會再輪到：改成牌權繞過他的座位時恢復
+  refreshTaunts(from, to, order = []) {
+    const { seats } = this.d, n = seats.length;
+    if (from === to || !Number.isInteger(to)) return;
+    seats.forEach((pid, i) => {
+      const passed = Number.isInteger(from) && order.includes(i) && (i - from + n) % n <= (to - from + n) % n && i !== from;
+      const m = (i === to || passed) && this.member(pid); if (m) m.taunted = false;
+    });
+  }
   // 房主替發呆的玩家代打一手
   nudgeIn(now) { return Math.max(0, NUDGE_MS - (now - this.d.turnAt)); }
   nudge(pid, now) {
@@ -361,6 +379,7 @@ export class Room {
   after(now, before, events, by, action) {
     const d = this.d, v = this.byId[d.game].view(d.state, 0);
     d.turnAt = now; // 只有成功的動作會走到這裡，重新計算發呆時間
+    if (before) this.refreshTaunts(this.byId[d.game].view(before, 0).turn, v.turn, v.order);
     if (!(action?.type === 'trust' && v.window)) d.step = (d.step ?? 0) + 1;
     if (d.memory) try { remember(d.memory, events, by, action); } catch (e) { console.error(e); d.memory = null; }
     this.busy = now + this.pace * (events ?? []).reduce((ms, x) => ms + (SHOW_MS[x.type] ?? (['fullhouse', 'quads', 'straightflush'].includes(x.combo?.type) ? SHOW_MS.big : 0)), 0);
@@ -416,7 +435,7 @@ export class Room {
   lobbyFor(pid, now) {
     const d = this.d, e = d.game && this.byId[d.game], idle = ['lobby', 'over'].includes(d.phase);
     return {
-      t: 'lobby', practice: this.practice, code: d.code, phase: d.phase, me: pid, hostId: d.hostId, seats: d.seats,
+      t: 'lobby', tauntUsed: !!this.member(pid)?.taunted, practice: this.practice, code: d.code, phase: d.phase, me: pid, hostId: d.hostId, seats: d.seats,
       members: d.members.map(m => ({ pid: m.pid, name: m.name, avatar: m.avatar, connected: m.connected, gone: !!m.gone, quit: !!m.quit && d.phase === 'playing', bot: m.bot ?? null, profile: m.profile ?? null })), // 絕不放 ticket
       gameId: d.game, rules: d.rules, modeId: d.mode, modeLabel: e?.modes.find(m => m.id === d.mode)?.label ?? '', roundNo: d.roundNo, finish: d.game ? d.rules?.finish ?? 'first' : null,
       notice: d.notice, startError: idle ? this.startError() : null,

@@ -1,0 +1,39 @@
+/* 嗆聲：毛玻璃面板與氣泡 */
+.tool.tn-off{filter:grayscale(1);opacity:.55;min-width:82px}
+.tool.tn-on{box-shadow:0 0 0 2px var(--gold)}
+.tn-panel,.tn-bub{position:fixed;color:var(--ink);font-family:var(--face);text-shadow:none;border:1px solid #ffffffb0;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.13'/%3E%3C/svg%3E");
+  background:var(--grain),linear-gradient(145deg,#f8f7f3b8,#f8f7f38f 45%,#e4f1ea9e);-webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6);
+  box-shadow:inset 0 1px 0 #ffffffcc,0 0 10px #c9f2e03d,0 10px 24px #0007}
+.tn-panel{z-index:20;left:50%;translate:-50% 0;width:min(324px,calc(100% - 16px));padding:8px;display:grid;gap:6px;border-radius:14px}
+.tn-emoji{font-family:"Noto Color Emoji",var(--face),sans-serif}
+.tn-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:800;font-size:.8rem}
+.tableview .tn-mute{display:flex;align-items:center;gap:6px;min-height:28px;padding:0;border:0;background:none;box-shadow:none;color:inherit;text-shadow:none;font:700 .7rem/1 var(--face)}
+.tn-sw{display:block;width:30px;height:17px;border-radius:99px;background:#1d1b1833;position:relative}
+.tn-sw::after{content:"";position:absolute;width:13px;height:13px;left:2px;top:2px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0006;transition:translate .15s}
+.tn-mute[aria-checked=true] .tn-sw{background:#0f5a4a}.tn-mute[aria-checked=true] .tn-sw::after{translate:13px 0}
+.tn-grid{display:flex;flex-wrap:wrap;gap:5px}
+.tableview .tn-grid .q{flex:1 0 auto;min-height:36px;height:36px;padding:0 8px;font:800 .78rem/1.2 var(--face);white-space:nowrap;border-radius:99px;background:#ffffff80;color:var(--ink);border:1.5px solid #ffffffd0;box-shadow:none;text-shadow:none}
+.tableview .tn-grid .q.big{font-size:.82rem;background:#fdecbc99;border-color:#d8a93fb0}
+.tableview .tn-grid .q.face{font-size:1.25rem;padding:0 13px}
+.tn-send{display:grid;grid-template-columns:1fr auto;gap:6px;margin:0}
+.tn-in{display:flex;align-items:center;gap:6px;min-width:0;height:36px;padding:0 12px;border-radius:99px;background:#ffffff80;border:1.5px solid #ffffffd0;color:#55524c}
+/* 輸入框字級要 16px，iPhone 點下去才不會自動放大整頁 */
+.tn-in input{flex:1;min-width:0;width:100%;min-height:0;padding:0;border:0;background:none;box-shadow:none;color:var(--ink);font:600 16px/1.3 system-ui,sans-serif;user-select:text;-webkit-user-select:text;touch-action:auto}
+.tn-in input::placeholder{color:#55524c;font-size:.8rem}
+.tn-in small{font-size:.66rem}
+.tn-in:focus-within{outline:2px solid #d8a93f}
+.tableview .tn-send button{min-width:58px;min-height:36px;height:36px;padding:0 10px;font-size:.85rem;border-radius:99px}
+.tableview .tn-panel :is(.q,.tn-go):disabled,.tn-in:has(input:disabled){opacity:.45}
+.tn-bub{z-index:19;pointer-events:none;box-sizing:border-box;width:max-content;max-width:min(230px,calc(100% - 16px));padding:8px 13px;border-radius:14px;font:800 1.05rem/1.25 var(--face);overflow-wrap:anywhere;animation:tn-pop .2s ease-out}
+.tn-bub.own{font-family:system-ui,sans-serif}
+.tn-bub.thumb{padding:7px 16px}.tn-bub em{display:block;font:normal 2.7rem/1 "Noto Color Emoji",sans-serif}
+.tn-bub::after{content:"";position:absolute;background:#f8f7f3a8}
+.tn-bub.up::after{left:calc(var(--ax) - 8px);top:-9px;width:16px;height:8px;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.tn-bub.left::after{left:-9px;top:calc(50% - 8px);width:8px;height:16px;clip-path:polygon(0 50%,100% 0,100% 100%)}
+@keyframes tn-pop{from{opacity:0;scale:.6}}
+@media(max-width:380px){.tools:has(.tn-off){gap:4px;padding-inline:6px}}
+@media(prefers-reduced-motion:reduce){.tn-bub{animation:none}.tn-sw::after{transition:none}}
+/* 省電模式：不做模糊，改用實色紙面 */
+html.lite :is(.tn-panel,.tn-bub){background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+html.lite .tn-bub::after{background:var(--paper)}
