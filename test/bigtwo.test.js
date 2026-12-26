@@ -35,7 +35,7 @@ test('straight 台式', () => {
   wins('2C 3D 4D 5D 6D', 'TS JD QD KD AS'); wins('TC JD QD KD AC', '9S TD JS QS KS');
   wins('4D 5C 6C 7S 8C', 'AS 2S 3S 4S 5D');
   wins('2S 3D 4D 5D 6C', '2H 3S 4S 5S 6S'); // 比 2 的花色
-  wins('AS 2S 3S 4S 5H', 'AC 2C 3D 4D 5S'); // 比 5 的花色
+  wins('AS 2S 3S 4S 5H', 'AC 2C 3D 4D 5S'); // A2345 比 2 的花色（5 的花色較大也沒用）
   wins('4C 5C 6C 7D 8S', '4S 5S 6S 7S 8H');
 });
 test('straight 港式', () => {
