@@ -25,10 +25,10 @@ const mayPass = (S, p) => S.leader !== p && (S.seq === 'same' || S.passOk);
 function fromView(v) {
   const r = v.rules, n = v.counts.length, gone = new Uint8Array(13), m = v.memory;
   for (const [k, x] of Object.entries(v.gone ?? {})) gone[RANKS.indexOf(k)] = x;
-  const S = { n, me: v.me, seq: r.sequence, passOk: r.pass === 'yes', anyone: r.challenger === 'any', light: r.penalty === 'light', flip: r.lastCard === 'flip', ranked: r.finish === 'last', decks: v.decks, jokers: r.jokers === 'wild' ? 2 : 0,
+  const S = { n, me: v.me, hand: v.hand, seq: r.sequence, passOk: r.pass === 'yes', anyone: r.challenger === 'any', light: r.penalty === 'light', flip: r.lastCard === 'flip', ranked: r.finish === 'last', decks: v.decks, jokers: r.jokers === 'wild' ? 2 : 0,
     maxPlay: v.maxPlay, cnt: [...v.counts], out: v.counts.map((_, i) => !!v.order?.includes(i)), rank: v.order?.length ?? 0, h: v.counts.map((_, i) => (i === v.me ? count(v.hand) : null)), gone, hidden: v.discard - sum(gone), pileN: v.pile,
     habit: v.counts.map((_, i) => { const [a, b] = m?.stats?.[i] ?? [0, 0]; return Math.min(8, Math.max(0.4, (a + 1) / (b + 1))); }), turns: m?.turns ?? 0,
-    claim: v.lastPlay ? RANKS.indexOf(v.lastPlay.claim) : m?.claim ? RANKS.indexOf(m.claim) : -1, turn: v.turn, leader: v.canPass || v.turn !== v.me ? -1 : v.me, last: null, pile: null };
+    claim: v.lastPlay ? RANKS.indexOf(v.lastPlay.claim) : r.sequence === 'up' && m?.claim ? RANKS.indexOf(m.claim) : -1, turn: v.turn, leader: v.canPass || v.turn !== v.me ? -1 : v.me, last: null, pile: null };
   if (v.lastPlay) S.last = { p: v.lastPlay.player, k: v.lastPlay.count, r: RANKS.indexOf(v.lastPlay.claim), first: v.pile === v.lastPlay.count, lie: null };
   return S;
 }
@@ -88,6 +88,59 @@ function basic(S, p, rnd) {
   return mk(r, j.slice(0, n > 4 && rnd() < 0.3 ? 2 : 1));
 }
 
+// ---- 看穿的風險：只用自己手牌、自己丟進桌上的牌、公開翻開過的牌、喊過的話 ----
+const isR = (r) => (c) => idx(c) === r || idx(c) === JOKER;
+/** 除了自己手牌以外，我確實知道不在某家手上的 r（含鬼牌）：自己丟過的、公開知道在別人手上的。skip：被懷疑的人。
+ * 用牌的編號去重；「在別人手上」的紀錄可能過時，同一張若後來回到我手上就不能再算一次 */
+function facts(S, m, hand, r, skip) {
+  const ids = new Set([...(m.mine ?? []), ...(m.out ?? [])].filter(isR(r)));
+  for (const [p, l] of Object.entries(m.held ?? {})) if (Number(p) !== skip) for (const c of l) if (isR(r)(c)) ids.add(c);
+  for (const c of hand) ids.delete(c);
+  return ids.size;
+}
+const said = (m, r, who) => (m.claims ?? []).reduce((n, x) => n + (x.r === RANKS[r] && who(x.p) ? x.n : 0), 0);
+/** 我喊 k 張 r（裡面有假牌）時，至少一位能抓的人「看自己知道的牌就覺得不可能」的機率 */
+function exposure(S, m, r, k) {
+  const me = S.me, h = S.h[me], tot = 4 * S.decks + S.jokers - S.gone[r];
+  // 依序喊牌時大家常非吹不可，喊過的話不太能信；其他玩法喊超過整副牌的張數，誰都看得出來
+  const up = S.seq === 'up'; if (!up && said(m, r, () => true) + k > tot) return 1;
+  const held = (p) => (m.held?.[p] ?? []).length, known = facts(S, { held: m.held }, S.hand, r, me), free = Math.max(0, tot - h[r] - h[JOKER] - facts(S, m, S.hand, r, me));
+  let W = S.pileN - (m.mine?.length ?? 0) + Math.max(0, S.hidden - (m.out?.length ?? 0)); for (let i = 0; i < S.n; i++) if (i !== me) W += Math.max(0, S.cnt[i] - held(i));
+  let safe = 1;
+  for (let j = 0; j < S.n; j++) {
+    if (j === me || S.out[j] || !S.anyone && j !== next(S, me)) continue;
+    // 他自己喊過的多半是真的；別人喊的打折算
+    const own = up ? 0 : said(m, r, (p) => p === j), rest = up ? 0 : said(m, r, (p) => p !== j && p !== me), A = Math.max(0, free - own), need = tot - k + 1 - known - own - Math.floor(rest * 0.5);
+    let p = need <= 0 ? 1 : 0; const draw = Math.min(W, Math.max(0, S.cnt[j] - held(j))); if (!p) for (let x = need; x <= A; x++) p += pmf(x, W, A, draw);
+    safe *= 1 - Math.min(1, p);
+  }
+  return 1 - safe;
+}
+
+/** 上一手一定是假的 */
+const certain = (S, m) => { const { r, k, p } = S.last; return k > 4 * S.decks + S.jokers - S.gone[r] - S.h[S.me][r] - S.h[S.me][JOKER] - facts(S, m, S.hand, r, p); };
+
+// ---- 出假牌前先想：普通和困難用；簡單和模擬裡的對手仍用 basic ----
+const goesOutLying = (S, x) => x.lie && x.k === S.cnt[S.me]; // 最後一手說謊幾乎一定被抓
+const FORCED = 0.95; // 不能跳過時本來就常得吹，沒穿幫定就照打
+/** 普通級的出牌。回傳格式同 basic */
+function careful(S, m, rnd) {
+  const p = S.me, x = basic(S, p, rnd), pass = mayPass(S, p), limit = 0.12 + rnd() * 0.18;
+  if (x && !x.lie) return x;
+  const h = S.h[p], ok = claims(S), risk = (y) => exposure(S, m, y.r, y.k);
+  // 假牌一手最多兩張；不能跳過時，混著真牌的可以多丟一點
+  if (x && !goesOutLying(S, x) && (x.k <= 2 || !pass && x.c[x.r] > 0) && risk(x) <= (pass || h[x.r] ? limit : FORCED)) return x;
+  // 手上有能喊的真牌就老實出
+  let best = -1; for (const r of ok) if (h[r] && (best < 0 || h[r] > h[best])) best = r;
+  if (best >= 0) return mk(best, same(best, Math.min(S.maxPlay, h[best])));
+  if (pass) return null;
+  // 非吹不可：挑最不容易被看穿的點數，通常只出一張
+  const j = junk(S, p, -1); if (!j.length) return x;
+  const list = ok.map((r) => [exposure(S, m, r, 1) + rnd() * 0.15, r]).sort((a, b) => a[0] - b[0]), r = list[0][1];
+  const two = j.length > 2 && rnd() < 0.2 && exposure(S, m, r, 2) <= limit;
+  return mk(r, j.slice(0, two ? 2 : 1));
+}
+
 // ---- 模擬 ----
 function quads(S, p) { for (let r = 0; r < 13; r++) while (S.h[p][r] >= 4) { S.h[p][r] -= 4; S.cnt[p] -= 4; S.gone[r] += 4; } }
 const value = (S, me, place) => (S.ranked ? 1 - (2 * (place - 1)) / (S.n - 1) : place === 1 ? 1 : -Math.min(40, S.cnt[me]) * 0.004);
@@ -141,11 +194,10 @@ function playout(S, me, rnd, steps) {
 /** 上一手說謊的機率，加上記憶：同點已經喊了幾張、自己丟過的牌、這個人被翻過幾次 */
 function informed(S, v) {
   const m = v.memory, L = S.last; if (!m) return lieChance(S, S.me);
-  const r = RANKS[L.r], mine = [...(m.mine ?? []), ...(m.out ?? [])].filter((c) => c[0] === r).length; // 自己打出去的真牌
-  const held = (m.held?.[L.p] ?? []).filter((c) => c[0] === r || c[0] === 'X').length, away = Object.entries(m.held ?? {}).reduce((n, [p, l]) => n + (Number(p) === L.p ? 0 : l.filter((c) => c[0] === r).length), 0);
+  const r = RANKS[L.r], held = (m.held?.[L.p] ?? []).filter(isR(L.r)).length;
   if (held >= L.k) return 0.04;
   let claimed = 0; for (const x of (m.claims ?? []).slice(0, -1)) if (x.r === r && x.p !== S.me) claimed += x.n; // 別人先前喊的同點，多半是真的
-  return lieChance(S, S.me, mine + away + Math.round(claimed * 0.6));
+  return lieChance(S, S.me, facts(S, m, v.hand, L.r, L.p) + Math.round(claimed * 0.6));
 }
 /** 補全一份局面：手牌、牌堆與蓋著移出的牌都隨機分配，已知的牌放在該在的地方 */
 function imagine(S, v, rnd, lie) {
@@ -176,26 +228,31 @@ function imagine(S, v, rnd, lie) {
 }
 const clone = (S) => ({ ...S, cnt: [...S.cnt], out: [...S.out], gone: S.gone.slice(), h: S.h.map((x) => x.slice()), pile: S.pile.slice(), last: S.last && { ...S.last } });
 
-function options(S) {
+function options(S, m) {
   const p = S.me, h = S.h[p], ok = claims(S), J = h[JOKER], n = S.cnt[p], out = [], add = (x) => { if (x.k && x.k <= S.maxPlay) out.push(x); };
   const have = ok.filter((r) => h[r]).sort((a, b) => h[b] - h[a]);
   for (const r of have.slice(0, 7)) add(mk(r, same(r, Math.min(h[r], S.maxPlay))));
   for (const r of have.slice(0, 2)) {
-    const j = junk(S, p, r); if (j.length) add(mk(r, [...same(r, h[r]), j[0]])); if (j.length > 1 && h[r] < 3) add(mk(r, [...same(r, h[r]), j[0], j[1]]));
+    const j = junk(S, p, r); if (j.length) add(mk(r, [...same(r, h[r]), j[0]])); // 真牌混一張假的
     if (J) add(mk(r, [...same(r, h[r]), ...same(JOKER, J)])); if (h[r] > 1) add(mk(r, same(r, h[r] - 1)));
   }
   if (J) { add(mk(ok[0], [JOKER])); if (J > 1) add(mk(ok[0], [JOKER, JOKER])); }
   // 純說謊：喊自己沒有的點數，或唯一能喊的那個
-  const fake = ok.length > 3 ? have.slice(-1) : ok; for (const r of fake) { const j = junk(S, p, r); for (const k of [1, 2, 3]) if (j.length >= k) add(mk(r, j.slice(0, k))); }
-  if (!out.length) add(mk(ok[0], junk(S, p, -1).slice(0, 1))); if (mayPass(S, p)) out.push(null);
-  return out.filter((x) => x || n);
+  const fake = ok.length > 3 ? have.slice(-1) : ok; for (const r of fake) { const j = junk(S, p, r); for (const k of [1, 2]) if (j.length >= k) add(mk(r, j.slice(0, k))); }
+  // 一眼假的不列入考慮。手上有能喊的真牌時，不丟純假牌、不藏牌、不跳過：模擬裡的對手太好騙，照那樣選會吃虧
+  const good = out.filter((x) => (!have.length || !x.lie && x.c[JOKER] > 0 || h[x.r] > 0 && x.c[x.r] === Math.min(h[x.r], S.maxPlay)) && (!x.lie || !goesOutLying(S, x) && exposure(S, m, x.r, x.k) <= 0.35));
+  if (!have.length && mayPass(S, p)) good.push(null);
+  if (!good.length) good.push(careful(S, m, () => 0.5));
+  return good.filter((x) => x || n);
 }
+const MARGIN = 0.05; // 困難級：要比普通級的選擇好超過這麼多才換
+const CAUTION = 0.3; // 困難級：假牌被看穿的機率每多 1，模擬分數扣多少
 function* hard(S, v, rnd, effort, late) {
   const N = effort, me = S.me, STEPS = 10 * S.n;
   // 拖太久就不再耍花招：老實出牌，只抓一定是假的。不然幾個電腦會互抓個沒完
-  if (S.turns > 14 * S.n) return v.window ? { type: doubtful(S, me, lieChance(S, me), rnd) ? 'challenge' : 'trust' } : say(v, basic(S, me, rnd));
+  if (S.turns > 14 * S.n) return v.window ? { type: doubtful(S, me, informed(S, v), rnd) ? 'challenge' : 'trust' } : say(v, careful(S, v.memory ?? {}, rnd));
   if (v.window) {
-    const c = informed(S, v); if (c > 0.995) return { type: 'challenge' };
+    const c = informed(S, v); if (c > 0.995 || certain(S, v.memory ?? {})) return { type: 'challenge' };
     if (c < 0.05) return { type: 'trust' };
     let hit = 0, miss = 0, let1 = 0, let0 = 0; const K = Math.max(8, N >> 1);
     for (let s = 0; s < K && !(s > 7 && late?.()); s++) {
@@ -205,16 +262,21 @@ function* hard(S, v, rnd, effort, late) {
     }
     return { type: c * hit + (1 - c) * miss > c * let1 + (1 - c) * let0 ? 'challenge' : 'trust' };
   }
-  const opts = options(S); if (opts.length === 1) return say(v, opts[0]);
-  const got = opts.map(() => 0); let alive = opts.map((_, i) => i);
+  const m = v.memory ?? {}, opts = options(S, m), plain = careful(S, m, rnd), key = (x) => (x ? x.r + ':' + x.c.join('') : '');
+  let base = opts.findIndex((x) => key(x) === key(plain)); if (base < 0) base = opts.push(plain) - 1;
+  if (opts.length === 1) return say(v, opts[0]);
+  // 模擬裡的對手不太會算牌，真人會：假牌再依被看穿的機率扣分
+  const cost = opts.map((x) => (x?.lie ? CAUTION * exposure(S, m, x.r, x.k) : 0));
+  const got = opts.map(() => 0); let alive = opts.map((_, i) => i), played = 1;
   for (let s = 0; s < N && alive.length > 1 && !(s > 7 && late?.()); s++) {
     const W = imagine(S, v, rnd, rnd() < 0.3);
     for (const i of alive) { const T = clone(W), x = opts[i]; T.last = null; if (!x) skip(T, me); else { put(T, me, x); if (!T.cnt[me] && T.flip) settle(T, null); else react(T, -1, rnd); } got[i] += playout(T, me, rnd, STEPS); }
-    if (s % 16 === 15) { const top = Math.max(...alive.map((i) => got[i])) / (s + 1), gap = 1.1 / Math.sqrt(s + 1); alive = alive.filter((i) => got[i] / (s + 1) + gap >= top); }
-    yield;
+    if (s % 16 === 15) { const score = (i) => got[i] / (s + 1) - cost[i], top = Math.max(...alive.map(score)), gap = 1.1 / Math.sqrt(s + 1); alive = alive.filter((i) => i === base || score(i) + gap >= top); }
+    yield; played = s + 1;
   }
-  let best = alive[0]; for (const i of alive) if (got[i] > got[best]) best = i;
-  return say(v, opts[best]);
+  const score = (i) => got[i] / played - cost[i]; let best = alive[0]; for (const i of alive) if (score(i) > score(best)) best = i;
+  // 模擬份數有限、很吵：普通級的打法當底，別的選擇要明顯較好才換
+  return say(v, alive.includes(base) && score(best) - score(base) <= MARGIN ? opts[base] : opts[best]);
 }
 
 /** 把張數換回真的牌 */
@@ -239,6 +301,10 @@ export function* think(v, level, rnd, effort = 40, late) {
   const S = fromView(v);
   if (level === 'easy') return easy(S, v, rnd);
   if (level === 'hard') return yield* hard(S, v, rnd, effort, late);
-  if (v.window) return { type: doubtful(S, S.me, lieChance(S, S.me), rnd) ? 'challenge' : 'trust' };
-  return say(v, basic(S, S.me, rnd));
+  const m = v.memory ?? {};
+  if (v.window) { // 除了自己手牌，自己丟過的和公開知道在別人手上的也算進去：張數對不上就一定是假的
+    const L = S.last; if (certain(S, m)) return { type: 'challenge' };
+    return { type: doubtful(S, S.me, lieChance(S, S.me), rnd) ? 'challenge' : 'trust' };
+  }
+  return say(v, careful(S, m, rnd));
 }
