@@ -263,7 +263,7 @@ function words(v, name) {
   if (v.game === 'bigtwo') {
     const wait = v.refill?.[0];
     if (wait) say.push(h('p', { class: 'lead' }, !owed(v).length ? `等${name(wait.player)}領牌` : v.starter === v.me ? '領完補牌，你先出' : '請領補牌'));
-    else if (v.table) { under.push(h('p', {}, `${name(v.table.player)}：${v.table.combo?.key ?? ''} ${v.table.combo?.label || ''}`)); if (v.table.as) under.push(h('p', { tid: 'joker-as' }, h('small', {}, jokerText(v.table.as)))); }
+    else if (v.table) { under.push(h('p', {}, `${name(v.table.player)}：${`${v.table.combo?.key ?? ''} ${v.table.combo?.label || ''}`.trim()}`)); if (v.table.as) under.push(h('p', { tid: 'joker-as' }, h('small', {}, jokerText(v.table.as)))); }
     else if (v.phase === 'playing') say.push(h('p', { class: 'lead' }, !mine ? `等${whose}先出` : v.mustInclude ? `你先出，要包含${cardName(v.mustInclude)}` : '你先出，什麼牌型都可以'));
   } else {
     const p = v.lastPlay, r = v.reveal;

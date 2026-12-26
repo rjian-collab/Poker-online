@@ -32,8 +32,8 @@ export function callout(layer, desk, { tier, who, verb, text, face, box, els = [
   }
   if (tier === 5) faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: 'translateY(-34%) scale(1.3)', offset: .5, easing: 'ease-in' }, { transform: 'scale(.96)', offset: .85 }, { transform: 'none' }], { duration: 330, delay: i * 70, fill: 'none' }));
   if (tier === 6) { // 一條龍有 13 張：散得小一點、接得快一點，才不會飛出畫面
-    const n = faces.length, mid = (n - 1) / 2, k = n > 5 ? .12 : 1, gap = n > 5 ? 14 : 40;
-    faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: `translate(${(i - mid) * 14 * k}%,-12%) scale(1.2)`, offset: .25 }, { transform: `translate(${(i - mid) * 17 * k}%,-15%) scale(1.27)`, offset: .75 }, { transform: 'none' }], { delay: i * gap, duration: ms - 200, fill: 'none', easing: 'ease-in-out' }));
+    const n = faces.length, mid = (n - 1) / 2, long = n > 5, k = long ? .08 : 1, gap = long ? 14 : 40;
+    faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: `translate(${(i - mid) * 14 * k}%,-12%) scale(${long ? 1.05 : 1.2})`, offset: .25 }, { transform: `translate(${(i - mid) * 17 * k}%,-15%) scale(${long ? 1.08 : 1.27})`, offset: .75 }, { transform: 'none' }], { delay: i * gap, duration: ms - 200, fill: 'none', easing: 'ease-in-out' }));
   }
   if (tier >= 4) {
     run(q('.ring'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: .9, transform: 'scale(.4)', offset: .05 }, { opacity: 0, transform: 'scale(2)' }], { duration: 520, delay: hit });
