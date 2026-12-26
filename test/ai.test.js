@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINES, duel, match, seeded } from './arena.mjs';
 import { decide, think, LEVELS } from '../src/ai/index.js';
+import { briefing, freshReads, observe } from '../src/ai/reads.js';
+import { Room } from '../src/room.js';
 const { bigtwo, bluff } = ENGINES, levels = LEVELS.map((x) => x.id), mix = (n, k) => Array.from({ length: n }, (_, i) => levels[(i + k) % 3]);
 // match() 每一步都把凍結的 view 交給電腦，動作由引擎檢查；非法就丟例外，太多步就回 stuck
 function run(game, n, k, opt) { const r = match(game, mix(n, k), seeded(n * 1000 + k * 17 + 5), { effort: 5, ...opt }); assert.ok(!r.stuck, `${game} ${n} 人打不完`); assert.equal(r.result.delta.reduce((a, b) => a + b, 0), 0); return r; }
@@ -50,7 +52,7 @@ test('一定是假的就抓，一手能出完就出完', () => {
 // 完整的強度數據用 node test/arena.mjs 400 量；這裡只確認順序沒有顛倒
 // 吹牛經典玩法 4 人時，困難和普通實力相當（600 局約 46–50%），所以那一格改比簡單
 test('強度：普通贏簡單，困難贏普通', () => {
-  for (const [a, b, g, n, games, effort] of [['normal', 'easy', 'bigtwo', 2, 200], ['normal', 'easy', 'bigtwo', 4, 200], ['normal', 'easy', 'bluff', 2, 120], ['normal', 'easy', 'bluff', 4, 90], ['hard', 'normal', 'bigtwo', 2, 40, 12], ['hard', 'normal', 'bigtwo', 4, 120, 12], ['hard', 'normal', 'bluff', 2, 40, 6], ['hard', 'easy', 'bluff', 4, 20, 4]]) {
+  for (const [a, b, g, n, games, effort] of [['normal', 'easy', 'bigtwo', 2, 200], ['normal', 'easy', 'bigtwo', 4, 200], ['normal', 'easy', 'bluff', 2, 120], ['normal', 'easy', 'bluff', 4, 90], ['hard', 'normal', 'bigtwo', 2, 40, 12], ['hard', 'normal', 'bigtwo', 4, 120, 12], ['hard', 'normal', 'bluff', 2, 600], ['hard', 'easy', 'bluff', 4, 20, 4]]) {
     const r = duel(g, a, b, n, games, 11, { effort }); assert.ok(r.rate > 52, JSON.stringify(r));
   }
 });
@@ -74,7 +76,7 @@ test('吹牛不偷看：調換別人沒公開的牌，決定不變', () => {
   assert.ok(checked > 30);
 });
 
-const table = (rules, extra) => { const s = bluff.create({ playerCount: 4, rules, rng: seeded(1) }); return { ...bluff.view(s, 0), notices: [], gone: {}, turn: 0, pile: 0, discard: 0, lastPlay: null, window: null, canChallenge: false, canPass: false, ...extra }; };
+const table = (rules, extra) => { const s = bluff.create({ playerCount: 4, rules, rng: seeded(1) }); return { ...bluff.view(s, 0), notices: [], gone: {}, turn: 0, pile: 0, discard: 0, lastPlay: null, window: null, canChallenge: false, ...extra }; };
 const mem = (extra) => ({ turns: 8, claim: null, claims: [], stats: [[0, 0], [0, 0], [0, 0], [0, 0]], mine: [], out: [], held: {}, ...extra });
 test('吹牛：翻牌後領出可以重新喊，手上有真牌就不會硬吹上一輪的點數', () => {
   const v = table(bluff.modes[0].rules, { hand: ['KC', 'KD', 'KH', '3S'], counts: [4, 16, 16, 16], allowedClaims: [...'A23456789TJQK'], memory: mem({ claim: '7' }) });
@@ -83,11 +85,53 @@ test('吹牛：翻牌後領出可以重新喊，手上有真牌就不會硬吹�
 test('吹牛：不出一眼就穿幫的假牌；算得出是假的就抓', () => {
   // 桌上已經喊了三張 7，再喊任何假的兩張 7 都超過四張
   const claims = [{ p: 1, r: '7', n: 3 }];
-  const v = table(bluff.modes[0].rules, { hand: ['2C', '4D', '5H', '9S', 'JD'], counts: [5, 15, 15, 14], pile: 3, turn: 0, canPass: true, allowedClaims: ['7'], memory: mem({ claim: '7', claims }),
+  const v = table(bluff.modes[0].rules, { hand: ['2C', '4D', '5H', '9S', 'JD'], counts: [5, 15, 15, 14], pile: 3, turn: 0, allowedClaims: ['7'], memory: mem({ claim: '7', claims }),
     lastPlay: { player: 3, count: 1, claim: '7' } });
-  for (const l of ['normal', 'hard']) for (let k = 0; k < 20; k++) { const a = decide(v, l, seeded(k), 8); assert.ok(a.type === 'pass' || a.cards.length === 1, JSON.stringify(a)); }
+  for (const l of ['normal', 'hard']) for (let k = 0; k < 20; k++) { const a = decide(v, l, seeded(k), 8); assert.ok(a.cards.length === 1, JSON.stringify(a)); }
   // 兩張 7 是自己丟進桌上的、手上一張：別人喊兩張一定是假的
   const w = table(bluff.modes[0].rules, { hand: ['7H', '4D'], counts: [2, 16, 16, 16], pile: 4, turn: 2, canChallenge: true, allowedClaims: [],
     lastPlay: { player: 1, count: 2, claim: '7' }, window: { player: 1, count: 2, claim: '7', until: 9, trusted: [] }, memory: mem({ claim: '7', mine: ['7C', '7D'] }) });
   for (const l of ['normal', 'hard']) for (let k = 0; k < 5; k++) assert.equal(decide(w, l, seeded(k)).type, 'challenge');
+});
+
+// ---- 讀人 ----
+const who = (extra) => ({ lie: [0, 0], doubt: [0, 0], tLie: [0, 0], tHon: [0, 0], ...extra });
+
+test('讀人：同樣的局面，常吹的人比較會被抓', () => {
+  const v = (lie) => table(bluff.modes[0].rules, { hand: ['2C', '4D', '5H', '9S', 'JD'], counts: [5, 9, 9, 9], pile: 6, turn: 2, canChallenge: true, allowedClaims: [],
+    lastPlay: { player: 1, count: 2, claim: '7' }, window: { player: 1, count: 2, claim: '7', until: 9, trusted: [] },
+    memory: mem({ claim: '7', style: 'reader', usual: { lie: [12, 24] }, reads: [null, who({ lie }), null, null] }) });
+  const rate = (lie) => { let n = 0; for (let k = 0; k < 200; k++) n += decide(v(lie), 'hard', seeded(k)).type === 'challenge'; return n; };
+  assert.ok(rate([22, 24]) > rate([1, 24]) + 100, `${rate([22, 24])} ${rate([1, 24])}`);
+});
+test('讀人：下家從不抓就多塞牌，很愛抓就老實出', () => {
+  const v = (doubt) => table(bluff.modes[0].rules, { hand: ['KC', 'KD', '3S', '5H', '8D', '9C', 'JH'], counts: [7, 15, 15, 15], turn: 0, allowedClaims: [...'A23456789TJQK'],
+    memory: mem({ style: 'reader', usual: { doubt: [10, 60] }, reads: [null, who({ doubt }), who({ doubt }), who({ doubt })] }) });
+  const lies = (doubt) => { let n = 0; for (let k = 0; k < 200; k++) { const a = decide(v(doubt), 'hard', seeded(k)); n += a.cards.some((c) => c[0] !== a.claim); } return n; };
+  assert.ok(lies([0, 24]) > 120 && lies([20, 24]) < 30, `${lies([0, 24])} ${lies([20, 24])}`);
+});
+test('讀人筆記：記下誰抓誰、翻開的結果；等太久的思考時間不算', () => {
+  const r = freshReads(), ids = [10, 11, 12], play = (ms) => observe(r, { ids, events: [{ type: 'play', player: 0, count: 2 }], open: true, counts: [5, 9, 9], pile: 2, able: [1, 2], first: true, ms });
+  for (let k = 0; k < 6; k++) { play(2000 + k * 100); observe(r, { ids, events: [], open: false }); }
+  play(9000); assert.ok(r.cur.z > 1); observe(r, { ids, events: [{ type: 'challenge', player: 2 }, { type: 'reveal', player: 0, honest: false, challenger: 2 }], open: false });
+  assert.deepEqual([r.who[10].lie, r.who[12].doubt, r.who[11].doubt, r.who[10].tLie[1], r.who[10].stung], [[1, 1], [1, 7], [0, 6], 1, true]);
+  const n = r.who[10].times.length; play(60000); assert.equal(r.cur.z, null); assert.equal(r.who[10].times.length, n);
+  assert.ok(!('times' in briefing(r, ids).reads[0]));
+});
+test('讀人筆記：只在房主記憶體、跨局保留；斷線過的那一手不算時間', () => {
+  const room = new Room({ engines: [bluff], code: 'ABCD', now: 0, rng: seeded(2) }); const me = room.join('a'.repeat(32), '甲', 0).pid; room.join('b'.repeat(32), '乙', 0);
+  room.addBot(me, 'hard'); const seats = room.d.members.map((m) => m.pid);
+  room.deal('bluff', 'classic', seats, 0);
+  let now = 100000;
+  const playTurn = () => { const i = room.d.state.turn, v = bluff.view(room.d.state, i), pid = room.d.seats[i]; now += 3000; const a = { type: 'play', cards: [v.hand[0]], claim: v.allowedClaims[0] };
+    assert.ok((room.member(pid).bot ? room.apply(i, a, now) : room.act(pid, a, now)).ok); return pid; };
+  const close = () => { now += 20000; const t = bluff.tick(room.d.state, now), before = room.d.state; room.d.state = t.state; room.after(now, before, t.events); };
+  const seen = new Set(); for (let k = 0; k < 6; k++) { const pid = playTurn(); if (!room.member(pid).bot) seen.add(pid); close(); }
+  for (const pid of seen) assert.ok(room.reads.who[pid].times.length, '真人的時間有記');
+  assert.ok(!room.reads.who[seats[2]].times.length, '電腦的時間不記');
+  assert.ok(!('reads' in room.serialize()) && !JSON.stringify(room.serialize()).includes('doubtStung'));
+  const kept = JSON.stringify(room.reads.who); room.deal('bluff', 'classic', seats, now); assert.equal(JSON.stringify(room.reads.who), kept);
+  while (room.member(room.d.seats[room.d.state.turn]).bot) { playTurn(); close(); }
+  const pid = room.d.seats[room.d.state.turn], n = room.reads.who[pid]?.times.length ?? 0; room.disconnect(pid, now); room.join(room.member(pid).token, '甲', now); playTurn();
+  assert.equal(room.reads.who[pid].times.length, n);
 });

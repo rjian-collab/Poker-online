@@ -5,6 +5,7 @@ import { FINISH } from './engine/finish.js';
 import { feed, makeReport, newTally } from './tally.js';
 import { decide, LEVELS } from './ai/index.js';
 import { freshMemory, recall, remember } from './ai/memory.js';
+import { briefing, freshReads, STYLES, watch } from './ai/reads.js';
 import { cleanTaunt } from './taunt.js';
 export const GRACE_MS = 20000, NUDGE_MS = 30000, LOBBY_DROP_MS = 45000, MAX_MEMBERS = 12, VERSION = 3;
 export const CLAIM_MS = 15000; // 補牌太久沒領就自動領
@@ -58,6 +59,8 @@ export class Room {
   constructor({ engines, code, now = 0, saved, rng, onOver, practice = false, brain, pace = 1 }) {
     // brain({ view, level, alive }, done)：電腦的思考。瀏覽器裡用 ai/runner.js 分段算；預設直接算完。pace：電腦動作快慢，測試用
     this.brain = brain ?? (({ view, level }, done) => done(decide(view, level, this.rng ?? Math.random))); this.pace = pace; this.plans = new Map(); this.busy = 0;
+    // 對手的出牌習慣：只放在房主記憶體，不進 this.d（不存檔、不廣播）。跨局保留；blur 表示這一手的思考時間不可信
+    this.reads = freshReads(); this.blur = false; this.tempo = null;
     this.engines = engines; this.rng = rng; this.onOver = onOver; this.practice = practice;
     this.byId = Object.fromEntries(engines.map(e => [e.id, e]));
     this.d = saved || { v: VERSION, code, phase: 'lobby', members: [], seats: [], nextId: 1, hostId: null, ballot: null, ballots: 0, notice: '', roundNo: 0, game: null, mode: null, rules: null, state: null, turnAt: now, banned: [] };
@@ -76,7 +79,7 @@ export class Room {
     if (!validToken(token)) return fail('連線資料不正確，請重新整理再試', 'token');
     if (d.banned.includes(token)) return fail('你已被房主移出這個房間', 'banned');
     let m = d.members.find(x => x.token === token);
-    if (m) { m.connected = true; m.lostAt = null; m.eased = false; this.setIdentity(m.pid, extra); this.welcome(m.pid, now); return { ok: true, pid: m.pid, back: true }; }
+    if (m) { this.blur = true; m.connected = true; m.lostAt = null; m.eased = false; this.setIdentity(m.pid, extra); this.welcome(m.pid, now); return { ok: true, pid: m.pid, back: true }; }
     const base = cleanName(rawName);
     if (!base) return fail('請先輸入名字', 'name');
     if (d.members.length >= MAX_MEMBERS) this.dropBot();
@@ -91,7 +94,7 @@ export class Room {
     this.welcome(m.pid, now);
     return { ok: true, pid: m.pid };
   }
-  disconnect(pid, now) { const m = this.member(pid); if (m?.connected) { m.connected = false; m.lostAt = now; } }
+  disconnect(pid, now) { const m = this.member(pid); if (m?.connected) { this.blur = true; m.connected = false; m.lostAt = now; } }
   leave(pid) {
     const m = this.member(pid); if (!m) return;
     if (this.d.phase === 'playing' && this.d.seats.includes(pid)) { m.connected = false; m.lostAt = -GRACE_MS; m.gone = true; m.token = 'left-' + pid; }
@@ -134,6 +137,8 @@ export class Room {
     if (!['lobby', 'over'].includes(this.d.phase)) return fail('回到等候室才能調整難度'); if (!LEVELS.some(x => x.id === level)) return fail('沒有這個難度');
     m.bot = level; return { ok: true };
   }
+  // 每個電腦的個性固定，同一桌盡量不一樣
+  styleOf(pid) { return STYLES[([...String(this.d.code)].reduce((a, c) => a + c.charCodeAt(0), 0) + pid) % STYLES.length]; }
   dropBot() { const d = this.d, m = [...d.members].reverse().find(x => x.bot && !(d.phase === 'playing' && d.seats.includes(x.pid))); if (m) d.members = d.members.filter(x => x !== m); }
   botName(skip) { return BOT_NAMES.find(n => n !== skip && !this.d.members.some(x => x.name === n)) ?? `電腦${this.d.nextId}`; }
   /** 單人練習：直接換成這一桌並發牌 */
@@ -157,6 +162,7 @@ export class Room {
       if (p?.key !== key) {
         const [a, b] = v.window ? DOUBT_MS : THINK_MS; p = { key, at: Math.max(now, this.busy) + (a + (b - a) * (this.rng ?? Math.random)()) * this.pace, ready: false, action: null }; this.plans.set(i, p);
         const mine = p, view = { ...e.view(d.state, i), memory: recall(d.memory, i) };
+        if (d.game === 'bluff' && view.memory) Object.assign(view.memory, briefing(this.reads, d.seats), { style: this.styleOf(d.seats[i]) });
         this.brain({ view, level: this.member(d.seats[i]).bot, alive: () => this.plans.get(i) === mine && this.spot === key && d.phase === 'playing' }, action => { mine.action = action; mine.ready = true; });
       }
       if (last && !p.hurried) { p.hurried = true; p.at = Math.min(p.at, now + HURRY_MS * this.pace); }
@@ -228,6 +234,7 @@ export class Room {
   // 房主的裝置睡著時，倒數跟著停；那段時間也不能算進別人的斷線寬限。
   // 牌局中每個時限只延一次：計時器被降速時每次都會走到這裡，一直延會卡住
   pause(ms, now) {
+    this.blur = true;
     const d = this.d, b = d.ballot;
     if (d.phase === 'voting') { if (b.result) b.result.startsAt += ms; else { b.endsAt += ms; b.fullAt += ms; } }
     for (const m of d.members) if (!m.connected && !m.gone && !m.eased) { m.lostAt += Math.min(ms, Math.max(0, now - m.lostAt)); m.eased = true; }
@@ -290,7 +297,7 @@ export class Room {
     const rules = { ...mode.rules, finish: seats.length < 3 ? 'first' : finish }, opt = { playerCount: seats.length, rules, prev };
     if (this.rng) opt.rng = this.rng;
     Object.assign(d, { state: e.create(opt), game: gameId, mode: mode.id, finish, rules, seats, phase: 'playing', ballot: null, notice: '', roundNo: d.roundNo + 1 });
-    Object.assign(d, { reported: false, tally: newTally(seats.length), step: 0, memory: seats.some(p => this.member(p)?.bot) ? freshMemory(gameId, seats.length) : null }); this.plans.clear(); this.busy = 0;
+    Object.assign(d, { reported: false, tally: newTally(seats.length), step: 0, memory: seats.some(p => this.member(p)?.bot) ? freshMemory(gameId, seats.length) : null }); this.plans.clear(); this.busy = 0; this.reads.cur = null; this.blur = false;
     for (const m of d.members) { m.quit = false; m.taunted = false; }
     for (const p of seats) this.member(p).played++;
     this.after(now, null, e.view(d.state, 0).notices); this.busy = now + (DEAL_MS + (intro ? INTRO_MS : 0)) * this.pace; d.refillAt = this.busy; return { ok: true, events: e.view(d.state, 0).notices ?? [] };
@@ -339,7 +346,9 @@ export class Room {
     if (i < 0 || this.d.phase !== 'playing') return fail('現在不能出牌');
     if (m.quit) return fail('你退出了這局，按「回到這局」才能出牌');
     const a = cleanAction(raw); if (!a) return fail('動作格式不正確');
-    return this.apply(i, a, now);
+    // 真人出牌想了多久（從輪到他、畫面演完起算，含網路來回，所以只和他自己平常比）
+    this.tempo = a.type === 'play' && !this.blur && !m.bot ? Math.max(0, now - Math.max(this.d.turnAt, this.busy)) : null;
+    const r = this.apply(i, a, now); this.tempo = null; return r;
   }
   apply(i, a, now) {
     let r; try { r = this.byId[this.d.game].act(this.d.state, i, a, now); } catch (e) { console.error(e); return fail('這個動作無法處理'); }
@@ -382,6 +391,8 @@ export class Room {
     if (before) this.refreshTaunts(this.byId[d.game].view(before, 0).turn, v.turn, v.order);
     if (!(action?.type === 'trust' && v.window)) d.step = (d.step ?? 0) + 1;
     if (d.memory) try { remember(d.memory, events, by, action); } catch (e) { console.error(e); d.memory = null; }
+    if (d.game === 'bluff') try { watch(this.reads, this.byId.bluff, d.seats, before, d.state, events, this.tempo); } catch (e) { console.error(e); this.reads = freshReads(); }
+    if (action?.type !== 'trust' || !v.window) this.blur = false;
     this.busy = now + this.pace * (events ?? []).reduce((ms, x) => ms + (SHOW_MS[x.type] ?? (['fullhouse', 'quads', 'straightflush'].includes(x.combo?.type) ? SHOW_MS.big : 0)), 0);
     if (d.tally && d.state.hands) try { feed(d.tally, before, d.state, events); } catch (e) { console.error(e); } // 記錄出錯不可影響牌局
     if (v.phase === 'over') { d.phase = 'over'; this.settle(v.result, now); d.members = d.members.filter(m => !m.gone || d.seats.includes(m.pid)); }
