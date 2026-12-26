@@ -196,12 +196,12 @@ try {
     const late = await phone(); await enter(late, names[4], pages.code); await until(async () => /3 人/.test(await h.innerText('[data-testid=members]')), '新朋友進房');
     pages.splice(0, pages.length, h, a, late); await startGame('bigtwo', 'classic'); assert.equal((await Promise.all(pages.map(hand))).flat().length, 52);
   });
-  // 吹牛：有真牌就照實出最多張的那一點，沒有就跳過或硬喊
+  // 吹牛：有真牌就照實出最多張的那一點，沒有就硬喊（吹牛不能跳過）
   const bluffOnce = async (list) => {
     for (const p of list) if (await see(p, 'trust')) await tap(p, 'trust').catch(() => {});
     for (const p of list) if (await p.locator('[data-testid^="claim-"]').count()) {
       const claims = await p.locator('[data-testid^="claim-"]').evaluateAll((e) => e.map((x) => x.dataset.testid.slice(6))), had = await hand(p), best = claims.map((r) => [r, had.filter((c) => c[0] === r)]).sort((x, y) => y[1].length - x[1].length)[0];
-      if (!best) continue; if (!best[1].length && await see(p, 'pass')) { await tap(p, 'pass').catch(() => {}); continue; }
+      if (!best) continue; if (await p.locator('[data-testid=pass]').count()) throw new Error('吹牛不該有跳過按鈕');
       for (const c of best[1].length ? best[1].slice(0, 4) : had.slice(0, 1)) await select(p, c).catch(() => {});
       await tap(p, `claim-${best[0]}`).catch(() => {}); if (await see(p, 'play')) await tap(p, 'play').catch(() => {});
     }

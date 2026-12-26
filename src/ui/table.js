@@ -318,11 +318,10 @@ function paintControls() {
       return [h('p', { class: 'why', role: 'status' }, v.starter === next ? `${name(next)}有梅花 3，領完由${first}先出` : `${name(next)}還沒領，領完由${first}先出`),
         h('div', { class: 'row waiting' }, `等${name(next)}領牌…`)];
     }
-    const pass = h('button', { tid: 'pass', disabled: !mine || !v.canPass || !!v.window, onclick: () => act({ type: 'pass' }) }, v.game === 'bluff' ? '跳過' : '不出');
     if (v.game === 'bigtwo') {
       const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，請選牌' : legalReason(v, sel), as = why ? '' : jokerText(reading(v, sel)?.as);
       return [h('p', { class: 'why', role: 'status' }, why || (as ? `可以出，${as}` : `可以出：${reading(v, sel)?.label ?? ''}`)), h('div', { class: 'row' },
-        h('button', { tid: 'hint', disabled: !mine, onclick: () => { const s = suggest(S.view); app.selected = new Set(s || []); S.hand.setOpen(true); S.hand.refresh(app.selected); paintControls(); if (!s) toast('沒有能出的牌，可以按「不出」'); } }, '提示'), pass,
+        h('button', { tid: 'hint', disabled: !mine, onclick: () => { const s = suggest(S.view); app.selected = new Set(s || []); S.hand.setOpen(true); S.hand.refresh(app.selected); paintControls(); if (!s) toast('沒有能出的牌，可以按「不出」'); } }, '提示'), h('button', { tid: 'pass', disabled: !mine || !v.canPass, onclick: () => act({ type: 'pass' }) }, '不出'),
         h('button', { tid: 'play', class: 'primary', disabled: !!why, onclick: () => act({ type: 'play', cards: [...app.selected] }) }, sel.length ? `出 ${sel.length} 張` : '出牌'))];
     }
     if (v.window) {
@@ -333,7 +332,7 @@ function paintControls() {
     const why = !mine ? '還沒輪到你' : !sel.length ? '輪到你了，選幾張蓋著出' : !app.claim ? '選一個要喊的點數' : `會喊「${sel.length} 張 ${rankText(app.claim)}」`;
     return [h('p', { class: 'why', role: 'status' }, why),
       mine && h('div', { class: `claims${claims.length < 5 ? ' few' : ''}`, role: 'group', 'aria-label': '要喊的點數' }, claims.map(c => h('button', { tid: `claim-${c}`, class: c === app.claim ? 'on' : '', 'aria-pressed': String(c === app.claim), onclick: () => { app.claim = c; paintControls(); } }, rankText(c)))),
-      h('div', { class: 'row' }, pass, h('button', { tid: 'play', class: 'primary', disabled: !mine || !sel.length || !app.claim, onclick: () => act({ type: 'play', cards: [...app.selected], claim: app.claim }) }, '蓋牌出'))];
+      h('div', { class: 'row' }, h('button', { tid: 'play', class: 'primary', disabled: !mine || !sel.length || !app.claim, onclick: () => act({ type: 'play', cards: [...app.selected], claim: app.claim }) }, '蓋牌出'))];
   });
 }
 function paintOver(v, name) {
@@ -379,7 +378,6 @@ export function renderTable(app) {
       words(v, name); v.game === 'bluff' ? bluff(v, p, gone) : bigtwoAll(v, p, gone); quads(drops, reduced() ? 0 : HOLD + 520); medals(v, p);
       if (v.phase === 'playing') v.passed?.forEach((x, i) => { if (x && !p.passed?.[i]) bubble(i, '不出'); });
       if (v.game === 'bigtwo' && p.table && !v.table && !v.swept && v.phase === 'playing') bubble(p.turn, '不出');
-      if (v.game === 'bluff' && p.turn !== v.turn && !p.window && !v.window && v.pile <= p.pile && !v.reveal) bubble(p.turn, '跳過');
       if (v.phase === 'over' && p.phase === 'playing') { clearTimeout(S.overTimer); S.overTimer = setTimeout(() => { if (S) { S.overTimer = null; paintOver(S.view, name); } }, reduced() ? 0 : Math.max(v.reveal ? HOLD + 700 : 1000, (S.callEnd || 0) - performance.now() + 250)); }
     } else { S.hand.refresh(app.selected); words(v, name); }
     paintFoot(); paintTools(); paintControls();

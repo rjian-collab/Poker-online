@@ -238,6 +238,12 @@ test('質疑窗：退出的人一律相信，不必等滿 8 秒', () => {
   const [r, t] = real(3, 'bluff'), i = r.d.state.turn, me = r.d.seats[i], rest = r.d.seats.filter(p => p !== me); r.quitGame(rest[0], t); r.quitGame(rest[1], t);
   assert.ok(r.act(me, bluff.autoAct(r.d.state, i), t).ok); assert.ok(r.d.state.window); assert.equal(r.tick(t + 100), null); assert.ok(r.tick(t + PROXY_MS)); assert.ok(r.tick(t + 2 * PROXY_MS)); assert.equal(r.d.state.window, null);
 });
+test('吹牛斷線超時：代打出牌而不是跳過，舊房間帶 pass=yes 也一樣', () => {
+  const [r, t] = real(3, 'bluff'), first = r.d.state.turn; assert.ok(r.apply(first, bluff.autoAct(r.d.state, first), t).ok); assert.ok(r.tick(t + 60000));
+  r.d.state.rules.pass = r.d.rules.pass = 'yes';
+  const i = r.d.state.turn, pid = r.d.seats[i], n = r.d.state.hands[i].length; assert.equal(r.act(pid, { type: 'pass' }, t + 60000).ok, false);
+  r.disconnect(pid, t + 60000); assert.ok(r.tick(t + 60000 + GRACE_MS + 2000)); assert.equal(r.d.state.hands[i].length, n - 1); assert.equal(r.d.state.lastPlay.player, i);
+});
 test('全員退出就作廢；離開的人也算；房主退出仍是房主', () => {
   const [r, t] = real(3, 'bigtwo'); r.quitGame(1, t); r.quitGame(2, t); assert.equal(r.d.phase, 'playing'); assert.equal(r.d.hostId, 1); assert.ok(r.lobbyFor(1, t).nudgeIn >= 0); r.quitGame(3, t);
   assert.equal(r.d.phase, 'lobby'); assert.match(r.lobbyFor(2, t).notice, /作廢/); assert.equal(r.viewFor(1, t), null); assert.ok(r.start(1, t).ok); assert.ok(r.d.members.every(m => !m.quit));

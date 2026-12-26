@@ -20,12 +20,12 @@ function claims(S) {
   if (S.seq === 'up') return [at(1)];
   return [...new Set(S.seq === 'adjacent' ? [at(-1), at(1)] : [at(-1), ...(ok.includes(S.claim) ? [S.claim] : []), at(1)])];
 }
-const mayPass = (S, p) => S.leader !== p && (S.seq === 'same' || S.passOk);
+const mayPass = () => false; // 吹牛不能跳過
 
 function fromView(v) {
   const r = v.rules, n = v.counts.length, gone = new Uint8Array(13), m = v.memory;
   for (const [k, x] of Object.entries(v.gone ?? {})) gone[RANKS.indexOf(k)] = x;
-  const S = { n, me: v.me, hand: v.hand, seq: r.sequence, passOk: r.pass === 'yes', anyone: r.challenger === 'any', light: r.penalty === 'light', flip: r.lastCard === 'flip', ranked: r.finish === 'last', decks: v.decks, jokers: r.jokers === 'wild' ? 2 : 0,
+  const S = { n, me: v.me, hand: v.hand, seq: r.sequence, anyone: r.challenger === 'any', light: r.penalty === 'light', flip: r.lastCard === 'flip', ranked: r.finish === 'last', decks: v.decks, jokers: r.jokers === 'wild' ? 2 : 0,
     maxPlay: v.maxPlay, cnt: [...v.counts], out: v.counts.map((_, i) => !!v.order?.includes(i)), rank: v.order?.length ?? 0, h: v.counts.map((_, i) => (i === v.me ? count(v.hand) : null)), gone, hidden: v.discard - sum(gone), pileN: v.pile,
     habit: v.counts.map((_, i) => { const [a, b] = m?.stats?.[i] ?? [0, 0]; return Math.min(8, Math.max(0.4, (a + 1) / (b + 1))); }), turns: m?.turns ?? 0,
     claim: v.lastPlay ? RANKS.indexOf(v.lastPlay.claim) : r.sequence === 'up' && m?.claim ? RANKS.indexOf(m.claim) : -1, turn: v.turn, leader: v.canPass || v.turn !== v.me ? -1 : v.me, last: null, pile: null };
@@ -44,7 +44,7 @@ function lieChance(S, p, extra = 0) {
     const real = Math.exp(choose(A, k) - choose(U, k)); return Math.min(0.97, 1 - Math.min(1, real * (S.seq === 'same' && first ? 13 * 3 : 6)) * 0.75);
   }
   const none = pmf(0, U, A, had), exact = pmf(k, U, A, had); let more = 0; for (let x = k + 1; x <= Math.min(A, k + 3); x++) more += pmf(x, U, A, had);
-  const free = S.seq === 'same' && first, will = (free ? 0.1 : S.seq === 'same' || S.passOk ? 0.42 : 1) * habit;
+  const free = S.seq === 'same' && first, will = (free ? 0.1 : 1) * habit;
   const honest = free ? 0.5 : exact + more * 0.25, lie = (free ? 1 : none + (1 - none) * 0.12) * will * LIE_SIZE[k];
   return lie / (lie + honest + 1e-9);
 }

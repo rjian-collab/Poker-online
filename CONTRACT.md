@@ -69,12 +69,12 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 
 ### 吹牛
 - 2–8 人，牌盡量平均發完。≥5 人（自動）用兩副牌，或由規則決定。
-- 動作：`{type:'play', cards:[id], claim:'7'}`、`{type:'pass'}`、`{type:'challenge'}`、`{type:'trust'}`（不質疑）
+- 動作：`{type:'play', cards:[id], claim:'7'}`、`{type:'challenge'}`、`{type:'trust'}`（不質疑）
 - 流程：出牌後進入質疑窗（state.window = {player, count, claim, until, trusted:[...]}）。所有可質疑者都 trust 或時間到就結束。先到先得。
 - 宣稱張數 = 實際張數（overplay 不做）。
 - 規則項目（至少）：
-  - sequence：同點跟到底（中式吹牛：領出者喊點數，後面都跟同點，可 pass，全部 pass 則清牌堆並由最後出牌者換新點數）／依序遞增 A→K（英美 BS）／相鄰點數（上或下一級）／上下或同點
-  - pass：可否跳過（同點模式一律可，其他模式由此決定；預設不可）
+  - sequence：同點跟到底（中式吹牛：領出者喊點數，後面都跟同點；有人質疑翻牌收牌後才換新點數）／依序遞增 A→K（英美 BS）／相鄰點數（上或下一級）／上下或同點
+  - 沒有「跳過」：輪到就只能出牌，任何玩法都一樣。舊房間或舊規則值帶的 `pass` 一律忽略，送 `{type:'pass'}` 會被拒絕；超時、斷線、退出、代打一律出一張牌
   - challenger：任何人／只有下家
   - penalty：輸家收整疊／輸家收整疊外加（抓錯者只收整疊）類的合理變體，至少兩種，且要簡單清楚
   - jokers：不用／2 張萬用（算任何點數，不算說謊）
@@ -82,7 +82,7 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
   - maxCards：每次最多 4 張／不限（兩副牌時上限 8）
   - lastCard：最後一手可被質疑、過關才贏／最後一手出完自動翻牌
   - window：5 秒／8 秒／15 秒
-- view 另有：`pile:n`、`lastPlay:{player,count,claim}|null`、`window`、`canChallenge`、`canPass`、`allowedClaims:[...]`、`reveal:{player,cards,claim,honest,challenger,loser}|null`（質疑後公開那幾張，保留到下一手）
+- view 另有：`pile:n`、`lastPlay:{player,count,claim}|null`、`window`、`canChallenge`、`allowedClaims:[...]`、`reveal:{player,cards,claim,honest,challenger,loser}|null`（質疑後公開那幾張，保留到下一手）
 - 質疑後誰先出：說謊被抓→質疑者先；誠實→出牌者（若已出完則他勝）先。
 - 計分：第一名贏，其他人扣剩餘張數。
 - presets：中式吹牛（同點）、英美 BS（遞增）、相鄰點數
@@ -191,14 +191,14 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 - last：出完的人排入 `state.order`，其他人繼續，剩一人有牌就結束，那人是末名。第 k 名得「人數 + 1 − 2k」分。`result.order` 是完整名次，winner 是第一名。
 - 大老二補牌：發牌後補牌不進手牌，放在 `state.pending:[{player,card,for:'3C'|'3D'}]`，`state.starter` 是梅花 3 持有者；領完前 `turn` 是第一個待領的人，出牌／不出一律拒絕。動作 `{type:'claim'}` 只有待領的人能做、不看順序，領走自己的全部補牌；事件 `{type:'claim',player,count,text}`。view 給 `refill:[{player,for}]`（絕不含牌面）、`starter`、`fresh`（自己剛領到、還沒出過牌時）。房間：電腦照思考流程領；真人超過 `CLAIM_MS`（15 秒）、斷線過寬限或退出就自動領。
 - 大老二：有人出完就直接清桌，下一位還在玩的人自由領出（不用壓那一手），`view.swept` 帶那一手給畫面演出。
-- 吹牛：最後一手過關才算出完。出完者不能質疑，不算進全員相信、全員跳過與下家。
+- 吹牛：最後一手過關才算出完。出完者不能質疑，不算進全員相信與下家。
 - `view.order`：已出完的座位，依名次。事件 `{type:'finish', player, rank, text}`。
 - 投票第 3 輪 `kind:'finish'`，入座 3 人以上才問；2 人局一律 first。再來一局沿用。vote 帶 `final`，表示這輪結束後就發牌。lobby 帶 `finish`。
 
 ## 吹牛：湊齊四張要丟掉（固定規則）
 - 發完牌後（從先出的人開始）與每次收牌後，手上每滿 4 張同點數真牌就公開丟出遊戲，進 `state.discard`。鬼牌不能湊。
 - 事件 `{type:'quad', player, rank, cards, text}`；`view.gone:{點數:已丟張數}`。發牌時的事件放在 `view.notices`，第一手出牌後清空。
-- 整個點數都湊齊丟光後不能再喊，遞增與相鄰會跳到下一個還在的點數。所有點數都丟光（只剩鬼牌）時不限制，避免卡住。因「大家都跳過」而移出的牌是蓋著的，不算進 gone。
+- 整個點數都湊齊丟光後不能再喊，遞增與相鄰會跳到下一個還在的點數。所有點數都丟光（只剩鬼牌）時不限制，避免卡住。
 - 丟到沒有手牌就算出完，照 finish 處理。
 
 ## 退出這局、不退房

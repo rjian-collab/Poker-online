@@ -11,13 +11,10 @@ const o = (value, label, help) => ({ value, label, help });
 const rules = [
   finishRule,
   { key: 'sequence', label: '喊點數的方式', help: '每次出牌要喊「這幾張是幾點」，這裡決定能喊什麼。', default: 'same', options: [
-    o('same', '同點跟到底', '第一個人喊點數，後面都要喊同一點。大家都跳過時，桌上的牌移出遊戲，由最後出牌的人重新喊。'),
+    o('same', '同點跟到底', '第一個人喊點數，後面都要喊同一點。不能跳過；有人喊「抓！」翻牌收牌後，才重新喊點數。'),
     o('up', '依序往上', '從 A 開始，下一手喊 2、再下一手喊 3……K 之後回到 A。質疑後也接著往下喊。'),
     o('adjacent', '上下一級', '只能喊比上一手大一級或小一級的點數，A 和 K 相連。質疑後可重新任選。'),
     o('near', '上下一級或同點', '可以喊和上一手相同，或差一級的點數，A 和 K 相連。質疑後可重新任選。') ] },
-  { key: 'pass', label: '可以跳過嗎', help: '輪到你時能不能不出牌。帶頭出牌的人一定要出。', default: 'no', showIf: (r) => r.sequence !== 'same', options: [
-    o('no', '不可跳過', '輪到就一定要出牌，沒有就只能吹牛。'),
-    o('yes', '可以跳過', '不想出可以跳過。轉一圈都沒人出，最後出牌的人必須接著出，桌上的牌不清掉。') ] },
   { key: 'challenger', label: '誰可以質疑', help: '有人出牌後，誰能喊「抓！」。', default: 'any', options: [
     o('any', '任何人', '除了出牌的人，誰都能抓，先喊的算。'),
     o('next', '只有下家', '只有下一位玩家可以抓。') ] },
@@ -42,6 +39,7 @@ const defaults = Object.fromEntries(rules.map((r) => [r.key, r.default]));
 const fixedRules = [
   '4 人以下用一副牌，5 人以上用兩副，全部發完。',
   '每次出 1 到 4 張。張數一定要說真的，點數可以說謊。',
+  '輪到你就一定要出牌，不能跳過。',
   '出牌後有 8 秒可以質疑。除了出牌的人，誰都能喊「抓！」，先喊的算。',
   '說謊被抓，或是抓錯人，都要收走桌上全部的牌。',
   '最後一手也可以被質疑，沒被抓到說謊才算出完。',
@@ -53,7 +51,7 @@ const fixedRules = [
 ];
 const mode = (id, label, help, extra) => ({ id, label, help, rules: { ...defaults, ...extra } });
 const modes = [
-  mode('classic', '經典吹牛', '第一個人喊點數，大家都跟著喊同一點'),
+  mode('classic', '經典吹牛', '大家跟著喊同一點，不能跳過，靠「抓！」清牌'),
   mode('sequence', '依序喊牌', '從 A 開始，2、3……輪流往上喊', { sequence: 'up' }),
   mode('joker', '鬼牌吹牛', '跟經典一樣，多 2 張鬼牌當任何點數', { jokers: 'wild' }),
 ];
@@ -62,8 +60,6 @@ const jokerRules = ['整場共 2 張鬼牌，可以當任何點數，不算說�
 const next = nextIn; // 跳過已經出完的人
 const eligible = (s, p) => !!s.window && Number.isInteger(p) && p >= 0 && p < s.hands.length && p !== s.window.player && !isOut(s, p)
   && (s.rules.challenger === 'any' || p === next(s, s.window.player));
-const mayPass = (s, p) => s.phase === 'playing' && !s.window && s.turn === p && s.leader !== p
-  && (s.rules.sequence === 'same' || s.rules.pass === 'yes');
 const maxPlay = (s) => (s.rules.maxCards === '4' ? 4 : 4 * s.decks);
 
 // 湊齊丟光的點數不能再喊。全部丟光時大家手上只剩鬼牌，怎麼喊都是真的，就不限制，免得卡住
@@ -125,6 +121,7 @@ function resolve(s, challenger, events) {
   const honest = cards.every((c) => fits(c, claim));
   const loser = honest ? challenger : player;
   s.window = null;
+  if (challenger === null && !honest) s.flops = (s.flops ?? 0) + 1;
   s.reveal = { player, cards: [...cards], claim, honest, challenger, loser };
   events.push({ type: 'reveal', ...s.reveal, cards: [...cards],
     text: honest ? `翻牌：{p${player}} 說的是真的！` : `翻牌：{p${player}} 吹牛被抓到！` });
@@ -193,25 +190,10 @@ export default {
       }
       return { ok: true, state: s, events };
     }
-    if (type !== 'play' && type !== 'pass') return fail('不認得的動作');
+    if (type === 'pass') return fail('吹牛不能跳過，輪到就要出牌');
+    if (type !== 'play') return fail('不認得的動作');
     if (s.window) return fail('請等質疑時間結束');
     if (s.turn !== p) return fail('還沒輪到你');
-    if (type === 'pass') {
-      if (!mayPass(s, p)) return fail(s.leader === p ? '輪到你帶頭，一定要出牌' : '這局不能跳過');
-      events.push({ type: 'pass', player: p, text: `{p${p}} 跳過` });
-      s.turn = next(s, p);
-      // 轉回最後出牌的人；他已經出完時，經過他的位子就算轉完一圈，由下一位領出
-      const n = s.hands.length, gap = (i) => (i - p + n) % n || n;
-      if (gap(s.leader) <= gap(s.turn)) {
-        if (s.rules.sequence === 'same') {
-          s.discard.push(...s.pile.splice(0));
-          s.lastPlay = null;
-          lead(s, s.turn);
-          events.push({ type: 'clear', player: s.turn, text: `大家都跳過，桌上的牌移出遊戲，{p${s.turn}} 重新喊點數` });
-        } else s.leader = s.turn;
-      }
-      return { ok: true, state: s, events };
-    }
     const { cards, claim } = action;
     if (!Array.isArray(cards) || !cards.length) return fail('請先選牌');
     if (cards.length > maxPlay(s)) return fail(`一次最多出 ${maxPlay(s)} 張`);
@@ -248,7 +230,7 @@ export default {
       rules: s.rules, decks: s.decks, pile: s.pile.length, discard: s.discard.length, maxPlay: maxPlay(s),
       lastPlay: lp && { player: lp.player, count: lp.cards.length, claim: lp.claim },
       window: s.window, canChallenge: eligible(s, me) && !s.window.trusted.includes(me),
-      canPass: mayPass(s, me), order: s.order ?? [], gone: s.gone ?? {}, notices: s.notices ?? [], allowedClaims: mine ? claims(s) : [], reveal: s.reveal };
+      order: s.order ?? [], gone: s.gone ?? {}, notices: s.notices ?? [], allowedClaims: mine ? claims(s) : [], reveal: s.reveal };
     if (s.result) v.result = s.result;
     return structuredClone(v);
   },
@@ -258,12 +240,12 @@ export default {
     if (s.phase !== 'playing') return null;
     if (s.window) return eligible(s, p) ? { type: 'trust' } : null;
     if (s.turn !== p) return null;
-    // 「牌堆不清＋最後一手自動翻牌」時若大家一直跳過，會反覆收回同一疊牌，所以改為出牌
-    if (mayPass(s, p) && (s.rules.sequence === 'same' || s.rules.lastCard !== 'flip')) return { type: 'pass' };
     const hand = s.hands[p];
     const allowed = claims(s);
-    const card = hand.find((c) => !isJoker(c) && allowed.includes(rankOf(c))) ?? hand.find(isJoker) ?? hand[0];
-    const claim = allowed.find((r) => rankOf(card) === r) ?? allowed[0];
+    // 全員代打又自動翻牌時，照固定規律出會原地循環：翻牌被抓過很多次，就打散著挑牌和喊法
+    const k = s.flops ?? 0, mix = Math.imul(k, 2654435761) >>> 0, stuck = k > 3;
+    const card = (!stuck && (hand.find((c) => !isJoker(c) && allowed.includes(rankOf(c))) ?? hand.find(isJoker))) || hand[stuck ? (mix >>> 8) % hand.length : 0];
+    const claim = allowed.find((r) => rankOf(card) === r) ?? allowed[stuck ? (mix >>> 24) % allowed.length : 0];
     return { type: 'play', cards: [card], claim };
   },
 };

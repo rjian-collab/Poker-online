@@ -20,14 +20,14 @@ test('規則資料完整，modes 的值都合法', () => {
   assert.deepEqual(E.modes.map((m) => [m.id, m.rules.sequence, m.rules.jokers]), [['classic', 'same', 'none'], ['sequence', 'up', 'none'], ['joker', 'same', 'wild']]);
   for (const p of variants) for (const r of E.rules) assert.ok(r.options.some((x) => x.value === p.rules[r.key]));
 });
-test('同點：跟同點、pass 清牌堆、領出者不可 pass', () => {
+test('同點：跟同點、不能跳過，翻牌收牌後才重新喊點數', () => {
   let s = mk(H());
   no(s, 0, P); no(s, 1, play('3', '3D'));
   s = settle(ok(s, 0, play('3', '3C')));
-  no(s, 1, play('4', '4D'));
-  s = ok(ok(s, 1, P), 2, P);
-  assert.deepEqual([s.turn, s.pile, s.discard, s.claim], [0, [], ['3C'], null]);
-  no(s, 0, P); ok(s, 0, play('9', '4C'));
+  no(s, 1, play('4', '4D')); no(s, 1, P);
+  s = settle(ok(s, 1, play('3', '3D'))); s = settle(ok(s, 2, play('3', '3H')));
+  assert.deepEqual([s.turn, s.claim, s.pile.length], [0, '3', 3]); no(s, 0, P); // 轉一圈回來還是同一點
+  s = ok(ok(s, 0, play('3', '4C')), 1, C); assert.deepEqual([s.claim, s.pile, E.view(s, s.turn).allowedClaims.length], [null, [], 13]);
 });
 test('遞增、相鄰、上下或同點', () => {
   let s = mk(H(), { sequence: 'up' });
@@ -39,11 +39,14 @@ test('遞增、相鄰、上下或同點', () => {
   assert.deepEqual(E.view(mk(H(), { sequence: 'near' }, { claim: '7' }), 0).allowedClaims, ['6', '7', '8']);
   no(mk(H(), { sequence: 'adjacent' }, { claim: '7' }), 0, play('7', '3C'));
 });
-test('其他模式的 pass 由規則決定，且不清牌堆', () => {
-  no(settle(ok(mk(H(), { sequence: 'up' }), 0, play('A', '3C'))), 1, P);
-  let s = settle(ok(mk(H(), { sequence: 'up', pass: 'yes' }), 0, play('A', '3C')));
-  s = ok(ok(s, 1, P), 2, P);
-  assert.equal(s.pile.length, 1); no(s, 0, P); ok(s, 0, play('2', '4C'));
+test('任何玩法都不能跳過，舊規則值 pass=yes 一律忽略', () => {
+  assert.ok(!E.rules.some((r) => r.key === 'pass'));
+  for (const sequence of ['same', 'up', 'adjacent', 'near']) {
+    assert.equal(E.create({ playerCount: 3, rules: { ...base, sequence, pass: 'yes' } }).rules.pass, undefined);
+    const s = settle(ok(mk(H(), { sequence }), 0, play('A', '3C')));
+    // 改版前存下的牌局，state.rules 還帶著 pass=yes
+    for (const x of [s, { ...s, rules: { ...s.rules, pass: 'yes' } }]) { no(x, 1, P); assert.ok(!E.view(x, 1).canPass); assert.equal(E.autoAct(x, 1).type, 'play'); ok(x, 1, E.autoAct(x, 1)); }
+  }
 });
 test('質疑資格', () => {
   const a = ok(mk(H()), 0, play('3', '3C'));
@@ -137,7 +140,6 @@ function strategy(s, p, rnd) {
   }
   const best = v.allowedClaims.map((r) => [r, v.hand.filter((c) => rankOf(c) === r)]).sort((a, b) => b[1].length - a[1].length)[0];
   if (best[1].length) return play(best[0], ...best[1].slice(0, v.maxPlay));
-  if (v.canPass && rnd() < 0.7) return P;
   return play(best[0], v.hand[Math.floor(rnd() * v.hand.length)]);
 }
 function run(n, rules, seed, auto) {
@@ -165,10 +167,9 @@ function run(n, rules, seed, auto) {
 }
 for (const p of variants) for (const n of [2, 3, 4, 5, 6, 7, 8])
   test(`模擬 ${p.label} ${n} 人 60 局`, () => { for (let i = 0; i < 60; i++) run(n, p.rules, i * 97 + n, false); });
-// 不含「自動翻牌＋非同點」：沒有玩法用到，全員都是不質疑的代打時可能原地打轉
-test('全員 autoAct：所有喊法、pass 組合都會結束', () => {
-  for (const sequence of ['same', 'up', 'adjacent', 'near']) for (const pass of ['no', 'yes']) for (const lastCard of sequence === 'same' ? ['challenge', 'flip'] : ['challenge'])
-    for (const n of [2, 3, 5, 8]) for (const jokers of ['none', 'wild']) run(n, { ...base, sequence, pass, lastCard, jokers }, n, true);
+test('全員 autoAct：所有喊法、最後一手規則都會結束', () => {
+  for (const sequence of ['same', 'up', 'adjacent', 'near']) for (const lastCard of ['challenge', 'flip'])
+    for (const n of [2, 3, 4, 5, 6, 7, 8]) for (const jokers of ['none', 'wild']) for (const decks of ['auto', '1', '2']) for (let k = 0; k < 5; k++) run(n, { ...base, sequence, lastCard, jokers, decks }, k * 31 + n, true);
 });
 test('出牌事件只帶喊的內容，看不出真假', () => {
   const ev = (cards) => E.act(mk([['TC', 'TD', '4C', '5C'], ['3D']]), 0, play('T', ...cards), 0).events[0];
@@ -190,17 +191,11 @@ test('last：出完者不能質疑、不算進全員相信與下家', () => {
   assert.equal(ok(ok(s, 2, T), 3, T).window, null);
   s = mk([['3C', '4C'], ['5D'], ['6H', '7H'], ['8S', '9S']], { ...L, challenger: 'next' }, { order: [1], hands: [['3C', '4C'], [], ['6H', '7H'], ['8S', '9S']] }); s = ok(s, 0, play('3', '3C')); assert.equal(s.turn, 2); no(s, 1, C); no(s, 3, C); ok(s, 2, C); assert.equal(ok(s, 2, T).window, null);
 });
-test('last 同點：出完後大家都跳過，清牌堆並由下一位領出', () => {
-  let s = settle(ok(mk(Q(), L), 0, play('3', '3C'))); s = ok(ok(s, 1, P), 2, P); assert.equal(s.pile.length, 1); s = ok(s, 3, P);
-  assert.deepEqual([s.turn, s.leader, s.pile, s.discard, s.claim], [1, 1, [], ['3C'], null]); no(s, 1, P); ok(s, 1, play('5', '5D'));
-  // 有人接著跟：換他是最後出牌的人
-  let t = settle(ok(mk(Q(), L), 0, play('3', '3C'))); t = settle(ok(ok(t, 1, P), 2, play('3', '6H'))); t = ok(ok(t, 3, P), 1, P); assert.deepEqual([t.turn, t.claim], [2, null]);
-});
-test('last 遞增與相鄰：點數延續；可跳過時轉完一圈由下一位一定要出', () => {
+test('last 同點、遞增與相鄰：出完後點數延續，下家一定要出', () => {
+  const x = settle(ok(mk(Q(), L), 0, play('3', '3C'))); assert.deepEqual([x.order, x.turn, x.claim], [[0], 1, '3']); no(x, 1, P); ok(x, 1, play('3', '4D'));
   const s = settle(ok(mk(Q(), { ...L, sequence: 'up' }), 0, play('A', '3C'))); assert.deepEqual([s.order, s.turn, E.view(s, 1).allowedClaims], [[0], 1, ['2']]); no(s, 1, P);
   assert.deepEqual(E.view(ok(ok(mk(Q(), { ...L, sequence: 'up' }, { claim: '2' }), 0, play('3', '3C')), 2, C), 1).allowedClaims, ['4']); // 抓錯後也接著喊
   assert.deepEqual(E.view(settle(ok(mk(Q(), { ...L, sequence: 'adjacent' }, { claim: '4' }), 0, play('3', '3C'))), 1).allowedClaims, ['2', '4']);
-  let t = settle(ok(mk(Q(), { ...L, sequence: 'up', pass: 'yes' }), 0, play('A', '3C'))); t = ok(ok(ok(t, 1, P), 2, P), 3, P); assert.deepEqual([t.turn, t.pile.length], [1, 1]); no(t, 1, P); ok(t, 1, play('2', '4D'));
 });
 test('last：自動翻牌、鬼牌、剩一人結束', () => {
   const f = { ...L, lastCard: 'flip' }; let s = ok(mk(Q(), f), 0, play('3', '3C')); assert.deepEqual([s.order, s.phase, s.turn, s.window], [[0], 'playing', 1, null]);
@@ -208,9 +203,9 @@ test('last：自動翻牌、鬼牌、剩一人結束', () => {
   s = ok(mk([['X1'], ['4D'], ['6H']], f), 0, play('K', 'X1')); assert.deepEqual(s.order, [0]);
   const r = ok(s, 1, play('4', '4D')); assert.deepEqual([r.phase, r.result.order, r.result.winner, r.result.delta], ['over', [0, 1, 2], 0, [2, 0, -2]]); assert.equal(r.result.hands[2].length, 1);
 });
-for (const m of [...variants, { label: '上下或同點，可跳過', rules: { ...base, sequence: 'near', pass: 'yes', lastCard: 'flip' } }, { label: '下家抓，輕罰', rules: { ...base, challenger: 'next', penalty: 'light' } }]) for (const n of [3, 4, 5, 6, 7, 8])
+for (const m of [...variants, { label: '上下或同點，自動翻牌', rules: { ...base, sequence: 'near', lastCard: 'flip' } }, { label: '下家抓，輕罰', rules: { ...base, challenger: 'next', penalty: 'light' } }]) for (const n of [3, 4, 5, 6, 7, 8])
   test(`模擬 last ${m.label} ${n} 人 60 局`, () => { for (let i = 0; i < 60; i++) run(n, { ...m.rules, ...L }, i * 97 + n, false); });
-test('last 全員 autoAct 都會結束', () => { for (const sequence of ['same', 'up', 'adjacent', 'near']) for (const pass of ['no', 'yes']) for (const lastCard of sequence === 'same' ? ['challenge', 'flip'] : ['challenge']) for (const n of [3, 5, 8]) run(n, { ...base, sequence, pass, lastCard, jokers: 'wild', ...L }, n, true); });
+test('last 全員 autoAct 都會結束', () => { for (const sequence of ['same', 'up', 'adjacent', 'near']) for (const lastCard of ['challenge', 'flip']) for (const n of [3, 4, 5, 6, 7, 8]) for (const jokers of ['none', 'wild']) for (let k = 0; k < 5; k++) run(n, { ...base, sequence, lastCard, jokers, ...L }, k * 31 + n, true); });
 
 // ---- 湊齊四張要丟掉 ----
 const deckOf = (n, seats, jokers = 'none') => { // 指定每人手牌（其餘亂補），直接驗證發牌後的檢查
@@ -239,7 +234,7 @@ test('兩副牌：4 張丟 4、5 張剩 1、7 張剩 3、8 張全丟；鬼牌不
   }
   assert.deepEqual(take(['5S', 'X1', 'X2'], ['7C', '7D', '7H'], { jokers: 'wild' }).gone, {});
 });
-test('點數丟光後不能再喊：各模式自動跳過', () => {
+test('點數丟光後不能再喊：各模式自動略過那個點數', () => {
   const v = (rules, x) => E.view(mk(H(), rules, x), 0).allowedClaims, g = { 5: 4, 6: 4 };
   assert.deepEqual(v({ sequence: 'up' }, { claim: '4', gone: g }), ['7']); assert.deepEqual(v({ sequence: 'up' }, { gone: { A: 4 } }), ['2']); assert.deepEqual(v({ sequence: 'up' }, { claim: 'K', gone: { A: 4 } }), ['2']);
   assert.deepEqual(v({ sequence: 'adjacent' }, { claim: '4', gone: g }), ['3', '7']); assert.deepEqual(v({ sequence: 'near' }, { claim: '5', gone: g }), ['4', '7']);
