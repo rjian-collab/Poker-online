@@ -180,7 +180,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
   2 三條、小順、兩對：藍綠，帶掃光，0.9 秒
   3 順、同花：金色，牌依序點亮、光帶，1.1 秒
   4 胡：紫紅，牌撞擊合體、桌面震一下，1.3 秒
-  5 鐵支：專屬動畫（`src/ui/forge.js`），淡壓暗、叫牌字停在畫面中央，2.4 秒
+  5 鐵支：專屬動畫（`src/ui/forge.js`），淡壓暗、叫牌字停在畫面中央，2.4 秒；叫牌大字與狀聲詞用獨立小字型 `public/fonts/forge.woff2`（`tools/forge-font.py` 產生，附 OFL）
   6 同花順：流動彩光、慢速特寫、粒子，2 秒
 - 特效不可擋住操作：pointer-events:none，下一手出來立刻讓位；閃爍頻率每秒不超過 3 次；prefers-reduced-motion 時只顯示靜態字幕。
 

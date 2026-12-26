@@ -10,6 +10,7 @@ export const forgeTime = END / SPEED; // 2.4 秒
 const WORDS = [['カン！', '', 22, 196, 54, 560, 320], ['カン！', '', 186, 212, 58, 880, 320], ['ガキン！', '', 62, 352, 68, 1220, 340], ['ジュウウ', 'cool', 28, 168, 46, 1540, 560], ['キィン', 'cool', 196, 236, 46, 1740, 460]];
 const T = (x, y, s = 1, r = 0) => `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`;
 const rnd = (a, b) => a + (b - a) * Math.random();
+document.fonts?.load("900 50px 'Forge Mincho'", '鐵支').catch(() => {}); // 開桌時就先載好，第一次鐵支不會閃一下別的字
 
 /** ids：四張同點在前、第五張在最後。回傳提早收掉用的函式。 */
 export function forge(layer, { who, face, text, ids, delay = 0 }) {
