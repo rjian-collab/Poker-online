@@ -7,6 +7,7 @@ import { openPractice } from './practice.js';
 import { avatar } from './avatars.js';
 import { tinyFace } from './photo.js';
 import { callout, comboTier } from './callout.js';
+import { forge, forgeTime } from './forge.js';
 import { showCurrent } from './rules.js';
 import { createTaunt } from './taunt.js';
 import { cardOf, playIntro, profiles, winnerCard } from '../career.js';
@@ -131,7 +132,17 @@ function bigtwo(v, p, gone) {
   const t = v.table, seq = c => { const r = 'A23456789TJQK'.indexOf(rankOf(t.as?.[c] ?? c)); return !r && t.combo?.key?.endsWith('–A') ? 13 : r; };
   const ids = /straight/.test(t.combo?.type) ? [...t.cards].sort((x, y) => seq(x) - seq(y)) : t.cards;
   S.cur = { key: b, els: throwCards(v.table.player, ids, gone, { where: 'cur', key: b, still: !p || a === b }) };
-  const c = v.table.combo; if (p && c) shout(v.table.player, comboTier(c.type), '使用了', `${c.key ?? ''} ${c.label}`.trim(), S.cur.els, ids);
+  const c = v.table.combo; if (!p || !c) return;
+  const text = `${c.key ?? ''} ${c.label}`.trim();
+  if (c.type === 'quads' && !reduced() && !lite()) return quadsFx(t, c.key, text);
+  shout(v.table.player, comboTier(c.type), '使用了', text, S.cur.els, ids);
+}
+/** 鐵支有自己的動畫，取代一般字幕。鬼牌照它代替的牌算點數。 */
+function quadsFx(t, rank, text) {
+  clearSwept(); S.call?.();
+  const i = t.player, odd = id => +(rankText(rankOf(t.as?.[id] ?? id)) !== rank), delay = 300; // 讓牌先飛到桌上
+  S.callEnd = performance.now() + delay + forgeTime;
+  S.call = forge(S.el.layer, { who: S.app.seatName(i), face: tinyFace(player(i)), text, ids: [...t.cards].sort((a, b) => odd(a) - odd(b)), delay });
 }
 /** 出牌字幕：下一手出來時，前一個立刻讓位。 */
 function shout(i, tier, verb, text, els, ids) {
@@ -170,7 +181,8 @@ function clearSwept() { clearTimeout(S.sweptTimer); S.sweptTimer = null; }
 function bigtwoAll(v, p, gone) {
   if (!v.swept || v.table || !p) return bigtwo(v, p, gone);
   bigtwo({ ...v, table: v.swept }, p, gone);
-  S.sweptTimer = setTimeout(() => { S.sweptTimer = null; if (S && !S.view.table) bigtwo(S.view, S.view); }, reduced() ? 0 : 1200);
+  const hold = v.swept.combo?.type === 'quads' && !lite() ? 2400 : 1200; // 鐵支動畫演完才收桌
+  S.sweptTimer = setTimeout(() => { S.sweptTimer = null; if (S && !S.view.table) bigtwo(S.view, S.view); }, reduced() ? 0 : hold);
 }
 function bluff(v, p, gone) {
   const size = () => S.pile.reduce((n, g) => n + g.els.length, 0), news = v.reveal && JSON.stringify(v.reveal) !== JSON.stringify(p?.reveal) && p;
