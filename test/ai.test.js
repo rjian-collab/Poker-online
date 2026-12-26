@@ -49,6 +49,16 @@ test('一定是假的就抓，一手能出完就出完', () => {
   for (const l of ['normal', 'hard']) for (let k = 0; k < 5; k++) assert.equal(decide(v, l, seeded(k)).type, 'challenge');
   const s = bigtwo.create({ playerCount: 2, rng: seeded(1) }); Object.assign(s, { hands: [['9C', '9D', '9H', '4S', '4D'], ['KD', '2S']], turn: 0, mustInclude: null }); assert.equal(decide(bigtwo.view(s, 0), 'hard', seeded(1)).cards.length, 5);
 });
+test('電腦：有一條龍就出（各難度、跟牌時也是），桌上是龍就不出，怪物不拿去壓 2', () => {
+  const dragon = '3D 4C 5H 6S 7C 8D 9H TS JC QD KH AS 2C'.split(' ');
+  const s = bigtwo.create({ playerCount: 2, rng: seeded(1) });
+  Object.assign(s, { hands: [[...dragon, '3S', '4S'], ['2S', '2H', '9C', 'KD']], turn: 0, mustInclude: null, table: { player: 1, cards: ['2D'], combo: {} } });
+  for (const l of levels) assert.equal(decide(bigtwo.view(s, 0), l, seeded(1), 5).cards.length, 13, l);
+  Object.assign(s, { hands: [['5C', '5D', '5H', '5S', '9C', '3S'], ['KD', '2H']], table: { player: 1, cards: ['2D'], combo: {} } });
+  for (const l of levels) for (let k = 0; k < 10; k++) assert.equal(decide(bigtwo.view(s, 0), l, seeded(k), 5).type, 'pass', l);
+  Object.assign(s, { table: { player: 1, cards: dragon, combo: {} } });
+  for (const l of levels) assert.equal(decide(bigtwo.view(s, 0), l, seeded(1), 5).type, 'pass', l);
+});
 // 完整的強度數據用 node test/arena.mjs 400 量；這裡只確認順序沒有顛倒
 // 吹牛經典玩法 4 人時，困難和普通實力相當（600 局約 46–50%），所以那一格改比簡單
 test('強度：普通贏簡單，困難贏普通', () => {

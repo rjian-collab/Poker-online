@@ -30,6 +30,12 @@ export function cleanAction(a) {
   if (!a.cards.every(c => typeof c === 'string' && /^([A23456789TJQK][CDHS]|X[12])(#\d)?$/.test(c))) return null;
   if (new Set(a.cards).size !== a.cards.length) return null;
   const out = { type: 'play', cards: [...a.cards] };
+  if (a.as !== undefined && a.as !== null) { // 大老二指定鬼牌代表的牌；合不合規則由引擎決定
+    if (typeof a.as !== 'object' || Array.isArray(a.as)) return null;
+    const list = Object.entries(a.as);
+    if (list.length > 2 || !list.every(([k, v]) => out.cards.includes(k) && /^X[12]$/.test(k) && typeof v === 'string' && /^[A23456789TJQK][CDHS]$/.test(v))) return null;
+    if (list.length) out.as = Object.fromEntries(list);
+  }
   if (a.claim !== undefined) {
     if (typeof a.claim !== 'string' || !/^[A23456789TJQK]$/.test(a.claim)) return null;
     out.claim = a.claim;
@@ -393,7 +399,7 @@ export class Room {
     if (d.memory) try { remember(d.memory, events, by, action); } catch (e) { console.error(e); d.memory = null; }
     if (d.game === 'bluff') try { watch(this.reads, this.byId.bluff, d.seats, before, d.state, events, this.tempo); } catch (e) { console.error(e); this.reads = freshReads(); }
     if (action?.type !== 'trust' || !v.window) this.blur = false;
-    this.busy = now + this.pace * (events ?? []).reduce((ms, x) => ms + (SHOW_MS[x.type] ?? (['fullhouse', 'quads', 'straightflush'].includes(x.combo?.type) ? SHOW_MS.big : 0)), 0);
+    this.busy = now + this.pace * (events ?? []).reduce((ms, x) => ms + (SHOW_MS[x.type] ?? (['fullhouse', 'quads', 'straightflush', 'dragon'].includes(x.combo?.type) ? SHOW_MS.big : 0)), 0);
     if (d.tally && d.state.hands) try { feed(d.tally, before, d.state, events); } catch (e) { console.error(e); } // 記錄出錯不可影響牌局
     if (v.phase === 'over') { d.phase = 'over'; this.settle(v.result, now); d.members = d.members.filter(m => !m.gone || d.seats.includes(m.pid)); }
   }

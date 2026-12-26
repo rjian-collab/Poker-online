@@ -1,15 +1,15 @@
 // 大老二電腦。只看自己座位的 view：自己的手牌、桌面、各家張數、已經打出來的牌。
 // 內部用整數代表牌：v*4+s（v：0=3 … 12=2；s：♣♦♥♠），52、53 是鬼牌。
 // 鬼牌單出算黑桃 A，任何牌型都不能當 2。
-import { classify, legalReason } from '../engine/bigtwo.js';
+import { classify, dragonIn, legalReason } from '../engine/bigtwo.js';
 
 const ORDER = '3456789TJQKA2', SUIT = 'CDHS';
 const toInt = (c) => (c[0] === 'X' ? 51 + Number(c[1]) : ORDER.indexOf(c[0]) * 4 + SUIT.indexOf(c[1]));
 const toId = (i) => (i > 51 ? `X${i - 51}` : ORDER[i >> 2] + SUIT[i & 3]);
-const TYPES = ['single', 'pair', 'triple', 'ministraight', 'twopair', 'straight', 'flush', 'fullhouse', 'quads', 'straightflush'];
-const [SINGLE, PAIR, TRIPLE, MINI, TWO, STR, , FULL, QUAD, SF] = TYPES.map((_, i) => i);
+const TYPES = ['single', 'pair', 'triple', 'ministraight', 'twopair', 'straight', 'flush', 'fullhouse', 'quads', 'straightflush', 'dragon'];
+const [SINGLE, PAIR, TRIPLE, MINI, TWO, STR, , FULL, QUAD, SF, DRAGON] = TYPES.map((_, i) => i);
 const JOKER = 47; // 單張鬼牌的大小：黑桃 A
-const FLUSH = 6, SIZE = [1, 2, 3, 3, 5, 5, 5, 5, 5, 5];
+const FLUSH = 6, SIZE = [1, 2, 3, 3, 5, 5, 5, 5, 5, 5, 13];
 // 由小到大的順與小順（台式）；[點數…, 決定大小的點數]
 const RUN5 = [[0, 1, 2, 11, 12, 2], ...Array.from({ length: 8 }, (_, i) => [i, i + 1, i + 2, i + 3, i + 4, i + 4]), [0, 1, 2, 3, 12, 12]];
 const RUN3 = [[0, 11, 12], ...Array.from({ length: 10 }, (_, i) => [i, i + 1, i + 2]), [0, 1, 12]];
@@ -30,7 +30,7 @@ function power(it) {
     case PAIR: return it.k >= 48 ? 0.95 : it.k >= 44 ? 0.75 : it.k >= 40 ? 0.52 : it.k * 0.009;
     case TRIPLE: return 0.3 + it.k * 0.05;
     case MINI: return 0.3 + it.k * 0.01;
-    case TWO: return 0.3 + it.k * 0.0009;
+    case TWO: return 0.3 + it.k * 0.012;
     case STR: return 0.3 + it.k * 0.013;
     case FLUSH: return 0.5;
     case FULL: return 0.5 + it.k * 0.038;
@@ -80,7 +80,7 @@ function fives(m, F, all) {
         seen++; out.push(item(FULL, v, [...take(m, v, 3), ...take(m, u, 2), ...jokers(m, need + lack)]));
       }
     }
-    if (F.two && n >= 2) for (let u = 0, seen = 0; u < v && seen < 3; u++) if (BITS[m[u]] === 2) { const k = kick([v, u], 1); if (k) { seen++; out.push(item(TWO, (v * 13 + u) * 4 + (n === 2 ? HIGH[m[v]] : take(m, v, 2)[1] & 3), [...take(m, v, 2), ...take(m, u, 2), ...k])); } }
+    if (F.two && n >= 2) for (let u = 0, seen = 0; u < v && seen < 3; u++) if (BITS[m[u]] === 2) { const k = kick([v, u], 1); if (k) { seen++; out.push(item(TWO, v * 4 + (n === 2 ? HIGH[m[v]] : take(m, v, 2)[1] & 3), [...take(m, v, 2), ...take(m, u, 2), ...k])); } }
   }
   return out;
 }
@@ -118,7 +118,8 @@ function plan(m, F, budget = 40) {
   go(m, [], 0, 0); best.cost = cost; return best;
 }
 
-const beats = (a, t, F) => (a.t === t.t ? a.k > t.k : a.t >= QUAD && (t.t >= QUAD ? a.t > t.t : F.any || SIZE[t.t] === 5));
+// 一條龍什麼都能壓、沒人能壓它；怪物牌壓不了一張 2 和一對 2
+const beats = (a, t, F) => (t.t === DRAGON ? false : a.t === DRAGON ? true : a.t === t.t ? a.k > t.k : a.t >= QUAD && !((t.t === SINGLE || t.t === PAIR) && t.k >> 2 === 12) && (t.t >= QUAD ? a.t > t.t : F.any || SIZE[t.t] === 5));
 
 // ---- 出牌判斷：普通級直接用，困難級拿來模擬。items：拆好的手牌；low：對手最少剩幾張；rnd：0–1 亂數 ----
 function leadPick(items, low, rnd) {
@@ -322,7 +323,10 @@ export function* think(v, level, rnd, effort = 300, late) {
   if (v.phase !== 'playing') return null;
   if (v.refill?.length) return v.refill.some((x) => x.player === v.me) ? { type: 'claim' } : null; // 補牌一定領
   if (v.turn !== v.me || !v.hand.length) return null;
+  const dragon = dragonIn(v.hand, v.mustInclude); // 一條龍：各級都直接出
+  if (dragon && !legalReason(v, dragon)) return { type: 'play', cards: dragon };
   const R = read(v);
+  if (R.table?.t === DRAGON && v.canPass) return PASS; // 沒有牌能壓一條龍，不用想
   if (level === 'easy') return easy(v, R, rnd);
   return level === 'hard' ? yield* hard(v, R, rnd, effort, late) : normal(v, R, rnd);
 }

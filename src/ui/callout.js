@@ -1,7 +1,7 @@
 // 出牌字幕：「大華使用了 7 胡！」。依稀有度 1–6 級換顏色與演出，只動 transform／opacity，不擋操作。
 import { h } from './dom.js';
 import { reduced, lite, mid } from './motion.js';
-const TIER = { single: 1, pair: 1, triple: 2, ministraight: 2, twopair: 2, straight: 3, flush: 3, fullhouse: 4, quads: 5, straightflush: 6 };
+const TIER = { single: 1, pair: 1, triple: 2, ministraight: 2, twopair: 2, straight: 3, flush: 3, fullhouse: 4, quads: 5, straightflush: 6, dragon: 6 };
 export const comboTier = type => TIER[type] || 1;
 const TINT = { 4: ['#ff8fe0', '#fff', '#c65bff'], 5: ['#ffcf4a', '#ff7a1f', '#ff3b1f', '#fff3c0'], 6: ['#7df9ff', '#ff8af4', '#fff27a', '#8dff9e', '#fff'] };
 export function callout(layer, desk, { tier, who, verb, text, face, box, els = [], ids = [], delay = 0, medal = false }) {
@@ -31,7 +31,10 @@ export function callout(layer, desk, { tier, who, verb, text, face, box, els = [
     faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: `translateX(${i < cut ? -95 : 95}%) rotate(${i < cut ? -9 : 9}deg)`, offset: .55, easing: 'cubic-bezier(.7,0,1,.6)' }, { transform: `translateX(${i < cut ? 6 : -6}%)`, offset: .82 }, { transform: 'none' }], { duration: 380, fill: 'none' }));
   }
   if (tier === 5) faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: 'translateY(-34%) scale(1.3)', offset: .5, easing: 'ease-in' }, { transform: 'scale(.96)', offset: .85 }, { transform: 'none' }], { duration: 330, delay: i * 70, fill: 'none' }));
-  if (tier === 6) faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: `translate(${(i - 2) * 14}%,-12%) scale(1.2)`, offset: .25 }, { transform: `translate(${(i - 2) * 17}%,-15%) scale(1.27)`, offset: .75 }, { transform: 'none' }], { delay: i * 40, duration: ms - 200, fill: 'none', easing: 'ease-in-out' }));
+  if (tier === 6) { // 一條龍有 13 張：散得小一點、接得快一點，才不會飛出畫面
+    const n = faces.length, mid = (n - 1) / 2, k = n > 5 ? .12 : 1, gap = n > 5 ? 14 : 40;
+    faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: `translate(${(i - mid) * 14 * k}%,-12%) scale(1.2)`, offset: .25 }, { transform: `translate(${(i - mid) * 17 * k}%,-15%) scale(1.27)`, offset: .75 }, { transform: 'none' }], { delay: i * gap, duration: ms - 200, fill: 'none', easing: 'ease-in-out' }));
+  }
   if (tier >= 4) {
     run(q('.ring'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: .9, transform: 'scale(.4)', offset: .05 }, { opacity: 0, transform: 'scale(2)' }], { duration: 520, delay: hit });
     const k = tier === 4 ? 6 : tier === 5 ? 8 : 4;
