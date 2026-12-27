@@ -1,8 +1,10 @@
 // 電腦看得到、也記得住的事：由房主端把公開事件累積起來。私下的只有「自己打出去的是哪幾張」，recall() 只給本人。
 // 可 JSON 序列化，跟著房間存檔；絕不廣播。
 export const freshMemory = (game, n) => (game === 'bigtwo' ? { game, played: [], passes: [], table: null }
-  : { game, turns: 0, claim: null, claims: [], held: Array.from({ length: n }, () => []), stats: Array.from({ length: n }, () => [0, 0]), priv: Array.from({ length: n }, () => ({ mine: [], out: [], held: {} })) });
+  : { game, turns: 0, claim: null, claims: [], log: [], held: Array.from({ length: n }, () => []), stats: Array.from({ length: n }, () => [0, 0]), priv: Array.from({ length: n }, () => ({ mine: [], out: [], held: {}, laid: [] })) });
 
+/** 自學 AI（bluff-net.js）用的流水帳：只記全桌都看得到的事，牌只留點數 */
+const NOTE = { play: (e) => ['p', e.player, e.claim, e.count], trust: (e) => ['t', e.player], challenge: (e) => ['c', e.player], reveal: (e) => ['r', e.cards.map((c) => c[0]).join(''), e.honest], take: (e) => ['k', e.player], quad: (e) => ['q', e.player, e.rank] };
 /** 直接改 m。events：引擎事件；player、action：剛才的動作（時限到時省略） */
 export function remember(m, events, player, action) {
   if (!m) return;
@@ -11,9 +13,10 @@ export function remember(m, events, player, action) {
     else if (e.type === 'pass' && m.table && ['single', 'pair'].includes(m.table.t)) { m.passes.push({ p: e.player, ...m.table }); if (m.passes.length > 60) m.passes.shift(); }
     else if (e.type === 'round') m.table = null;
   } else {
+    if (NOTE[e.type]) m.log?.push(NOTE[e.type](e));
     if (e.type === 'play') {
       m.turns++; m.claims.push({ p: e.player, r: e.claim, n: e.count }); m.claim = e.claim;
-      if (e.player === player) m.priv[player].mine.push(...action.cards);
+      if (e.player === player) { m.priv[player].mine.push(...action.cards); m.priv[player].laid?.push(action.cards.map((c) => c[0]).join('')); }
       // 已知在他手上的牌，喊同一點時多半就是打出那幾張
       for (const held of [m.held, ...m.priv.map((x, i) => (i === e.player ? null : x.held))]) { if (!held?.[e.player]) continue; let k = e.count; held[e.player] = held[e.player].filter((c) => !(c[0] === e.claim && k-- > 0)); }
     } else if (e.type === 'reveal') { m.stats[e.player][e.honest ? 1 : 0]++; m.shown = { p: e.player, cards: e.cards }; }
@@ -31,5 +34,5 @@ const topOf = (e) => { const c = e.cards.at(-1), x = e.as?.[c] ?? c; return '345
 export function recall(m, i) {
   if (!m) return undefined; if (m.game === 'bigtwo') return structuredClone({ played: m.played, passes: m.passes });
   const mine = m.priv[i], held = Object.fromEntries(m.held.map((l, p) => [p, [...l, ...(mine.held[p] ?? []).filter((c) => !l.includes(c))]]).filter(([p, l]) => Number(p) !== i && l.length));
-  return structuredClone({ turns: m.turns, claim: m.claim, claims: m.claims, stats: m.stats, mine: mine.mine, out: mine.out, held });
+  return structuredClone({ turns: m.turns, claim: m.claim, claims: m.claims, stats: m.stats, mine: mine.mine, out: mine.out, held, ...(m.log && mine.laid && { log: m.log, laid: mine.laid }) });
 }
