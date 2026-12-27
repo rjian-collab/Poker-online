@@ -4,7 +4,7 @@ import { makeDeck, shuffle } from '../src/engine/cards.js';
 import { readFileSync } from 'node:fs';
 import { build } from '../scripts/rules.mjs';
 import { Room, CLAIM_MS, PROXY_MS, cleanAction } from '../src/room.js';
-import G, { classify, deal, jokerText, legalReason, reading, suggest } from '../src/engine/bigtwo.js';
+import G, { classify, deal, dragonIn, jokerOutcomes, jokerText, legalReason, reading, suggest } from '../src/engine/bigtwo.js';
 
 const c = (s) => s.split(' ');
 const TW = G.modes[0].rules;
@@ -456,18 +456,47 @@ test('怪物牌壓不了一張 2，可以壓一對 2', () => {
   const x = G.act(st(['X1 6D', q + ' 3C'], ALL), 0, { type: 'play', cards: ['X1'] });
   assert.equal(legalReason(G.view(x.state, 1), c(q)), null);
 });
-const DRAGON = '3D 4C 5H 6S 7C 8D 9H TS JC QD KH AS 2C';
+const DRAGON = '3D 4C 5H 6S 7C 8D 9H TS JC QD KH AS 2C', ALL52 = makeDeck(), pure = (s) => [...'3456789TJQKA2'].map((x) => x + s).join(' ');
 test('一條龍：牌型與可壓任何牌', () => {
   assert.equal(type(DRAGON), 'dragon'); assert.equal(classify(c(DRAGON)).label, '一條龍'); assert.equal(classify(c(DRAGON)).size, 13);
   assert.equal(type(DRAGON.replace('2C', '3S')), null); assert.equal(type(DRAGON + ' 3S'), null); assert.equal(type(DRAGON.slice(3)), null);
   for (const t of [null, '2S', '2S 2H', '5C 5D 5H 5S 9C', '4S 5S 6S 7S 8S', 'AC AD AH KC KD', '3S 4H 5D 6C 7S'])
     for (const bombs of ['any', 'five']) assert.equal(why(DRAGON, { bombs }, t), null, String(t));
-  const other = '3S 4D 5C 6C 7D 8H 9S TH JD QH KS AD 2S';
-  assert.equal(why(other, {}, DRAGON), '沒有牌能壓一條龍'); assert.equal(why('2S', {}, DRAGON), '沒有牌能壓一條龍'); assert.equal(why('6C 6D 6H 6S 7C', {}, DRAGON), '沒有牌能壓一條龍');
-  assert.equal(suggest(G.view(st([other + ' 3C', '4C'], {}, DRAGON), 0)), null);
+  for (const m of ['2S', '6C 6D 6H 6S 7C', '4S 5S 6S 7S 8S']) for (const [t, name] of [[DRAGON, '一條龍'], [pure('C'), '清龍']]) assert.equal(why(m, {}, t), `只有更大的一條龍能壓${name}`);
   // 26 張手牌遇到一條龍，提示要馬上回答（不能去試上千萬種 13 張組合）
-  const big = makeDeck().filter((x) => !DRAGON.split(' ').includes(x)).slice(0, 26).join(' '), at = Date.now();
-  assert.equal(suggest(G.view(st([big, '4C'], {}, DRAGON), 0)), null); assert.ok(Date.now() - at < 500);
+  const big = ALL52.filter((x) => x[0] !== '2' && ('3579JK'.includes(x[0]) ? 'CD' : 'HS').includes(x[1])), at = Date.now();
+  assert.equal(big.length, 24); // 每個點數都有，但湊不成清龍
+  for (const [two, t] of [['2C 2D', DRAGON.replace('2C', '2S')], ['2S 2H', pure('C')]]) assert.equal(suggest(G.view(st([[...big, two].join(' '), '4C'], {}, t), 0)), null);
+  const v = G.view(st([[...ALL52.filter((x) => 'DS'.includes(x[1]))].join(' '), '4C'], {}, pure('H')), 0); assert.equal(v.hand.length, 26);
+  assert.deepEqual(suggest(v).sort(), c(pure('S')).sort()); assert.ok(Date.now() - at < 500);
+});
+test('一條龍互壓：一般比 2 的花色，清龍大於一般、彼此比花色，一樣大不能壓', () => {
+  const plain = (s) => DRAGON.replace('2C', '2' + s);
+  for (const [a, b] of [['D', 'C'], ['H', 'D'], ['S', 'H'], ['S', 'C']]) { wins(plain(a), plain(b)); wins(pure(a), pure(b)); }
+  for (const a of 'CDHS') for (const b of 'CDHS') if (a !== b) wins(pure(a), plain(b)); // 清梅花龍也贏 ♠2 的一般龍
+  wins(pure('S'), plain('S')); wins(pure('C'), '4S 5S 6S 7S 8S'); wins(pure('C'), '2S');
+  // 兩副牌才會一樣大：都不能壓；其他 12 張再大也沒用
+  for (const s of 'CDHS') { assert.equal(why(plain(s), {}, plain(s).replace('3D', '3H')), '要比桌上的牌大'); assert.equal(why(pure(s), {}, pure(s)), '要比桌上的牌大'); }
+  assert.equal(why('3S 4S 5S 6S 7S 8S 9S TS JS QS KS AS 2D', {}, plain('H')), '要比桌上的牌大');
+  const x = classify(c(pure('H'))), y = classify(c(DRAGON)); assert.deepEqual([x.type, x.label, x.clean, y.type, y.label, y.clean], ['dragon', '清龍', true, 'dragon', '一條龍', undefined]);
+  const r = go(st([pure('H') + ' 3C', '4C'], {}, plain('S')), 0, pure('H')); assert.deepEqual(r.state.table.combo, { type: 'dragon', label: '清龍', key: '', clean: true }); assert.match(r.events[0].text, /出清龍 ♥3/);
+});
+test('清龍：鬼牌補得成就取清龍，2 要真的；可以自己選成一般的', () => {
+  const w = pure('D').replace('7D', 'X1').replace('KD', 'X2'), y = classify(c(w), ALL); assert.deepEqual([y.label, y.as], ['清龍', { X1: '7D', X2: 'KD' }]);
+  assert.equal(classify(c(pure('D').replace('2D', 'X1')), ALL), null); assert.equal(classify(c(w.replace('3D', '3S')), ALL).label, '一條龍');
+  assert.ok(can(w, DRAGON.replace('2C', '2S'), ALL)); assert.ok(can(w, pure('C'), ALL)); assert.ok(!can(w, pure('H'), ALL));
+  const v = G.view(st([w + ' 9S', '4C'], ALL, '2S'), 0); assert.equal(jokerOutcomes(v, c(w)), 2); assert.equal(reading(v, c(w), { X1: '7S', X2: 'KD' }).label, '一條龍');
+  const u = G.view(st([w + ' 9S', '4C'], ALL, DRAGON.replace('2C', '2S')), 0); assert.equal(legalReason(u, c(w), { X1: '7S', X2: 'KD' }), '要比桌上的牌大');
+});
+test('dragonIn 和提示：找出手上最大的一條龍，壓得過桌上的龍才出', () => {
+  const two = (h, m) => dragonIn(c(h), m)?.find((x) => x[0] === '2');
+  assert.equal(two(DRAGON + ' 2H 2D'), '2H'); assert.equal(dragonIn(c(DRAGON + ' 3C')).includes('3C'), true); assert.equal(dragonIn(c(DRAGON.replace('2C', '3S'))), null);
+  const mix = pure('D') + ' 2S 3C 4C'; // 清方塊龍，加一張更大的 2
+  assert.equal(classify(dragonIn(c(mix))).label, '清龍'); assert.deepEqual([two(mix, '3C'), dragonIn(c(mix), '3C').includes('3C')], ['2S', true]); // 第一手要帶梅花 3，只能出一般的
+  const jk = dragonIn(c(pure('D').replace('9D', '9S') + ' X1')); assert.ok(jk.includes('X1') && !jk.includes('9S')); // 沒有鬼牌也是龍，用了變清龍
+  const hint = (h, t, r) => suggest(G.view(st([h, '4C'], r, t), 0));
+  assert.ok(hint(DRAGON + ' 2H 9S', DRAGON.replace('2C', '2D')).includes('2H')); assert.equal(hint(DRAGON + ' 2H 9S', DRAGON.replace('2C', '2S')), null); assert.equal(hint(DRAGON + ' 2S 9S', pure('C')), null);
+  assert.equal(classify(hint(mix, DRAGON.replace('2C', '2S'))).label, '清龍'); assert.equal(classify(hint(pure('D').replace('9D', 'X1') + ' 9S', pure('C'), ALL), ALL).label, '清龍');
 });
 test('一條龍：第一手要有梅花 3、提示、鬼牌補缺但不能當 2', () => {
   const s = st([DRAGON + ' 3C', '4C'], {}, null, { mustInclude: '3C' });
@@ -480,7 +509,7 @@ test('一條龍：第一手要有梅花 3、提示、鬼牌補缺但不能當 2'
 test('一條龍：計分、打到剩一人、牌權流轉', () => {
   let r = G.act(st([DRAGON, '6C 7C', '8C 9C'], {}, '2S'), 0, { type: 'play', cards: c(DRAGON) });
   assert.ok(r.ok, r.error); assert.equal(r.state.phase, 'over'); assert.deepEqual(r.result?.delta ?? r.state.result.delta, [4, -2, -2]);
-  // 沒出完：其他人只能不出，清桌後由出龍的人領
+  // 沒出完：其他人沒有更大的龍只能不出，清桌後由出龍的人領
   r = G.act(st([DRAGON + ' 3S', '2S 6C', '8C 9C'], {}, '2H'), 0, { type: 'play', cards: c(DRAGON) });
   assert.equal(r.events[0].combo.type, 'dragon'); assert.equal(r.events[0].combo.key, '');
   assert.equal(G.act(r.state, 1, { type: 'play', cards: ['2S'] }).ok, false);

@@ -228,7 +228,7 @@ try {
       const k = `rj-room-${code}`, d = JSON.parse(localStorage.getItem(k)), s = d.state, t = s.turn, o = (t + 1) % 3, all = [...s.hands.flat(), ...s.discard].filter((c) => c[0] !== '7'), size = all.length; s.discard = []; s.gone = {}; s.notices = [];
       s.hands = [[], [], []]; const kinds = 'A23456789TJQK'; all.sort((x, y) => kinds.indexOf(x[0]) - kinds.indexOf(y[0])); for (let i = 0; i < size; i++) s.hands[i % 3].push(all[i]); s.hands[t].push('7S'); s.hands[o].push('7C', '7D', '7H'); localStorage.setItem(k, JSON.stringify(d)); location.reload();
     }, pages.code);
-    const p = await until(async () => { for (const x of pages) if ((await hand(x)).includes('7S') && await T(x, 'claim-7').count() && !await x.locator('.status').count()) return x; }, '輪到有 7S 的人', 45000), o = await until(async () => { for (const x of pages) if ((await hand(x)).filter((c) => c[0] === '7').length === 3) return x; }, '三張 7');
+    const p = await until(async () => { for (const x of pages) if ((await hand(x)).includes('7S') && await T(x, 'claim-7').count() && !await x.locator('.status').count()) return x; }, '輪到有 7S 的人', 45000), o = await until(async () => { for (const x of pages) { const c = await hand(x); if (c.length === 19 && c.filter((k) => k[0] === '7').length === 3) return x; } }, '三張 7'); // 16＋3 張：等到換好的牌真的送到，不能讀到舊手牌
     const n = (await hand(o)).length; await select(p, '7S'); await tap(p, 'claim-7'); await tap(p, 'play'); await until(() => see(o, 'challenge'), '質疑窗'); await tap(o, 'challenge');
     await until(async () => (await p.locator('[data-testid=callout]').allInnerTexts()).some((t) => /湊齊四張.*7，丟掉！/.test(t)), '丟牌字幕', 6000); await sleep(260); await shot('quad');
     assert.equal((await hand(o)).length, n - 3); for (const x of pages) assert.match(await T(x, 'gone').innerText(), /已丟掉：7/); await until(async () => await p.locator('[data-testid^="claim-"]').count() === 12, '可以喊的少一種'); assert.equal(await T(p, 'claim-7').count(), 0);
@@ -252,6 +252,17 @@ try {
     const before = await hand(p); await p.reload(); await until(async () => (await hand(p)).length > 0 && (await hand(p)).every((c) => before.includes(c)), '重新整理後接回'); await finish([p]); await until(() => T(p, 'result').isVisible(), '結算'); await shot('practice-over'); assert.ok(!await see(p, 'to-lobby') && !await see(p, 'invite'));
     await tap(p, 'practice-change'); await tap(p, 'pr-game-bluff'); await tap(p, 'pr-level-hard'); await tap(p, 'pr-bots-2'); await tap(p, 'practice-start'); await until(async () => await p.locator('.seat').count() === 3 && (await hand(p)).length > 9, '換成吹牛'); await over([p], bluffOnce); await shot('practice-bluff-over'); await tap(p, 'rematch'); await until(async () => (await hand(p)).length > 9, '再來一局');
     await p.locator('.bar button', { hasText: '離開' }).tap(); await tap(p, 'leave-yes'); await until(() => see(p, 'practice'), '回首頁'); await tap(p, 'practice'); await until(() => see(p, 'practice-resume'), '可以接著打'); assert.deepEqual(out, []);
+  });
+  await step('ai', '清龍：影片解不開時退回一般字幕，只出現一次，結算照常', async () => {
+    const p = await phone([360, 640]), got = []; pages = [p]; await p.route('**/dragon/*.mp4', (r) => { got.push(r.request().url()); return r.fulfill({ contentType: 'video/mp4', body: 'x' }); });
+    await p.addInitScript(() => { window.said = []; new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => { if (n.matches?.('.call:not(.under):not(.medal)')) window.said.push(n.innerText); }))).observe(document, { childList: true, subtree: true }); });
+    await p.goto(BASE); await T(p, 'name').fill(names[0]); await tap(p, 'practice'); await tap(p, 'pr-bots-3'); await tap(p, 'practice-start'); await until(async () => (await hand(p)).length === 13, '發 13 張'); await sleep(400);
+    await p.evaluate(() => { // 把自己的牌換成一條龍，輪到自己
+      const d = JSON.parse(localStorage.getItem('rj-practice')), s = d.state, me = d.seats.findIndex((x) => !d.members.find((m) => m.pid === x).bot), mine = [...'3456789TJQKA2'].map((r) => `${r}S`), rest = s.hands.flat().filter((c) => !mine.includes(c));
+      s.hands = s.hands.map((x, i) => i === me ? mine : rest.splice(0, 13)); Object.assign(s, { turn: me, table: null, mustInclude: null, pending: [], notices: [] }); s.passed = s.passed.map(() => false); localStorage.setItem('rj-practice', JSON.stringify(d)); location.reload();
+    });
+    await until(async () => (await hand(p)).filter((c) => c[1] === 'S').length === 13, '手上是一條龍'); await until(() => see(p, 'hint'), '輪到自己'); await tap(p, 'hint'); await tap(p, 'play');
+    await until(() => see(p, 'result'), '結算', 15000); assert.deepEqual(await p.evaluate(() => window.said.map((x) => x.replace(/\s+/g, ''))), ['你使用了清龍！']); assert.equal(got.length, 1); assert.match(got[0], /mist/); assert.equal(await p.locator('.dragon').count(), 0);
   });
   await step('ai', '2 真人＋2 電腦：加入、調難度、投票不等電腦、打完再來一局', async () => {
     const [h, a] = await table(2, FAST); for (const l of ['normal', 'hard', 'easy']) { await tap(h, 'add-bot'); if (l === 'normal') await shot('ai-pick'); await tap(h, `bot-${l}`); } await until(async () => await tags(a) === 3, '玩家也看得到電腦'); assert.equal(await T(a, 'add-bot').count(), 0); await shot('ai-lobby');

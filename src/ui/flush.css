@@ -5,6 +5,11 @@
 .fl-dim{position:absolute;inset:0;background:#061a14f2}
 .fl-stage{position:absolute;width:360px;height:640px;transform-origin:0 0}
 .fl-video{position:absolute;left:0;top:0;width:360px;height:640px;object-fit:cover;pointer-events:none}
+/* 寬版（電腦、平板）：影片鋪滿視窗，位置由 flush.js 給 */
+.fl-scene{position:absolute;inset:0;overflow:hidden}
+.fl-scene .soft{-webkit-mask-image:linear-gradient(90deg,#0000,#000 9%,#000 91%,#0000);mask-image:linear-gradient(90deg,#0000,#000 9%,#000 91%,#0000)}
+.fl-side{position:absolute;left:-64px;top:-64px;transform:scale(16);transform-origin:0 0;filter:blur(1.2px);pointer-events:none}
+.fl-side[hidden]{display:none}
 .fl-card{position:absolute;left:0;top:0;width:200px;height:280px;transform-origin:0 0;visibility:hidden}
 .fl-card .card.card{--w:200px;position:absolute;left:0;top:0;display:block;box-shadow:0 3px 14px #0e101499}
 .fl-petal{position:absolute;left:0;top:0;width:11px;height:15px;border-radius:80% 10% 70% 30%;opacity:0}

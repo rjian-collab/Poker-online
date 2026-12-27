@@ -9,6 +9,8 @@ import { tinyFace } from './photo.js';
 import { callout, comboTier } from './callout.js';
 import { forge, forgeTime } from './forge.js';
 import { flush, flushTime, LOOK } from './flush.js';
+import { dragon } from './dragon.js';
+import { CLEAN, pickDragon, dragonTime } from './dragon-look.js';
 import { showCurrent } from './rules.js';
 import { createTaunt } from './taunt.js';
 import { cardOf, playIntro, profiles, winnerCard } from '../career.js';
@@ -106,7 +108,7 @@ function sweep(els, to, { delay = 0 } = {}) {
   els.forEach((el, i) => { const a = go(el, out, { dur: 480, delay: delay + Math.min(i, 12) * 14, ease: BOTH, via: { x: c.x + rnd(i) * 4, y: c.y - i * .4, r: rnd(i, 3) * 6 } }); if (!a) el.remove(); });
   later(delay + 660, () => els.forEach(x => x.remove()));
 }
-const clearLayer = () => { if (S.flushing) S.call?.(); S.quadTimers?.forEach(clearTimeout); S.cur = S.aside = S.show = null; S.pile = []; for (const e of S.el.layer.querySelectorAll('.pc,.bubble,.banner')) { halt(e); e.remove(); } };
+const clearLayer = () => { if (S.film) S.call?.(); S.quadTimers?.forEach(clearTimeout); S.cur = S.aside = S.show = null; S.pile = []; for (const e of S.el.layer.querySelectorAll('.pc,.bubble,.banner')) { halt(e); e.remove(); } };
 function bubble(i, text) {
   const c = i === S.view.me || !seat(i) ? { x: innerWidth / 2, y: S.el.tools.getBoundingClientRect().top - 6 } : center(seat(i).li), el = h('span', { class: 'bubble' }, text);
   S.el.layer.append(el);
@@ -138,7 +140,7 @@ function bigtwo(v, p, gone) {
   const c = v.table.combo; if (!p || !c) return;
   const text = `${c.key ?? ''} ${c.label}`.trim();
   if (c.type === 'quads' && !reduced() && !lite()) return quadsFx(t, c.key, text);
-  if (c.type === 'straightflush' && !reduced() && !lite() && !navigator.connection?.saveData && LOOK[flushSuit(t)]) return flushFx(t, text, ids);
+  if (FILM[c.type]?.can(t) && !reduced() && !lite() && !navigator.connection?.saveData) return filmFx(t, c.type, text, ids);
   shout(v.table.player, comboTier(c.type), '使用了', text, S.cur.els, ids);
 }
 /** 鐵支有自己的動畫，取代一般字幕。鬼牌照它代替的牌算點數。 */
@@ -150,27 +152,31 @@ function quadsFx(t, rank, text) {
 }
 /** 同花順的花色看實際打出的牌；鬼牌照它代替的那張算。 */
 const flushSuit = t => suitOf(t.cards.map(id => t.as?.[id] ?? id).find(id => id[0] !== 'X') ?? 'X');
-/** 同花順：影片加網頁疊牌與字。影片沒播成就退回一般字幕。 */
-function flushFx(t, text, ids) {
+/** 用影片演的牌型：time 是播起來之後的長度，play 開始演並回傳收掉用的函式。 */
+const FILM = {
+  straightflush: { time: flushTime, can: t => LOOK[flushSuit(t)], play: (o, t, els) => flush(S.el.layer, { ...o, suit: flushSuit(t), table: () => els.map(e => e.querySelector('.card')?.closest('.pc')).filter(e => e?.isConnected) }) },
+  dragon: { time: dragonTime, can: () => true, play: (o, t) => dragon(S.el.layer, { ...o, kind: t.combo.clean ? CLEAN : pickDragon(t.cards) }) },
+};
+/** 同花順、一條龍：播影片。S.film 是正在播的影片長度，沒在播是 0。影片沒播成就退回一般字幕。 */
+function filmFx(t, type, text, ids) {
   clearSwept(); S.call?.();
-  const i = t.player, s = S, delay = 300, els = S.cur.els;
-  S.callEnd = performance.now() + delay + 4000 + flushTime; // 先抓最長（含下載），播起來再改成實際時間
-  S.flushing = true;
-  S.call = flush(S.el.layer, {
-    suit: flushSuit(t), ids, who: S.app.seatName(i), face: tinyFace(player(i)), text, delay,
-    table: () => els.map(e => e.querySelector('.card')?.closest('.pc')).filter(e => e?.isConnected),
-    onStart: () => { if (S === s) S.callEnd = performance.now() + flushTime; },
+  const i = t.player, s = S, delay = 300, els = S.cur.els, { time, play } = FILM[type];
+  S.callEnd = performance.now() + delay + 4000 + time; // 先抓最長（含下載），播起來再改成實際時間
+  S.film = time;
+  S.call = play({
+    ids, who: S.app.seatName(i), face: tinyFace(player(i)), text, delay,
+    onStart: () => { if (S === s) S.callEnd = performance.now() + time; },
     onEnd: ok => {
       if (S !== s) return;
-      S.flushing = false; S.callEnd = performance.now();
-      if (!ok && els.every(e => e.isConnected)) shout(i, comboTier('straightflush'), '使用了', text, els, ids, true);
+      S.film = 0; S.callEnd = performance.now();
+      if (!ok && els.every(e => e.isConnected)) shout(i, comboTier(type), '使用了', text, els, ids, true);
       // 提早播完（跳過、沒播成）：收桌、名次、結算不用再等原本估的時間
       const wait = Math.max(0, S.callEnd - performance.now());
       S.sweptNow?.(Math.max(ok ? 500 : 1200, wait));
       if (S.medalRun) { clearTimeout(S.medalTimer); S.medalTimer = setTimeout(S.medalRun, wait); }
       S.overRun?.(wait);
     },
-  });
+  }, t, els);
 }
 /** 出牌字幕：下一手出來時，前一個立刻讓位。 */
 function shout(i, tier, verb, text, els, ids, keep) {
@@ -209,10 +215,10 @@ function clearSwept() { clearTimeout(S.sweptTimer); S.sweptTimer = null; S.swept
 function bigtwoAll(v, p, gone) {
   if (!v.swept || v.table || !p) return bigtwo(v, p, gone);
   bigtwo({ ...v, table: v.swept }, p, gone);
-  const hold = S.flushing ? 4300 + flushTime : v.swept.combo?.type === 'quads' && !lite() ? 2400 : 1200; // 鐵支、同花順動畫演完才收桌
+  const hold = S.film ? 4300 + S.film : v.swept.combo?.type === 'quads' && !lite() ? 2400 : 1200; // 鐵支、同花順、一條龍動畫演完才收桌
   const sweepIn = ms => { S.sweptTimer = setTimeout(() => { S.sweptTimer = null; S.sweptNow = null; if (S && !S.view.table) bigtwo(S.view, S.view); }, reduced() ? 0 : ms); };
   sweepIn(hold);
-  S.sweptNow = S.flushing ? ms => { if (!S.sweptTimer) return; clearTimeout(S.sweptTimer); S.sweptNow = null; sweepIn(ms); } : null;
+  S.sweptNow = S.film ? ms => { if (!S.sweptTimer) return; clearTimeout(S.sweptTimer); S.sweptNow = null; sweepIn(ms); } : null;
 }
 function bluff(v, p, gone) {
   const size = () => S.pile.reduce((n, g) => n + g.els.length, 0), news = v.reveal && JSON.stringify(v.reveal) !== JSON.stringify(p?.reveal) && p;
@@ -425,7 +431,7 @@ export function renderTable(app) {
       if (v.phase === 'over' && p.phase === 'playing') {
         const s = S, show = ms => { clearTimeout(s.overTimer); s.overTimer = setTimeout(() => { if (S === s) { S.overTimer = null; S.overRun = null; paintOver(S.view, name); } }, ms); };
         show(reduced() ? 0 : Math.max(v.reveal ? HOLD + 700 : 1000, (S.callEnd || 0) - performance.now() + 250));
-        S.overRun = S.flushing ? wait => show(Math.max(1000, wait + 250)) : null;
+        S.overRun = S.film ? wait => show(Math.max(1000, wait + 250)) : null;
       }
     } else { S.hand.refresh(app.selected); words(v, name); }
     paintFoot(); paintTools(); paintControls();

@@ -1,0 +1,15 @@
+/* 一條龍動畫。透明影片疊在牌桌上，不壓暗（暗角在影片裡）。第一格畫出來之前整層看不見、不擋點擊。 */
+.dragon{position:absolute;inset:0;z-index:310;overflow:hidden;opacity:0;pointer-events:none;touch-action:none}
+.dragon.on{opacity:1;pointer-events:auto;cursor:pointer}
+.dragon *{pointer-events:none}
+.dg-video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01} /* 只當畫面來源；完全藏起來有些瀏覽器會停止解碼 */
+.dg-stage{position:absolute;left:0;top:0;width:480px;height:1040px;transform-origin:0 0}
+.dg-stage canvas{position:absolute;top:0} /* 大小和左右位置由 dragon.js 依影片給：寬版以龍為中心往兩旁多出去 */
+@font-face{font-family:"Mist Mincho";src:url(/fonts/mist.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Mist Extra";src:url(/fonts/mist-more.woff2) format("woff2");font-display:swap}
+/* 名字可能有任何字，用系統字型；太長時由 dragon.js 整行縮小 */
+.dg-name{position:absolute;left:-80px;width:640px;height:200px;margin-top:-100px;opacity:0;white-space:nowrap;font:900 41px/1 "Noto Serif TC","Noto Serif CJK TC","Songti TC","PMingLiU",serif;will-change:transform,opacity}
+.dg-name.wind,.dg-name.earth{font-family:"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif}
+.dg-name.wind{font-weight:700}
+.dg-name.mist{font:400 39px/1 "Mist Mincho","Mist Extra","Noto Serif TC","Songti TC","PMingLiU",serif;letter-spacing:4.4px}
+.dg-name svg{display:block;width:640px;height:200px;overflow:visible}

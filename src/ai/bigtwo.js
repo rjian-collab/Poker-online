@@ -118,7 +118,7 @@ function plan(m, F, budget = 40) {
   go(m, [], 0, 0); best.cost = cost; return best;
 }
 
-// 一條龍什麼都能壓、沒人能壓它；怪物牌壓不了一張 2
+// 一條龍什麼都能壓，只有更大的龍能壓它（think 一開始就處理掉了，這裡不會遇到兩條龍）；怪物牌壓不了一張 2
 const beats = (a, t, F) => (t.t === DRAGON ? false : a.t === DRAGON ? true : a.t === t.t ? a.k > t.k : a.t >= QUAD && !(t.t === SINGLE && t.k >> 2 === 12) && (t.t >= QUAD ? a.t > t.t : F.any || SIZE[t.t] === 5));
 
 // ---- 出牌判斷：普通級直接用，困難級拿來模擬。items：拆好的手牌；low：對手最少剩幾張；rnd：0–1 亂數 ----
@@ -325,10 +325,10 @@ export function* think(v, level, rnd, effort = 300, late) {
   if (v.phase !== 'playing') return null;
   if (v.refill?.length) return v.refill.some((x) => x.player === v.me) ? { type: 'claim' } : null; // 補牌一定領
   if (v.turn !== v.me || !v.hand.length) return null;
-  const dragon = dragonIn(v.hand, v.mustInclude); // 一條龍：各級都直接出
+  const dragon = dragonIn(v.hand, v.mustInclude); // 一條龍：各級都直接出；桌上也是龍時，要更大才合法
   if (dragon && !legalReason(v, dragon)) return { type: 'play', cards: dragon };
   const R = read(v);
-  if (R.table?.t === DRAGON && v.canPass) return PASS; // 沒有牌能壓一條龍，不用想
+  if (R.table?.t === DRAGON && v.canPass) return PASS; // 手上最大的龍也壓不過，不用想
   if (level === 'easy') return easy(v, R, rnd);
   return level === 'hard' ? yield* hard(v, R, rnd, effort, late) : normal(v, R, rnd);
 }
