@@ -1,6 +1,7 @@
 // 大老二電腦。只看自己座位的 view：自己的手牌、桌面、各家張數、已經打出來的牌。
 // 內部用整數代表牌：v*4+s（v：0=3 … 12=2；s：♣♦♥♠），52、53 是鬼牌。
 // 鬼牌單出算黑桃 A，任何牌型都不能當 2。
+import { knows, learned } from './bigtwo-net.js';
 import { classify, dragonIn, legalReason } from '../engine/bigtwo.js';
 
 const ORDER = '3456789TJQKA2', SUIT = 'CDHS';
@@ -330,5 +331,7 @@ export function* think(v, level, rnd, effort = 300, late) {
   const R = read(v);
   if (R.table?.t === DRAGON && v.canPass) return PASS; // 手上最大的龍也壓不過，不用想
   if (level === 'easy') return easy(v, R, rnd);
-  return level === 'hard' ? yield* hard(v, R, rnd, effort, late) : normal(v, R, rnd);
+  // 自學 AI 會的玩法：困難用它（還沒載入好就先用原本的困難），原本的困難改當普通
+  if (level === 'hard') { const a = yield* learned(v, rnd, effort, late); if (a) return a; }
+  return level === 'hard' || knows(v) ? yield* hard(v, R, rnd, effort, late) : normal(v, R, rnd);
 }

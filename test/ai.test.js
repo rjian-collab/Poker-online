@@ -65,9 +65,9 @@ test('電腦：有一條龍就出（各難度、跟牌時也是），桌上是�
   }
 });
 // 完整的強度數據用 node test/arena.mjs 400 量；這裡只確認順序沒有顛倒
-// 吹牛經典玩法 4 人時，困難和普通實力相當（600 局約 46–50%），所以那一格改比簡單
+// 大老二經典 4 人的困難對普通在 bigtwo-net.test.js；吹牛經典玩法 4 人時，困難和普通實力相當（600 局約 46–50%），所以那一格改比簡單
 test('強度：普通贏簡單，困難贏普通', () => {
-  for (const [a, b, g, n, games, effort] of [['normal', 'easy', 'bigtwo', 2, 200], ['normal', 'easy', 'bigtwo', 4, 200], ['normal', 'easy', 'bluff', 2, 120], ['normal', 'easy', 'bluff', 4, 90], ['hard', 'normal', 'bigtwo', 2, 40, 12], ['hard', 'normal', 'bigtwo', 4, 120, 12], ['hard', 'normal', 'bluff', 2, 600], ['hard', 'easy', 'bluff', 4, 20, 4]]) {
+  for (const [a, b, g, n, games, effort] of [['normal', 'easy', 'bigtwo', 2, 200], ['normal', 'easy', 'bigtwo', 4, 200, 12], ['normal', 'easy', 'bluff', 2, 120], ['normal', 'easy', 'bluff', 4, 90], ['hard', 'normal', 'bigtwo', 2, 40, 12], ['hard', 'normal', 'bluff', 2, 600], ['hard', 'easy', 'bluff', 4, 20, 4]]) {
     const r = duel(g, a, b, n, games, 11, { effort }); assert.ok(r.rate > 52, JSON.stringify(r));
   }
 });
