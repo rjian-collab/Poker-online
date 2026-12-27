@@ -50,7 +50,7 @@ const take = (m, v, n) => { const o = []; let b = m[v]; while (n-- > 0 && b) { c
 function fives(m, F, all) {
   const out = [], J = m[13];
   for (let i = 0; i < 10; i++) {
-    const r = RUN5[i]; let miss = 0, inter = 15, top = r[5];
+    const r = RUN5[i]; let miss = 0, top = r[5];
     for (let j = 0; j < 5; j++) { if (!m[r[j]]) miss++; }
     for (let s = 0; s < 4; s++) { // 同花順
       let lack = 0; for (let j = 0; j < 5; j++) if (!(m[r[j]] >> s & 1)) lack++;
@@ -59,19 +59,19 @@ function fives(m, F, all) {
     if (!F.str || miss > J || miss > 1 && !all || r.slice(0, 5).includes(12) && !m[12]) continue;
     // 先拿不成對的花色；最大張可以挑最大花色
     for (const hi of all && m[top] ? [0, 1] : [0]) {
-      const c = []; for (let j = 0; j < 5; j++) { const b = m[r[j]]; if (b) c.push(r[j] * 4 + (r[j] === top && hi ? HIGH[b] : LOW[b])); inter &= b; }
+      const c = []; for (let j = 0; j < 5; j++) { const b = m[r[j]]; if (b) c.push(r[j] * 4 + (r[j] === top && hi ? HIGH[b] : LOW[b])); }
       if (c.length === 5 && c.every((x) => (x & 3) === (c[0] & 3))) { const j = r.slice(0, 5).findIndex((v) => BITS[m[v]] > 1); if (j < 0) continue; c[j] = r[j] * 4 + HIGH[m[r[j]] & ~(1 << (c[j] & 3))]; }
       const tc = c.find((x) => x >> 2 === top); out.push(item(STR, i * 4 + (tc === undefined ? 3 : tc & 3), [...c, ...jokers(m, miss)]));
       if (all && !hi && tc !== undefined && BITS[m[top]] < 2) break;
     }
   }
-  const kick = (skip, n) => { // 最該丟的零牌
+  const kick = (skip, n, used = 0) => { // 最該丟的零牌；只剩鬼牌能配時就用鬼牌（used：同一手已經用掉幾張鬼牌）
     let best = -1, bs = 99; for (let v = 0; v < 13; v++) { const n2 = BITS[m[v]]; if (!n2 || skip.includes(v)) continue; const sc = v + (n2 > 1 ? 9 + n2 : 0) + (v === 12 ? 9 : 0); if (sc < bs) { bs = sc; best = v; } }
-    return best < 0 ? null : take(m, best, n);
+    return best >= 0 ? take(m, best, n) : n === 1 && J > used ? jokers(m, used + 1).slice(-1) : null;
   };
   for (let v = 0; v < 13; v++) {
     const n = BITS[m[v]]; if (!n) continue;
-    if (n + (v === 12 ? 0 : J) >= 4) { const k = kick([v], 1); if (k) out.push(item(QUAD, v, [...take(m, v, 4), ...jokers(m, 4 - n), ...k])); }
+    if (n + (v === 12 ? 0 : J) >= 4) { const k = kick([v], 1, 4 - n); if (k) out.push(item(QUAD, v, [...take(m, v, 4), ...jokers(m, 4 - n), ...k])); }
     const need = 3 - Math.min(3, n);
     if (need <= (v === 12 ? 0 : J)) {
       let seen = 0;
@@ -173,9 +173,10 @@ function candidates(m, F, table) {
       if (c.length > 1) { add(item(PAIR, c[1], [c[0], c[1]])); if (c.length > 2) add(item(PAIR, c.at(-1), [c.at(-2), c.at(-1)])); if (c.length === 4) add(item(PAIR, c[3], [c[0], c[3]])); }
       if (m[13] && v !== 12) add(item(PAIR, v * 4 + 3, [c[0], ...jokers(m, 1)]));
     }
-    if (F.triple && c.length > 2 && (!table || table.t === TRIPLE)) add(item(TRIPLE, v, c.slice(0, 3)));
+    if (F.triple && (!table || table.t === TRIPLE) && c.length + (v === 12 ? 0 : m[13]) > 2) add(item(TRIPLE, v, [...c.slice(0, 3), ...jokers(m, Math.max(0, 3 - c.length))]));
   }
   if (m[13] && (!table || table.t === SINGLE)) add(item(SINGLE, JOKER, jokers(m, 1)));
+  if (m[13] > 1 && (!table || table.t === PAIR)) add(item(PAIR, JOKER, jokers(m, 2))); // 兩張鬼牌是一對 A
   if (F.mini && (!table || table.t === MINI)) {
     minis(m).forEach(add);
     if (m[13]) for (let i = 0; i < 12; i++) for (let s = 0; s < 4; s++) { const c = RUN3[i].filter((v) => m[v] >> s & 1).map((v) => v * 4 + s); if (c.length < 3 && c.length + m[13] >= 3 && c.length && !(RUN3[i].includes(12) && !(m[12] >> s & 1))) add(item(MINI, i * 4 + s, [...c, ...jokers(m, 3 - c.length)])); }
@@ -225,6 +226,7 @@ function easy(v, R, rnd) {
 
 // ---- 普通：拆好牌再出，留大牌，盯著別人剩幾張 ----
 function normal(v, R, rnd) {
+  const all = moves(v, R).find((x) => x.c.length === R.hand.length); if (all) return play(all); // 一手出完
   const items = plan(R.m, R.F, 60);
   if (!R.table) {
     if (v.mustInclude) { const c = toInt(v.mustInclude), x = legal(v, R.m, items.filter((y) => y.c.includes(c)))[0]; return play(x ?? moves(v, R)[0]); }

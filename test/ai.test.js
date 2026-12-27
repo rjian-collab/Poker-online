@@ -145,3 +145,10 @@ test('讀人筆記：只在房主記憶體、跨局保留；斷線過的那一�
   const pid = room.d.seats[room.d.state.turn], n = room.reads.who[pid]?.times.length ?? 0; room.disconnect(pid, now); room.join(room.member(pid).token, '甲', now); playTurn();
   assert.equal(room.reads.who[pid].times.length, n);
 });
+
+test('大老二鬼牌：四條或三條只剩鬼牌能配時，一次出完；兩張鬼牌可以當一對 A', () => {
+  const { rules } = bigtwo.modes.find((m) => m.id === 'joker');
+  const view = (hand, t) => { const s = bigtwo.create({ playerCount: 4, rules, rng: seeded(1) }); Object.assign(s, { hands: s.hands.map((h, i) => (i ? h.slice(0, 6) : hand)), turn: 0, mustInclude: null, pending: [], table: t ? { player: 1, cards: t, combo: {} } : null }); return bigtwo.view(s, 0); };
+  for (const l of ['normal', 'hard']) for (const [hand, t] of [[['7C', '7D', '7H', '7S', 'X1'], null], [['7C', '7D', '7H', 'X1', 'X2'], null], [['X1', 'X2'], null], [['X1', 'X2'], ['KC', 'KS']], [['7C', '7D', '7H', '7S', 'X2'], ['KC', 'KS']]])
+    assert.equal(decide(view(hand, t), l, seeded(3), 20).cards?.length, hand.length, `${l} ${hand} 壓 ${t}`);
+});
