@@ -2,6 +2,13 @@
 
 給接手的 Claude（或人）看。內容是打包當下（2026-12-27）的狀態；開工前請先 `git fetch`，以 GitHub 上的實際狀況為準。
 
+## 0. 接手後第一件事
+
+查 GitHub Actions 這次測試的結果（交接時**仍在執行，結果未知**）：
+https://github.com/rjian-collab/Poker-online/actions/runs/52066674137
+
+如果**失敗**：正式站已經是新版（含同花順），要回報使用者，然後修正或退回。**退回前要先問使用者。**
+
 ## 1. 專案是什麼
 
 - 多裝置 P2P 撲克牌網站，玩法有大老二、吹牛。
@@ -16,7 +23,7 @@
 | 分支 | 內容 |
 |---|---|
 | `main` | 正式網站的程式 |
-| `feature` | 打包當下的 `main`，加上本檔案和 `handoff/`（動畫原始碼、預覽影片） |
+| `feature` | 已併入 `main` 的 `f61416b`，加上本檔案和 `handoff/`（動畫原始碼、預覽影片） |
 
 `feature` 不會自己跟著 `main` 更新。要改網站程式，請從最新的 `origin/main` 開工；`handoff/` 不要併進 `main`。
 儲存庫是**公開的**，任何人都看得到這裡的檔案。
@@ -44,7 +51,8 @@ node test/profile-e2e.mjs  # 端對端（帳號、名片）
 4. 叫牌格式固定：「OOO使用了 [數字] [牌種]！」
 5. 牌型名稱是「**同花順**」。
 6. 不合格的動畫版本，自己先擋掉，只留**一張關鍵格截圖**報備。不合格指：看不出主體、畫風不一致或像貼紙、破圖、不合要求、手機上看不清。
-7. 主字型子集（`public/fonts/title.woff2`，用 `tools/font.py` 產生）上限 **153,600 bytes**。
+7. 等待長時間工作時，**不要一直查看**，隔幾分鐘看一次即可（省 token）。
+8. 主字型子集（`public/fonts/title.woff2`，用 `tools/font.py` 產生）上限 **153,600 bytes**。
 
 ## 5. 進度
 
@@ -55,19 +63,17 @@ node test/profile-e2e.mjs  # 端對端（帳號、名片）
 - 順子 A2345 同點時比「2」的花色
 - 一條龍規則（不限制出牌時機）。**正式站目前沒有一條龍的專屬動畫。**
 
-### 同花順動畫：使用者已同意上線
-- 做法：影片（背景、花）＋網頁疊上實際打出的牌和叫牌字。
-- **打包當下 `origin/main`（`0d0954b`）還沒有 `src/ui/flush.js`，也就是尚未推上 GitHub。** 另一個工作階段正在做。接手時請檢查：
-  ```sh
-  git fetch && git ls-tree -r --name-only origin/main | grep flush
-  ```
-  有列出 `src/ui/flush.js`、`public/flush/…` 代表已經推上去；什麼都沒有就是還沒完成。那份未提交的修改**不在本分支裡**。
-- 使用者同意上線時的預覽：整段約 8 秒、點一下可跳過、自己出牌顯示「你使用了」。
+### 同花順動畫：已上線（`main` 的 `f61416b`）
+- 做法：影片（背景、花）＋網頁疊上實際打出的牌和叫牌字。整段約 8 秒、點一下可跳過、自己出牌顯示「你使用了」。
+- Vercel 部署 `dpl_A5fys9pSLnPkYw2Ztdg86uduKWF8`：READY。
+- 正式站只用 360×640 畫面實打過**紅心 9–K**：影片與 JSON 回應 200，console 沒有錯誤。其他花色沒有在正式站實打。
+- **真的 iPhone、Safari、低耗電模式都沒測過。**
+- 推送前的本機測試：`npm test`、`npm run build`、`e2e.mjs` 全過；`profile-e2e.mjs` 有 9 項通過，「帳號」「首頁」兩項因為本機測試被中止而**沒跑完**（不是檢查失敗）。
+- GitHub Actions 的結果見第 0 節。
 - 背景圖是 **Canva AI 生成**的（網站上要保留 AI 生成的註記）。
-- iPhone / Safari **尚未實機測試**。
 
 ### 一條龍四條龍（水、火、風、土）
-- 預覽已完成，**尚未上線，等使用者看**。
+- 預覽已完成，**尚未上線，等使用者回饋**。
 - 使用者提過的要求：四條龍周圍用不同元素、字體效果也不同；火龍要大片的卷狀火焰搭配火星、要飄逸。
 - 已知缺點：火龍偏紅、偏滿。
 - 若要上線，還需要：改成透明影片（含 iPhone 備援格式）、玩家名字改由網頁疊字（預覽裡寫死「王小胖」）。
@@ -138,8 +144,8 @@ for k in peach peony hydra plum; do node web-capture.mjs $k 24; done
 python3 occ.py             # 檢查牌有沒有被花擋住
 python3 /home/claude/photo3-tools/encode_web.py . /tmp/flush-out
 ```
-- `encode_web.py` 是打包時**重建**的（原本的編碼指令沒有存檔）。打包當下用它重跑，產出的 4 支 mp4 和 4 個 json 與準備上線的版本逐位元組相同；換一台電腦、換 ffmpeg 版本，mp4 可能略有差異。
-- `record.mjs`、`try.mjs`、`edge.mjs`、`edge2.mjs`、`rules.mjs` 是網頁版的驗收腳本，需要先啟動網站（`play.mjs` 預設 `http://127.0.0.1:5391/`），而且要有含 `flush.js` 的程式。
+- `encode_web.py` 是打包時**重建**的（原本的編碼指令沒有存檔）。打包當下用它重跑，產出的 4 支 mp4 和 4 個 json 與後來上線的版本逐位元組相同；換一台電腦、換 ffmpeg 版本，mp4 可能略有差異。
+- `record.mjs`、`try.mjs`、`edge.mjs`、`edge2.mjs`、`rules.mjs` 是網頁版的驗收腳本，需要先啟動網站（`play.mjs` 預設 `http://127.0.0.1:5391/`），要用含 `flush.js` 的程式（`f61416b` 之後）。
 
 ### 底圖（一般不用重跑，成品已附上）
 `ground/prep.py`、`prep2.py`、`prep3.py` 從 `anime-dl/` 做出人物與花簇去背圖和背景；`tools/abg.py` 裁切、柔化背景。重跑會蓋掉現有成品。
