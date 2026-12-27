@@ -281,6 +281,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 ### 帳號登入（乙；選用）
 - 規則在 `src/account.js`（伺服器與畫面共用），畫面 `src/ui/account.js` 的 `openAccount(view?)`。`src/profile.js` 新增 `account()`、`hasRecord()`、`register(user, pw)`、`login(user, pw)`、`changePassword(old, pw)`、`resetPassword(救援碼, pw)`、`logout(force)`、`takeNotice()`。
 - 憑證：沒有帳號用 id＋救援碼；註冊或登入後用 id＋裝置金鑰（伺服器只存雜湊，最多 5 台）。改密碼後其他金鑰失效，那台裝置收到 `logout` 就換成新玩家。用帳號登入的裝置沒有救援碼，`recoveryCode()` 回空字串。
+- 切換帳號：`savedAccounts()`、`switchAccount(id, photo)`、`registerAnother(user, pw, name, photo)`、`forgetAccount(id)`、`accountsFull()`。其他帳號的裝置金鑰存在 localStorage `rj-accounts`（最多 4 個，不含現在這個，沒有密碼）；登出不會留在裡面。換之前先向雲端確認金鑰有效，也要把現在的戰績存完，失敗就留在原帳號。頭像照片跟著帳號走。在房間裡（含單人練習）不能切換。
 - 換身分一律走 `become()`：還沒送出的牌局會帶著舊身分的票券繼續補送。
 - 玩家存檔多了 `u`、`pw`、`dev`；改寫 `d.players[id]` 時一定要保留（`...extraOf(p)`），否則帳號會不見。
 

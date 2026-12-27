@@ -6,7 +6,7 @@ import { dialog, h, closeDialog, toast } from './ui/dom.js';
 import { playerCard, winnerCard } from './ui/card3.js';
 import { celebrate, openLeaderboard, openProfile } from './ui/profile.js';
 import { playIntro } from './ui/intro.js';
-import { openAccount } from './ui/account.js';
+import { openAccount, whenPlaying } from './ui/account.js';
 import { openFace } from './ui/photo.js';
 export { openLeaderboard, playIntro, winnerCard };
 
@@ -15,7 +15,7 @@ export const wait = ms => new Promise(r => setTimeout(r, ms));
 let app = null, held = [], showing = null, count = { code: '', n: 0 }; let told = '';
 
 export function wire(a) {
-  app = a; P.start(); app.ident = P.ident; app.onOver = r => over(r);
+  app = a; P.start(); app.ident = P.ident; whenPlaying(() => !!app.session); app.onOver = r => over(r);
   P.onChange(() => { const k = JSON.stringify(P.ident()); if (k !== told) { told = k; app.sendIdent(); } paintMyCard();
     const tell = P.takeNotice(); if (tell) toast(tell); if (link) link.textContent = accountText();
     const n = P.getProfile().name, box = document.getElementById('name'); if (n && !app.session && n !== app.name) { app.name = n; if (box && box !== document.activeElement) box.value = n; } // 換裝置找回或改名後，首頁的名字跟著換

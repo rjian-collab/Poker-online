@@ -80,7 +80,7 @@ export function openProfile(app, profile, { editable = profile?.id === P.getProf
       const input = h('input', { tid: 'recover-input', 'aria-label': '救援碼', placeholder: 'XXXX-XXXX-XXXX-XXXX', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '24' }), msg = h('p', { class: 'pf-msg', role: 'status' });
       const back = h('button', { class: 'primary', type: 'submit', tid: 'recover' }, '找回');
       return h('div', { class: 'pf-scroll pf-set' },
-        h('section', {}, h('h3', {}, '帳號'), h('p', { tid: 'account-state' }, P.account() ? `已登入 ${P.account()}。換手機時用同一組帳號密碼登入，戰績就會跟過去。` : '不一定要註冊。有帳號的話，換手機登入就能接著玩。'), h('button', { tid: 'account-open', onclick: () => openAccount() }, P.account() ? '改密碼或登出' : '登入／註冊')),
+        h('section', {}, h('h3', {}, '帳號'), h('p', { tid: 'account-state' }, P.account() ? `已登入 ${P.account()}。換手機時用同一組帳號密碼登入，戰績就會跟過去。` : '不一定要註冊。有帳號的話，換手機登入就能接著玩。'), h('button', { tid: 'account-open', onclick: () => openAccount() }, P.account() ? '切換帳號、改密碼或登出' : '登入／註冊')),
         code ? h('section', {}, h('h3', {}, '救援碼'), h('p', {}, '換手機或清掉瀏覽器資料後，輸入這組碼就能找回名片和戰績。不要給別人看。'), show, h('div', { class: 'row' },
           btn('顯示', { tid: 'code-show', onclick: e => { seen = !seen; show.textContent = seen ? code : '●●●●-●●●●-●●●●-●●●●'; e.currentTarget.lastChild.textContent = seen ? '藏起來' : '顯示'; if (seen) P.markCodeSaved(); } }),
           btn('複製', { tid: 'code-copy', onclick: async () => { try { await navigator.clipboard.writeText(code); P.markCodeSaved(); say('已複製救援碼'); } catch { show.textContent = code; seen = true; say('請長按救援碼來複製'); } } }, 'copy'))) : h('section', {}, h('h3', {}, '救援碼'), h('p', {}, '這台裝置是用帳號登入的，看不到救援碼。沒抄過的話，請把密碼記好。')),
