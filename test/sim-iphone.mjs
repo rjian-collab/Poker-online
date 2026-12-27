@@ -137,7 +137,11 @@ async function playCombo(p, cards, stat, beforePlay) {
     cur.notes.blockedTurns = [...(cur.notes.blockedTurns || []), await p.locator('.play-dock').innerText().catch(() => '')].slice(-4);
     await clearSel(p);
     if (await see(p, 'pass')) await tap(p, 'pass');
-    else { await tap(p, 'hint'); await sleep(200); if (await see(p, 'play')) await tap(p, 'play'); }
+    else { // 一定要先出：出一張不屬於目標牌型的單張（第一手要梅花 3）
+      const h = await hand(p), single = h.includes('3C') && !cards.includes('3C') ? '3C' : h.find((c) => !cards.includes(c) && c[0] !== 'X');
+      await toggle(p, single, stat);
+      if (await see(p, 'play')) await tap(p, 'play'); else { await clearSel(p); await tap(p, 'hint'); await sleep(200); await tap(p, 'play'); }
+    }
     await sleep(600);
   }
   throw new Error('could not play combo in 30 turns');
@@ -277,5 +281,14 @@ try {
     await playCombo(p, cards, stat, async () => { await p.evaluate(() => { window.__v.length = 0; }); }); note('card tap stats', stat);
     const r = await watchFx(p, '7', [['ms', 1000], ['ms', 1900], ['ms', 2400]]);
     note('events', r.events); check('quads forge animation appeared', r.events.some((e) => e.ev === 'callout-added' && /forge/.test(e.cls)));
+  });
+
+  await run('8-small-phone', async () => {
+    const p = await phone('se', 'iPhone SE'); const cards = await newDealWith(p, findSF, 'straight flush'); note('cards', cards);
+    await shot(p, '8-se-hand'); await layout(p, 'SE table with 27 cards');
+    const stat = { taps: 0, missed: 0, forced: 0 };
+    await playCombo(p, cards, stat, async () => { await shot(p, '8-se-selected'); await p.evaluate(() => { window.__v.length = 0; }); }); note('card tap stats', stat);
+    const r = await watchFx(p, '8-se', [['ct', 6.2]]);
+    check('flower video played on SE', r.events.some((e) => e.ev === 'playing'), r.events);
   });
 } finally { await browser.close(); results.finished = new Date().toISOString(); save(); }
