@@ -1,6 +1,7 @@
 // 吹牛電腦。只看自己座位的 view：手牌、各家張數、喊過的話、翻開過的牌。
 // 內部把手牌記成 14 格的張數（A、2 … K、鬼牌）。S 是一份「局面」：從 view 做出來時，別人的手牌是 null。
 // 困難級靠 reads.js 記下的對手習慣下判斷（view.memory.reads），算張數只當佐證。
+import { learned } from './bluff-net.js';
 const RANKS = 'A23456789TJQK', JOKER = 13;
 const idx = (c) => (c[0] === 'X' ? JOKER : RANKS.indexOf(c[0]));
 const LF = [0]; for (let i = 1; i < 130; i++) LF[i] = LF[i - 1] + Math.log(i);
@@ -247,11 +248,12 @@ function easy(S, v, rnd) {
   const all = []; for (let r = 0; r < 14; r++) for (let k = 0; k < h[r]; k++) all.push(r); all.sort(() => rnd() - 0.5);
   return say(v, mk(ok[Math.floor(rnd() * ok.length)], all.slice(0, Math.min(S.maxPlay, all.length, 1 + Math.floor(rnd() * 3)))));
 }
+/** 困難：能用自學 AI 的局面就用它，其他玩法照原本的讀人打法 */
 export function* think(v, level, rnd) {
   if (v.phase !== 'playing' || (v.window ? !v.canChallenge : v.turn !== v.me)) return null;
   const S = fromView(v);
   if (level === 'easy') return easy(S, v, rnd);
-  if (level === 'hard') return hard(S, v, rnd);
+  if (level === 'hard') return learned(v, rnd) ?? hard(S, v, rnd);
   const m = v.memory ?? {};
   if (v.window) { // 看過這個人幾次翻牌後，稍微偏向他的習慣
     if (S.last) { const x = m.reads?.[S.last.p]?.lie; if (x) S.habit[S.last.p] = clamp(S.habit[S.last.p] * (0.6 + 0.8 * rate(x, 0.5, 4)), 0.4, 8); }
