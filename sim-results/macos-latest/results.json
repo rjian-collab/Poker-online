@@ -2,7 +2,7 @@
  "base": "https://poker-online-tau.vercel.app/",
  "device": "iPhone 14",
  "platform": "darwin",
- "started": "2026-12-27T07:15:22.843Z",
+ "started": "2026-12-27T07:27:44.698Z",
  "env": {
   "webkit": "26.6",
   "media": {
@@ -88,7 +88,7 @@
     }
    ],
    "notes": {
-    "iPhone14 load ms": 2098,
+    "iPhone14 load ms": 2349,
     "iPhone14 controls": [
      "my-card 350x76 font=16px top=251",
      "account 75x44 font=14.72px top=331",
@@ -100,7 +100,7 @@
      "leaderboard 171x46 font=16px top=650",
      "先看規則說明 112x46 font=16px top=706"
     ],
-    "iPhoneSE load ms": 2859,
+    "iPhoneSE load ms": 1214,
     "iPhoneSE controls": [
      "my-card 280x76 font=16px top=224",
      "account 75x44 font=14.72px top=308",
@@ -123,7 +123,7 @@
    "console": [],
    "network": [],
    "errors": [],
-   "ms": 14810
+   "ms": 12205
   },
   "2-3-room": {
    "status": "pass",
@@ -153,7 +153,7 @@
     {
      "name": "room code shown on table",
      "ok": true,
-     "detail": "QH7WX7"
+     "detail": "BF8MHR"
     },
     {
      "name": "QR decodes to ?room= link",
@@ -205,7 +205,7 @@
     }
    ],
    "notes": {
-    "join ms": 4849,
+    "join ms": 4519,
     "net host": "連線：1 人走備援線路，資料已加密，經公開伺服器轉送複製診斷資料",
     "net guest": "連線：備援線路，資料已加密，經公開伺服器轉送複製診斷資料"
    },
@@ -218,7 +218,7 @@
    "console": [],
    "network": [],
    "errors": [],
-   "ms": 17573
+   "ms": 16023
   },
   "4-link-game": {
    "status": "pass",
@@ -332,38 +332,38 @@
       {
        "who": "host",
        "action": "play",
-       "left": 21,
-       "ms": 285
+       "left": 13,
+       "ms": 914
+      },
+      {
+       "who": "guest",
+       "action": "pass",
+       "left": 26,
+       "ms": 148
+      },
+      {
+       "who": "host",
+       "action": "play",
+       "left": 12,
+       "ms": 179
       },
       {
        "who": "guest",
        "action": "play",
        "left": 13,
-       "ms": 1009
+       "ms": 697
       },
       {
        "who": "host",
        "action": "pass",
-       "left": 21,
-       "ms": 214
-      },
-      {
-       "who": "guest",
-       "action": "play",
        "left": 12,
-       "ms": 322
-      },
-      {
-       "who": "host",
-       "action": "play",
-       "left": 20,
-       "ms": 123
+       "ms": 118
       },
       {
        "who": "guest",
        "action": "play",
-       "left": 11,
-       "ms": 395
+       "left": 8,
+       "ms": 480
       }
      ]
     },
@@ -387,8 +387,8 @@
     }
    ],
    "notes": {
-    "table text host": "測試乙：7 一張 測試乙 出一張 ♠7",
-    "table text guest": "你：7 一張 你 出一張 ♠7",
+    "table text host": "測試乙：3–7 順 測試乙 出順 ♥3 ♥4 ♥5 ♦6 ♦7",
+    "table text guest": "你：3–7 順 你 出順 ♥3 ♥4 ♥5 ♦6 ♦7",
     "net host": "連線：1 人走備援線路，資料已加密，經公開伺服器轉送複製診斷資料",
     "net guest": "連線：備援線路，資料已加密，經公開伺服器轉送複製診斷資料"
    },
@@ -407,7 +407,7 @@
    "console": [],
    "network": [],
    "errors": [],
-   "ms": 38115
+   "ms": 35444
   },
   "5-flush": {
    "status": "pass",
@@ -416,32 +416,1168 @@
      "name": "sorted by suit",
      "ok": true,
      "detail": [
+      "3C",
       "4C",
-      "5C",
-      "9C",
-      "QC",
-      "AC",
-      "2C",
+      "6C",
+      "8C",
+      "TC",
       "4D",
+      "5D",
       "6D",
       "7D",
+      "8D",
+      "JD",
+      "QD",
       "KD",
       "3H",
       "4H",
-      "5H",
-      "6H",
+      "7H",
       "9H",
-      "JH",
-      "AH",
-      "5S",
-      "6S",
+      "QH",
+      "KH",
+      "2H",
+      "4S",
       "7S",
-      "8S",
       "TS",
-      "JS",
       "QS",
       "KS",
+      "2S",
+      "X2"
+     ]
+    },
+    {
+     "name": "table with 27 cards: no horizontal overflow",
+     "ok": true,
+     "detail": {
+      "inner": [
+       390,
+       664
+      ],
+      "scroll": [
+       390,
+       664
+      ],
+      "x": 0,
+      "outside": [
+       "DIV.desk -14..404"
+      ]
+     }
+    },
+    {
+     "name": "flower video played",
+     "ok": true
+    },
+    {
+     "name": "video reached end",
+     "ok": true
+    },
+    {
+     "name": "five cards visible during video",
+     "ok": true,
+     "detail": [
+      {
+       "ms": 7179,
+       "flush": true,
+       "on": true,
+       "forge": false,
+       "caption": false,
+       "text": "你使用了4–8 同花順！",
+       "ct": 6.03,
+       "ended": false,
+       "ready": 4,
+       "cards": [
+        [
+         27,
+         516,
+         135,
+         591
+        ],
+        [
+         91,
+         511,
+         195,
+         579
+        ],
+        [
+         152,
+         509,
+         254,
+         572
+        ],
+        [
+         212,
+         509,
+         313,
+         571
+        ],
+        [
+         272,
+         511,
+         376,
+         578
+        ]
+       ],
+       "name": [
+        15,
+        584,
+        388,
+        638
+       ],
+       "vw": [
+        390,
+        664
+       ]
+      },
+      {
+       "ms": 7302,
+       "flush": true,
+       "on": true,
+       "forge": false,
+       "caption": false,
+       "text": "你使用了4–8 同花順！",
+       "ct": 6.16,
+       "ended": false,
+       "ready": 4,
+       "cards": [
+        [
+         30,
+         497,
+         130,
+         561
+        ],
+        [
+         90,
+         494,
+         188,
+         552
+        ],
+        [
+         147,
+         493,
+         244,
+         548
+        ],
+        [
+         204,
+         493,
+         302,
+         551
+        ],
+        [
+         262,
+         496,
+         362,
+         558
+        ]
+       ],
+       "name": [
+        8,
+        584,
+        382,
+        638
+       ],
+       "vw": [
+        390,
+        664
+       ]
+      },
+      {
+       "ms": 7427,
+       "flush": true,
+       "on": true,
+       "forge": false,
+       "caption": false,
+       "text": "你使用了4–8 同花順！",
+       "ct": 6.29,
+       "ended": false,
+       "ready": 4,
+       "cards": [
+        [
+         30,
+         495,
+         130,
+         557
+        ],
+        [
+         90,
+         491,
+         187,
+         548
+        ],
+        [
+         147,
+         491,
+         243,
+         544
+        ],
+        [
+         203,
+         491,
+         300,
+         548
+        ],
+        [
+         260,
+         493,
+         360,
+         555
+        ]
+       ],
+       "name": [
+        8,
+        584,
+        382,
+        638
+       ],
+       "vw": [
+        390,
+        664
+       ]
+      }
+     ]
+    },
+    {
+     "name": "cards and title inside viewport at end of video",
+     "ok": true,
+     "detail": {
+      "ms": 7427,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 6.29,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        30,
+        495,
+        130,
+        557
+       ],
+       [
+        90,
+        491,
+        187,
+        548
+       ],
+       [
+        147,
+        491,
+        243,
+        544
+       ],
+       [
+        203,
+        491,
+        300,
+        548
+       ],
+       [
+        260,
+        493,
+        360,
+        555
+       ]
+      ],
+      "name": [
+       8,
+       584,
+       382,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     }
+    },
+    {
+     "name": "table recovers (no leftover overlay)",
+     "ok": true
+    }
+   ],
+   "notes": {
+    "straight flush: deals tried": 1,
+    "cards": [
+     "4D",
+     "5D",
+     "6D",
+     "7D",
+     "8D"
+    ],
+    "blockedTurns": [
+     "第一手要包含 ♣3\n\n提示\n不出\n出 5 張",
+     "沒有牌能壓一條龍\n\n提示\n不出\n出 5 張"
+    ],
+    "card tap stats": {
+     "taps": 16,
+     "missed": 0,
+     "forced": 0,
+     "keep": [
+      "4D",
+      "5D",
+      "6D",
+      "7D",
+      "8D"
+     ]
+    },
+    "events": [
+     {
+      "t": 19317,
+      "ev": "play()"
+     },
+     {
+      "t": 19317,
+      "ev": "callout-added",
+      "cls": "flush",
+      "text": "你使用了4–8 同花順！"
+     },
+     {
+      "t": 19347,
+      "ev": "waiting",
+      "ct": 0,
+      "size": "0x0"
+     },
+     {
+      "t": 19647,
+      "ev": "loadedmetadata",
+      "ct": 0,
+      "size": "540x960"
+     },
+     {
+      "t": 19783,
+      "ev": "canplay",
+      "ct": 0,
+      "size": "540x960"
+     },
+     {
+      "t": 19783,
+      "ev": "playing",
+      "ct": 0,
+      "size": "540x960"
+     },
+     {
+      "t": 19784,
+      "ev": "play-ok"
+     },
+     {
+      "t": 26513,
+      "ev": "ended",
+      "ct": 6.63,
+      "size": "540x960"
+     },
+     {
+      "t": 28330,
+      "ev": "callout-removed",
+      "cls": "flush on"
+     }
+    ],
+    "samples": [
+     {
+      "ms": 94,
+      "flush": false,
+      "on": false,
+      "forge": false,
+      "caption": false,
+      "ct": null,
+      "cards": null,
+      "name": null,
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 601,
+      "flush": true,
+      "on": false,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 0,
+      "ended": false,
+      "ready": 0,
+      "cards": [
+       [
+        -282,
+        327,
+        59,
+        469
+       ],
+       [
+        -144,
+        331,
+        181,
+        486
+       ],
+       [
+        -13,
+        340,
+        308,
+        518
+       ],
+       [
+        120,
+        357,
+        450,
+        569
+       ],
+       [
+        267,
+        384,
+        619,
+        653
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 1099,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 0.02,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -282,
+        327,
+        59,
+        469
+       ],
+       [
+        -144,
+        331,
+        181,
+        486
+       ],
+       [
+        -13,
+        340,
+        308,
+        518
+       ],
+       [
+        120,
+        357,
+        450,
+        569
+       ],
+       [
+        267,
+        384,
+        619,
+        653
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 1725,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 0.59,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -386,
+        396,
+        13,
+        547
+       ],
+       [
+        -203,
+        392,
+        150,
+        553
+       ],
+       [
+        -37,
+        395,
+        289,
+        573
+       ],
+       [
+        127,
+        405,
+        450,
+        613
+       ],
+       [
+        307,
+        422,
+        696,
+        682
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 2224,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 1.08,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -558,
+        509,
+        -42,
+        794
+       ],
+       [
+        -273,
+        499,
+        118,
+        740
+       ],
+       [
+        -42,
+        498,
+        324,
+        715
+       ],
+       [
+        172,
+        498,
+        551,
+        737
+       ],
+       [
+        366,
+        506,
+        825,
+        787
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 2683,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 1.54,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -963,
+        788,
+        -63,
+        1938
+       ],
+       [
+        -335,
+        733,
+        243,
+        1483
+       ],
+       [
+        24,
+        701,
+        491,
+        1273
+       ],
+       [
+        205,
+        687,
+        730,
+        1170
+       ],
+       [
+        377,
+        688,
+        998,
+        1127
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 3180,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 2.04,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -1272,
+        1081,
+        -65,
+        3254
+       ],
+       [
+        -397,
+        995,
+        287,
+        2271
+       ],
+       [
+        26,
+        947,
+        561,
+        1874
+       ],
+       [
+        219,
+        925,
+        824,
+        1687
+       ],
+       [
+        400,
+        924,
+        1120,
+        1609
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 3681,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 2.54,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -1312,
+        1294,
+        -91,
+        3614
+       ],
+       [
+        -495,
+        1220,
+        242,
+        2744
+       ],
+       [
+        -25,
+        1185,
+        573,
+        2377
+       ],
+       [
+        242,
+        1181,
+        913,
+        2226
+       ],
+       [
+        440,
+        1195,
+        1335,
+        2283
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 4191,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 3.05,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -554,
+        1022,
+        -27,
+        1662
+       ],
+       [
+        -485,
+        1102,
+        92,
+        1991
+       ],
+       [
+        -436,
+        1225,
+        240,
+        2649
+       ],
+       [
+        -464,
+        1427,
+        463,
+        4534
+       ],
+       null
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 4567,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 3.43,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -588,
+        1031,
+        -36,
+        1727
+       ],
+       [
+        -509,
+        1110,
+        89,
+        2070
+       ],
+       [
+        -449,
+        1232,
+        243,
+        2762
+       ],
+       [
+        -414,
+        1432,
+        476,
+        4754
+       ],
+       null
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 5058,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 3.92,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -987,
+        1242,
+        -99,
+        2395
+       ],
+       [
+        -642,
+        1236,
+        91,
+        2503
+       ],
+       [
+        -352,
+        1263,
+        289,
+        2800
+       ],
+       [
+        -62,
+        1330,
+        652,
+        3462
+       ],
+       [
+        300,
+        1455,
+        1590,
+        5214
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 5555,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 4.42,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -979,
+        1389,
+        33,
+        4266
+       ],
+       [
+        -257,
+        1254,
+        335,
+        2965
+       ],
+       [
+        45,
+        1176,
+        572,
+        2416
+       ],
+       [
+        229,
+        1135,
+        800,
+        2145
+       ],
+       [
+        400,
+        1123,
+        1050,
+        2016
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 6047,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 4.91,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -262,
+        1363,
+        460,
+        3396
+       ],
+       [
+        -30,
+        1139,
+        518,
+        2237
+       ],
+       [
+        120,
+        1001,
+        578,
+        1729
+       ],
+       [
+        236,
+        908,
+        645,
+        1449
+       ],
+       [
+        337,
+        844,
+        718,
+        1274
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 6549,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 5.41,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        -97,
+        940,
+        290,
+        1494
+       ],
+       [
+        30,
+        851,
+        364,
+        1265
+       ],
+       [
+        132,
+        790,
+        435,
+        1121
+       ],
+       [
+        223,
+        747,
+        507,
+        1024
+       ],
+       [
+        308,
+        717,
+        584,
+        957
+       ]
+      ],
+      "name": [
+       216,
+       584,
+       589,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 7179,
+      "flush": true,
+      "on": true,
+      "forge": false,
+      "caption": false,
+      "text": "你使用了4–8 同花順！",
+      "ct": 6.03,
+      "ended": false,
+      "ready": 4,
+      "cards": [
+       [
+        27,
+        516,
+        135,
+        591
+       ],
+       [
+        91,
+        511,
+        195,
+        579
+       ],
+       [
+        152,
+        509,
+        254,
+        572
+       ],
+       [
+        212,
+        509,
+        313,
+        571
+       ],
+       [
+        272,
+        511,
+        376,
+        578
+       ]
+      ],
+      "name": [
+       15,
+       584,
+       388,
+       638
+      ],
+      "vw": [
+       390,
+       664
+      ]
+     }
+    ],
+    "video played": true,
+    "video ended": true,
+    "plain caption": null
+   },
+   "shots": [
+    "5-flush-hand-sorted.jpg",
+    "5-flush-selected.jpg",
+    "5-flush-ms250.jpg",
+    "5-flush-ct1.jpg",
+    "5-flush-ct3.jpg",
+    "5-flush-ct6.2.jpg",
+    "5-flush-outro.jpg",
+    "5-flush-after.jpg",
+    "5-flush-later.jpg"
+   ],
+   "console": [],
+   "network": [
+    "[5-flush] 200 /flush/D.json application/json; charset=utf-8",
+    "[5-flush] 200 /flush/D.mp4 video/mp4"
+   ],
+   "errors": [],
+   "ms": 31245
+  },
+  "5b-flush-again": {
+   "status": "fail",
+   "checks": [
+    {
+     "name": "sorted by suit",
+     "ok": true,
+     "detail": [
+      "3C",
+      "5C",
+      "9C",
+      "TC",
+      "JC",
+      "AC",
+      "2C",
+      "6D",
+      "7D",
+      "9D",
+      "JD",
+      "KD",
+      "AD",
+      "2D",
+      "3H",
+      "6H",
+      "TH",
+      "QH",
+      "3S",
+      "4S",
+      "5S",
+      "7S",
+      "9S",
+      "TS",
       "AS",
+      "2S",
       "X1"
      ]
     },
@@ -476,1105 +1612,13 @@
      "ok": true,
      "detail": [
       {
-       "ms": 6899,
+       "ms": 7236,
        "flush": true,
        "on": true,
        "forge": false,
        "caption": false,
-       "text": "你使用了10–A 同花順！",
-       "ct": 5.94,
-       "ended": false,
-       "ready": 4,
-       "cards": [
-        [
-         25,
-         507,
-         141,
-         585
-        ],
-        [
-         91,
-         501,
-         202,
-         571
-        ],
-        [
-         154,
-         498,
-         263,
-         564
-        ],
-        [
-         215,
-         499,
-         324,
-         560
-        ],
-        [
-         278,
-         499,
-         389,
-         566
-        ]
-       ],
-       "name": [
-        31,
-        584,
-        404,
-        638
-       ],
-       "vw": [
-        390,
-        664
-       ]
-      },
-      {
-       "ms": 7022,
-       "flush": true,
-       "on": true,
-       "forge": false,
-       "caption": false,
-       "text": "你使用了10–A 同花順！",
-       "ct": 6.06,
-       "ended": false,
-       "ready": 4,
-       "cards": [
-        [
-         28,
-         489,
-         132,
-         555
-        ],
-        [
-         90,
-         485,
-         191,
-         546
-        ],
-        [
-         149,
-         485,
-         248,
-         541
-        ],
-        [
-         207,
-         485,
-         307,
-         543
-        ],
-        [
-         266,
-         487,
-         369,
-         550
-        ]
-       ],
-       "name": [
-        11,
-        584,
-        385,
-        638
-       ],
-       "vw": [
-        390,
-        664
-       ]
-      },
-      {
-       "ms": 7146,
-       "flush": true,
-       "on": true,
-       "forge": false,
-       "caption": false,
-       "text": "你使用了10–A 同花順！",
-       "ct": 6.19,
-       "ended": false,
-       "ready": 4,
-       "cards": [
-        [
-         27,
-         485,
-         129,
-         547
-        ],
-        [
-         88,
-         481,
-         187,
-         539
-        ],
-        [
-         146,
-         481,
-         244,
-         534
-        ],
-        [
-         203,
-         481,
-         302,
-         538
-        ],
-        [
-         262,
-         483,
-         363,
-         546
-        ]
-       ],
-       "name": [
-        8,
-        584,
-        382,
-        638
-       ],
-       "vw": [
-        390,
-        664
-       ]
-      }
-     ]
-    },
-    {
-     "name": "cards and title inside viewport at end of video",
-     "ok": true,
-     "detail": {
-      "ms": 7146,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 6.19,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        27,
-        485,
-        129,
-        547
-       ],
-       [
-        88,
-        481,
-        187,
-        539
-       ],
-       [
-        146,
-        481,
-        244,
-        534
-       ],
-       [
-        203,
-        481,
-        302,
-        538
-       ],
-       [
-        262,
-        483,
-        363,
-        546
-       ]
-      ],
-      "name": [
-       8,
-       584,
-       382,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     }
-    },
-    {
-     "name": "table recovers (no leftover overlay)",
-     "ok": true
-    }
-   ],
-   "notes": {
-    "straight flush: deals tried": 1,
-    "cards": [
-     "TS",
-     "JS",
-     "QS",
-     "KS",
-     "AS"
-    ],
-    "blockedTurns": [
-     "沒有牌能壓一條龍\n\n提示\n不出\n出 5 張"
-    ],
-    "card tap stats": {
-     "taps": 10,
-     "missed": 0,
-     "forced": 0,
-     "keep": [
-      "TS",
-      "JS",
-      "QS",
-      "KS",
-      "AS"
-     ]
-    },
-    "events": [
-     {
-      "t": 15580,
-      "ev": "play()"
-     },
-     {
-      "t": 15580,
-      "ev": "callout-added",
-      "cls": "flush",
-      "text": "你使用了10–A 同花順！"
-     },
-     {
-      "t": 15661,
-      "ev": "waiting",
-      "ct": 0,
-      "size": "0x0"
-     },
-     {
-      "t": 15901,
-      "ev": "loadedmetadata",
-      "ct": 0,
-      "size": "540x960"
-     },
-     {
-      "t": 16025,
-      "ev": "canplay",
-      "ct": 0,
-      "size": "540x960"
-     },
-     {
-      "t": 16025,
-      "ev": "playing",
-      "ct": 0,
-      "size": "540x960"
-     },
-     {
-      "t": 16026,
-      "ev": "play-ok"
-     },
-     {
-      "t": 22745,
-      "ev": "ended",
-      "ct": 6.63,
-      "size": "540x960"
-     },
-     {
-      "t": 24559,
-      "ev": "callout-removed",
-      "cls": "flush on"
-     }
-    ],
-    "samples": [
-     {
-      "ms": 78,
-      "flush": false,
-      "on": false,
-      "forge": false,
-      "caption": false,
-      "ct": null,
-      "cards": null,
-      "name": null,
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 494,
-      "flush": true,
-      "on": false,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 0,
-      "ended": false,
-      "ready": 0,
-      "cards": [
-       [
-        -626,
-        369,
-        -23,
-        604
-       ],
-       [
-        -386,
-        370,
-        146,
-        629
-       ],
-       [
-        -168,
-        378,
-        323,
-        685
-       ],
-       [
-        56,
-        397,
-        562,
-        794
-       ],
-       [
-        323,
-        430,
-        1072,
-        1020
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 1006,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 0.05,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -626,
-        369,
-        -23,
-        604
-       ],
-       [
-        -386,
-        370,
-        146,
-        629
-       ],
-       [
-        -168,
-        378,
-        323,
-        685
-       ],
-       [
-        56,
-        397,
-        562,
-        794
-       ],
-       [
-        323,
-        430,
-        1072,
-        1020
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 1608,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 0.65,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -717,
-        462,
-        -41,
-        761
-       ],
-       [
-        -393,
-        457,
-        139,
-        739
-       ],
-       [
-        -122,
-        456,
-        343,
-        769
-       ],
-       [
-        140,
-        465,
-        674,
-        841
-       ],
-       [
-        435,
-        485,
-        1149,
-        990
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 2478,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 1.52,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -498,
-        622,
-        79,
-        1194
-       ],
-       [
-        -116,
-        588,
-        309,
-        1000
-       ],
-       [
-        92,
-        568,
-        509,
-        899
-       ],
-       [
-        250,
-        559,
-        708,
-        846
-       ],
-       [
-        403,
-        560,
-        932,
-        825
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 2972,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 2.01,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -465,
-        725,
-        55,
-        1280
-       ],
-       [
-        -125,
-        692,
-        276,
-        1110
-       ],
-       [
-        93,
-        674,
-        472,
-        1019
-       ],
-       [
-        244,
-        668,
-        669,
-        972
-       ],
-       [
-        394,
-        672,
-        892,
-        957
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 3462,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 2.5,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -397,
-        760,
-        16,
-        1020
-       ],
-       [
-        -212,
-        756,
-        151,
-        1033
-       ],
-       [
-        -45,
-        761,
-        287,
-        1072
-       ],
-       [
-        121,
-        778,
-        453,
-        1147
-       ],
-       [
-        305,
-        810,
-        716,
-        1281
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 3950,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 2.99,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -212,
-        780,
-        179,
-        1097
-       ],
-       [
-        -120,
-        824,
-        305,
-        1234
-       ],
-       [
-        -27,
-        889,
-        462,
-        1466
-       ],
-       [
-        75,
-        989,
-        686,
-        1935
-       ],
-       [
-        208,
-        1158,
-        1090,
-        3309
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 4310,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 3.35,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -208,
-        794,
-        200,
-        1156
-       ],
-       [
-        -112,
-        844,
-        336,
-        1321
-       ],
-       [
-        -14,
-        919,
-        509,
-        1614
-       ],
-       [
-        99,
-        1036,
-        769,
-        2249
-       ],
-       [
-        256,
-        1239,
-        1278,
-        4576
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 4801,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 3.84,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -416,
-        826,
-        59,
-        1261
-       ],
-       [
-        -223,
-        834,
-        208,
-        1322
-       ],
-       [
-        -42,
-        858,
-        367,
-        1442
-       ],
-       [
-        149,
-        902,
-        592,
-        1663
-       ],
-       [
-        382,
-        975,
-        1039,
-        2107
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 5291,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 4.33,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -611,
-        898,
-        -76,
-        1705
-       ],
-       [
-        -258,
-        848,
-        151,
-        1459
-       ],
-       [
-        -4,
-        820,
-        348,
-        1327
-       ],
-       [
-        170,
-        810,
-        542,
-        1258
-       ],
-       [
-        319,
-        816,
-        754,
-        1235
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 5786,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 4.83,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -563,
-        1006,
-        81,
-        2236
-       ],
-       [
-        -272,
-        863,
-        217,
-        1582
-       ],
-       [
-        -85,
-        772,
-        326,
-        1270
-       ],
-       [
-        58,
-        711,
-        425,
-        1090
-       ],
-       [
-        178,
-        669,
-        521,
-        976
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 6280,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 5.32,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        -231,
-        793,
-        158,
-        1245
-       ],
-       [
-        -85,
-        718,
-        245,
-        1053
-       ],
-       [
-        30,
-        666,
-        324,
-        932
-       ],
-       [
-        128,
-        629,
-        401,
-        851
-       ],
-       [
-        219,
-        603,
-        479,
-        794
-       ]
-      ],
-      "name": [
-       216,
-       584,
-       589,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     },
-     {
-      "ms": 6777,
-      "flush": true,
-      "on": true,
-      "forge": false,
-      "caption": false,
-      "text": "你使用了10–A 同花順！",
-      "ct": 5.82,
-      "ended": false,
-      "ready": 4,
-      "cards": [
-       [
-        5,
-        548,
-        157,
-        658
-       ],
-       [
-        79,
-        535,
-        224,
-        633
-       ],
-       [
-        148,
-        527,
-        289,
-        617
-       ],
-       [
-        215,
-        523,
-        355,
-        607
-       ],
-       [
-        282,
-        524,
-        424,
-        602
-       ]
-      ],
-      "name": [
-       130,
-       584,
-       504,
-       638
-      ],
-      "vw": [
-       390,
-       664
-      ]
-     }
-    ],
-    "video played": true,
-    "video ended": true,
-    "plain caption": null
-   },
-   "shots": [
-    "5-flush-hand-sorted.jpg",
-    "5-flush-selected.jpg",
-    "5-flush-ms250.jpg",
-    "5-flush-ct1.jpg",
-    "5-flush-ct3.jpg",
-    "5-flush-ct6.2.jpg",
-    "5-flush-outro.jpg",
-    "5-flush-after.jpg",
-    "5-flush-later.jpg"
-   ],
-   "console": [],
-   "network": [
-    "[5-flush] 200 /flush/S.mp4 video/mp4",
-    "[5-flush] 200 /flush/S.json application/json; charset=utf-8"
-   ],
-   "errors": [],
-   "ms": 27361
-  },
-  "5b-flush-again": {
-   "status": "pass",
-   "checks": [
-    {
-     "name": "sorted by suit",
-     "ok": true,
-     "detail": [
-      "3C",
-      "6C",
-      "9C",
-      "JC",
-      "QC",
-      "2C",
-      "3D",
-      "5D",
-      "7D",
-      "TD",
-      "JD",
-      "QD",
-      "2D",
-      "3H",
-      "5H",
-      "6H",
-      "7H",
-      "9H",
-      "QH",
-      "5S",
-      "6S",
-      "9S",
-      "TS",
-      "JS",
-      "QS",
-      "KS",
-      "AS"
-     ]
-    },
-    {
-     "name": "table with 27 cards: no horizontal overflow",
-     "ok": true,
-     "detail": {
-      "inner": [
-       390,
-       664
-      ],
-      "scroll": [
-       390,
-       664
-      ],
-      "x": 0,
-      "outside": [
-       "DIV.desk -14..404"
-      ]
-     }
-    },
-    {
-     "name": "flower video played",
-     "ok": true
-    },
-    {
-     "name": "video reached end",
-     "ok": true
-    },
-    {
-     "name": "five cards visible during video",
-     "ok": true,
-     "detail": [
-      {
-       "ms": 7053,
-       "flush": true,
-       "on": true,
-       "forge": false,
-       "caption": false,
-       "text": "你使用了9–K 同花順！",
-       "ct": 6.23,
+       "text": "你使用了A–5 同花順！",
+       "ct": 6.31,
        "ended": false,
        "ready": 4,
        "cards": [
@@ -1621,13 +1665,13 @@
        ]
       },
       {
-       "ms": 7182,
+       "ms": 7360,
        "flush": true,
        "on": true,
        "forge": false,
        "caption": false,
-       "text": "你使用了9–K 同花順！",
-       "ct": 6.35,
+       "text": "你使用了A–5 同花順！",
+       "ct": 6.44,
        "ended": false,
        "ready": 4,
        "cards": [
@@ -1674,13 +1718,13 @@
        ]
       },
       {
-       "ms": 7332,
+       "ms": 7484,
        "flush": true,
        "on": true,
        "forge": false,
        "caption": false,
-       "text": "你使用了9–K 同花順！",
-       "ct": 6.51,
+       "text": "你使用了A–5 同花順！",
+       "ct": 6.56,
        "ended": false,
        "ready": 4,
        "cards": [
@@ -1732,13 +1776,13 @@
      "name": "cards and title inside viewport at end of video",
      "ok": true,
      "detail": {
-      "ms": 7332,
+      "ms": 7484,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 6.51,
+      "text": "你使用了A–5 同花順！",
+      "ct": 6.56,
       "ended": false,
       "ready": 4,
       "cards": [
@@ -1787,88 +1831,104 @@
     },
     {
      "name": "table recovers (no leftover overlay)",
-     "ok": true
+     "ok": false
     }
    ],
    "notes": {
     "straight flush: deals tried": 1,
     "cards": [
-     "9S",
-     "TS",
-     "JS",
-     "QS",
-     "KS"
+     "3S",
+     "4S",
+     "5S",
+     "AS",
+     "2S"
     ],
     "blockedTurns": [
      "第一手要包含 ♣3\n\n提示\n不出\n出 5 張",
      "沒有牌能壓一條龍\n\n提示\n不出\n出 5 張"
     ],
     "card tap stats": {
-     "taps": 15,
+     "taps": 16,
      "missed": 0,
      "forced": 0,
      "keep": [
-      "9S",
-      "TS",
-      "JS",
-      "QS",
-      "KS"
+      "3S",
+      "4S",
+      "5S",
+      "AS",
+      "2S"
      ]
     },
     "events": [
      {
-      "t": 18179,
+      "t": 20268,
       "ev": "play()"
      },
      {
-      "t": 18179,
+      "t": 20268,
       "ev": "callout-added",
       "cls": "flush",
-      "text": "你使用了9–K 同花順！"
+      "text": "你使用了A–5 同花順！"
      },
      {
-      "t": 18192,
+      "t": 20289,
       "ev": "waiting",
       "ct": 0,
       "size": "0x0"
      },
      {
-      "t": 18465,
+      "t": 20661,
       "ev": "loadedmetadata",
       "ct": 0,
       "size": "540x960"
      },
      {
-      "t": 18489,
+      "t": 20702,
       "ev": "canplay",
       "ct": 0,
       "size": "540x960"
      },
      {
-      "t": 18489,
+      "t": 20702,
       "ev": "playing",
       "ct": 0,
       "size": "540x960"
      },
      {
-      "t": 18489,
+      "t": 20702,
       "ev": "play-ok"
      },
      {
-      "t": 25208,
+      "t": 27440,
       "ev": "ended",
       "ct": 6.63,
       "size": "540x960"
      },
      {
-      "t": 27028,
+      "t": 29288,
       "ev": "callout-removed",
       "cls": "flush on"
+     },
+     {
+      "t": 29775,
+      "ev": "play()"
+     },
+     {
+      "t": 29775,
+      "ev": "callout-added",
+      "cls": "flush",
+      "text": "貢丸使用了4–8 同花順！"
+     },
+     {
+      "t": 29872,
+      "ev": "waiting",
+      "ct": 0,
+      "size": "0x0"
      }
     ],
     "samples": [
      {
-      "ms": 78,
+      "ms": 103,
       "flush": false,
       "on": false,
       "forge": false,
@@ -1882,12 +1942,12 @@
       ]
      },
      {
-      "ms": 632,
+      "ms": 654,
       "flush": true,
       "on": false,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 0,
       "ended": false,
       "ready": 0,
@@ -1935,45 +1995,45 @@
       ]
      },
      {
-      "ms": 1142,
+      "ms": 1238,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 0.32,
       "ended": false,
       "ready": 4,
       "cards": [
        [
-        -653,
-        396,
-        -30,
-        641
+        -647,
+        389,
+        -28,
+        632
        ],
        [
-        -391,
-        394,
-        142,
-        660
+        -390,
+        388,
+        143,
+        652
        ],
        [
-        -158,
-        400,
-        320,
-        709
+        -161,
+        395,
+        321,
+        703
        ],
        [
-        77,
-        416,
-        596,
-        808
+        72,
+        411,
+        588,
+        804
        ],
        [
-        355,
-        445,
-        1100,
-        1010
+        347,
+        441,
+        1094,
+        1012
        ]
       ],
       "name": [
@@ -1988,13 +2048,13 @@
       ]
      },
      {
-      "ms": 1639,
+      "ms": 1745,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 0.81,
+      "text": "你使用了A–5 同花順！",
+      "ct": 0.82,
       "ended": false,
       "ready": 4,
       "cards": [
@@ -2041,12 +2101,12 @@
       ]
      },
      {
-      "ms": 2137,
+      "ms": 2237,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 1.31,
       "ended": false,
       "ready": 4,
@@ -2094,45 +2154,45 @@
       ]
      },
      {
-      "ms": 2638,
+      "ms": 2732,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 1.81,
       "ended": false,
       "ready": 4,
       "cards": [
        [
-        -436,
-        693,
-        113,
-        1308
+        -432,
+        683,
+        120,
+        1302
        ],
        [
-        -74,
-        653,
-        328,
-        1092
+        -73,
+        643,
+        334,
+        1082
        ],
        [
-        100,
-        629,
-        514,
-        978
+        101,
+        619,
+        519,
+        967
        ],
        [
-        252,
-        618,
-        699,
-        917
+        253,
+        607,
+        703,
+        904
        ],
        [
-        399,
-        616,
-        904,
-        889
+        400,
+        605,
+        905,
+        875
        ]
       ],
       "name": [
@@ -2147,12 +2207,12 @@
       ]
      },
      {
-      "ms": 3134,
+      "ms": 3231,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 2.31,
       "ended": false,
       "ready": 4,
@@ -2200,45 +2260,45 @@
       ]
      },
      {
-      "ms": 3638,
+      "ms": 3736,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 2.81,
       "ended": false,
       "ready": 4,
       "cards": [
        [
-        -303,
-        748,
-        80,
-        1012
+        -285,
+        752,
+        97,
+        1025
        ],
        [
-        -184,
-        769,
-        199,
-        1080
+        -174,
+        778,
+        217,
+        1105
        ],
        [
-        -70,
-        801,
-        332,
-        1191
+        -65,
+        816,
+        352,
+        1235
        ],
        [
-        52,
-        852,
-        495,
-        1381
+        50,
+        875,
+        522,
+        1463
        ],
        [
-        196,
-        930,
-        720,
-        1753
+        190,
+        967,
+        768,
+        1934
        ]
       ],
       "name": [
@@ -2253,45 +2313,45 @@
       ]
      },
      {
-      "ms": 4135,
+      "ms": 4245,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 3.31,
+      "text": "你使用了A–5 同花順！",
+      "ct": 3.32,
       "ended": false,
       "ready": 4,
       "cards": [
        [
-        -199,
-        795,
-        206,
-        1152
+        -208,
+        794,
+        200,
+        1156
        ],
        [
-        -106,
-        846,
-        342,
-        1319
+        -112,
+        844,
+        336,
+        1321
        ],
        [
-        -11,
-        922,
-        516,
-        1617
+        -14,
+        919,
+        509,
+        1614
        ],
        [
-        98,
-        1043,
-        779,
-        2269
+        99,
+        1036,
+        769,
+        2249
        ],
        [
-        248,
-        1253,
-        1307,
-        4737
+        256,
+        1239,
+        1278,
+        4576
        ]
       ],
       "name": [
@@ -2306,13 +2366,13 @@
       ]
      },
      {
-      "ms": 4634,
+      "ms": 4743,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 3.81,
+      "text": "你使用了A–5 同花順！",
+      "ct": 3.82,
       "ended": false,
       "ready": 4,
       "cards": [
@@ -2359,12 +2419,12 @@
       ]
      },
      {
-      "ms": 5139,
+      "ms": 5235,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
+      "text": "你使用了A–5 同花順！",
       "ct": 4.31,
       "ended": false,
       "ready": 4,
@@ -2412,45 +2472,45 @@
       ]
      },
      {
-      "ms": 5666,
+      "ms": 5731,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 4.84,
+      "text": "你使用了A–5 同花順！",
+      "ct": 4.81,
       "ended": false,
       "ready": 4,
       "cards": [
        [
-        -563,
-        1006,
-        81,
-        2236
+        -560,
+        1000,
+        70,
+        2238
        ],
        [
-        -272,
-        863,
-        217,
-        1582
+        -270,
+        862,
+        214,
+        1590
        ],
        [
-        -85,
-        772,
-        326,
-        1270
+        -81,
+        775,
+        329,
+        1281
        ],
        [
-        58,
-        711,
-        425,
-        1090
+        63,
+        716,
+        433,
+        1103
        ],
        [
-        178,
-        669,
-        521,
-        976
+        186,
+        675,
+        534,
+        991
        ]
       ],
       "name": [
@@ -2465,13 +2525,13 @@
       ]
      },
      {
-      "ms": 6162,
+      "ms": 6225,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 5.34,
+      "text": "你使用了A–5 同花順！",
+      "ct": 5.3,
       "ended": false,
       "ready": 4,
       "cards": [
@@ -2518,51 +2578,51 @@
       ]
      },
      {
-      "ms": 6678,
+      "ms": 6737,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 5.85,
+      "text": "你使用了A–5 同花順！",
+      "ct": 5.81,
       "ended": false,
       "ready": 4,
       "cards": [
        [
-        12,
-        536,
-        153,
-        635
+        5,
+        548,
+        157,
+        658
        ],
        [
-        83,
-        525,
-        218,
-        615
+        79,
+        535,
+        224,
+        633
        ],
        [
-        150,
-        519,
+        148,
+        527,
+        289,
+        617
+       ],
+       [
+        215,
+        523,
+        355,
+        607
+       ],
+       [
         282,
-        601
-       ],
-       [
-        216,
-        516,
-        347,
-        593
-       ],
-       [
-        282,
-        518,
-        415,
-        591
+        524,
+        424,
+        602
        ]
       ],
       "name": [
-       88,
+       130,
        584,
-       461,
+       504,
        638
       ],
       "vw": [
@@ -2571,13 +2631,13 @@
       ]
      },
      {
-      "ms": 7182,
+      "ms": 7236,
       "flush": true,
       "on": true,
       "forge": false,
       "caption": false,
-      "text": "你使用了9–K 同花順！",
-      "ct": 6.35,
+      "text": "你使用了A–5 同花順！",
+      "ct": 6.31,
       "ended": false,
       "ready": 4,
       "cards": [
@@ -2638,44 +2698,46 @@
    "console": [],
    "network": [
     "[5b-flush-again] 200 /flush/S.mp4 video/mp4",
-    "[5b-flush-again] 200 /flush/S.json application/json; charset=utf-8"
+    "[5b-flush-again] 200 /flush/S.json application/json; charset=utf-8",
+    "[5b-flush-again] 200 /flush/H.mp4 video/mp4",
+    "[5b-flush-again] 200 /flush/H.json application/json; charset=utf-8"
    ],
    "errors": [],
-   "ms": 29879
+   "ms": 32335
   },
   "6-flush-blocked": {
-   "status": "error",
+   "status": "pass",
    "checks": [
     {
      "name": "sorted by suit",
      "ok": true,
      "detail": [
       "3C",
+      "5C",
+      "6C",
       "7C",
-      "TC",
+      "8C",
       "QC",
-      "KC",
-      "AC",
+      "2C",
       "3D",
       "4D",
       "5D",
       "6D",
-      "7D",
       "9D",
       "TD",
+      "JD",
+      "QD",
       "KD",
       "2D",
+      "3H",
       "7H",
-      "9H",
-      "TH",
+      "JH",
+      "AH",
+      "3S",
       "4S",
       "5S",
-      "6S",
-      "9S",
-      "JS",
+      "7S",
       "KS",
-      "AS",
-      "2S",
       "X2"
      ]
     },
@@ -2696,6 +2758,24 @@
        "DIV.desk -14..404"
       ]
      }
+    },
+    {
+     "name": "video did not play",
+     "ok": true
+    },
+    {
+     "name": "plain caption fallback shown",
+     "ok": true,
+     "detail": {
+      "t": 18074,
+      "ev": "callout-added",
+      "cls": "call t6",
+      "text": "你使用了 2–6 同花順！"
+     }
+    },
+    {
+     "name": "table recovers (no leftover overlay)",
+     "ok": true
     }
    ],
    "notes": {
@@ -2705,23 +2785,132 @@
      "4D",
      "5D",
      "6D",
-     "7D"
+     "2D"
     ],
     "blockedTurns": [
-     "第一手要包含 ♣3\n\n提示\n不出\n出 5 張"
-    ]
+     "第一手要包含 ♣3\n\n提示\n不出\n出 5 張",
+     "沒有牌能壓一條龍\n\n提示\n不出\n出 5 張"
+    ],
+    "card tap stats": {
+     "taps": 16,
+     "missed": 0,
+     "forced": 0,
+     "keep": [
+      "3D",
+      "4D",
+      "5D",
+      "6D",
+      "2D"
+     ]
+    },
+    "events": [
+     {
+      "t": 18074,
+      "ev": "callout-added",
+      "cls": "call t6",
+      "text": "你使用了 2–6 同花順！"
+     },
+     {
+      "t": 20234,
+      "ev": "callout-removed",
+      "cls": "call t6"
+     }
+    ],
+    "samples": [
+     {
+      "ms": 1,
+      "flush": false,
+      "on": false,
+      "forge": false,
+      "caption": false,
+      "ct": null,
+      "cards": null,
+      "name": null,
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 1171,
+      "flush": false,
+      "on": false,
+      "forge": false,
+      "caption": true,
+      "text": "你使用了 2–6 同花順！",
+      "ct": null,
+      "cards": null,
+      "name": null,
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 1640,
+      "flush": false,
+      "on": false,
+      "forge": false,
+      "caption": true,
+      "text": "你使用了 2–6 同花順！",
+      "ct": null,
+      "cards": null,
+      "name": null,
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 2134,
+      "flush": false,
+      "on": false,
+      "forge": false,
+      "caption": true,
+      "text": "你使用了 2–6 同花順！",
+      "ct": null,
+      "cards": null,
+      "name": null,
+      "vw": [
+       390,
+       664
+      ]
+     },
+     {
+      "ms": 2672,
+      "flush": false,
+      "on": false,
+      "forge": false,
+      "caption": false,
+      "ct": null,
+      "cards": null,
+      "name": null,
+      "vw": [
+       390,
+       664
+      ]
+     }
+    ],
+    "video played": false,
+    "video ended": false,
+    "plain caption": "你使用了 2–6 同花順！",
+    "fallback delay ms": 0
    },
    "shots": [
     "6-flush-blocked-hand-sorted.jpg",
-    "6-flush-blocked-error-0.jpg"
+    "6-flush-blocked-selected.jpg",
+    "6-flush-blocked-ms500.jpg",
+    "6-flush-blocked-ms1300.jpg",
+    "6-flush-blocked-after.jpg",
+    "6-flush-blocked-later.jpg"
    ],
    "console": [],
-   "network": [],
-   "errors": [
-    "locator.getAttribute: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('[data-testid=\"hand-card\"][data-card=\"4D\"]')\n\n    at toggle (/Users/runner/work/Poker-online/Poker-online/test/sim-iphone.mjs:86:88)\n    at playCombo (/Users/runner/work/Poker-online/Poker-online/test/sim-iphone.mjs:131:34)\n    at async file:///Users/runner/work/Poker-online/Poker-online/test/sim-iphone.mjs:251:5\n    at async run (/Users/runner/work/Poker-online/Poker-online/test/sim-iphone.mjs:65:9)\n    at async file:///Users/runner/work/Poker-online/Poker-online/test/sim-iphone.mjs:245:105",
-    "page0: 單人練習 換玩法 離開 測試甲 發牌 27電腦 簡單貢丸 你先出，什麼牌型都可以 沒人要壓，你 重新出牌 依牌型排 收合 嗆聲 紀錄 規則 可以出：一張 提示 不出 出 1 張 已依花色理牌"
+   "network": [
+    "[6-flush-blocked] failed /flush/D.mp4 Blocked by Web Inspector",
+    "[6-flush-blocked] failed /flush/D.json Blocked by Web Inspector"
    ],
-   "ms": 44715
+   "errors": [],
+   "ms": 23190
   },
   "7-quads": {
    "status": "pass",
@@ -2732,48 +2921,86 @@
     }
    ],
    "notes": {
-    "quads: deals tried": 3,
+    "quads: deals tried": 2,
     "cards": [
-     "7C",
-     "7D",
-     "7H",
-     "7S",
-     "3C"
+     "8C",
+     "8D",
+     "8H",
+     "8S",
+     "3D"
     ],
     "card tap stats": {
-     "taps": 5,
-     "missed": 0,
+     "taps": 6,
+     "missed": 1,
      "forced": 0,
      "keep": [
-      "7C",
-      "7D",
-      "7H",
-      "7S",
-      "3C"
+      "8C",
+      "8D",
+      "8H",
+      "8S",
+      "3D"
      ]
     },
     "events": [
      {
-      "t": 18483,
+      "t": 19700,
       "ev": "callout-added",
       "cls": "forge",
-      "text": "カン！カン！ガキン！ジュウウキィン你使用了7 鐵支！"
+      "text": "カン！カン！ガキン！ジュウウキィン你使用了8 鐵支！"
      },
      {
-      "t": 20616,
+      "t": 21982,
       "ev": "callout-removed",
       "cls": "forge"
      },
      {
-      "t": 20728,
-      "ev": "callout-added",
-      "cls": "call t6",
-      "text": "貢丸使用了 一條龍！"
+      "t": 22585,
+      "ev": "play()"
      },
      {
-      "t": 22888,
+      "t": 22585,
+      "ev": "callout-added",
+      "cls": "flush",
+      "text": "貢丸使用了A–5 同花順！"
+     },
+     {
+      "t": 22681,
+      "ev": "waiting",
+      "ct": 0,
+      "size": "0x0"
+     },
+     {
+      "t": 22943,
+      "ev": "loadedmetadata",
+      "ct": 0,
+      "size": "540x960"
+     },
+     {
+      "t": 23009,
+      "ev": "canplay",
+      "ct": 0,
+      "size": "540x960"
+     },
+     {
+      "t": 23009,
+      "ev": "playing",
+      "ct": 0,
+      "size": "540x960"
+     },
+     {
+      "t": 23009,
+      "ev": "play-ok"
+     },
+     {
+      "t": 29814,
+      "ev": "ended",
+      "ct": 6.63,
+      "size": "540x960"
+     },
+     {
+      "t": 31622,
       "ev": "callout-removed",
-      "cls": "call t6"
+      "cls": "flush on"
      }
     ]
    },
@@ -2781,13 +3008,135 @@
     "7-ms1000.jpg",
     "7-ms1900.jpg",
     "7-ms2400.jpg",
+    "7-outro.jpg",
     "7-after.jpg"
    ],
    "console": [],
-   "network": [],
+   "network": [
+    "[quads] 200 /flush/S.mp4 video/mp4",
+    "[quads] 200 /flush/S.json application/json; charset=utf-8"
+   ],
    "errors": [],
-   "ms": 24226
+   "ms": 32921
+  },
+  "8-small-phone": {
+   "status": "pass",
+   "checks": [
+    {
+     "name": "SE table with 27 cards: no horizontal overflow",
+     "ok": true,
+     "detail": {
+      "inner": [
+       320,
+       568
+      ],
+      "scroll": [
+       320,
+       568
+      ],
+      "x": 0,
+      "outside": [
+       "DIV.desk -14..334"
+      ]
+     }
+    },
+    {
+     "name": "flower video played on SE",
+     "ok": true,
+     "detail": [
+      {
+       "t": 13820,
+       "ev": "play()"
+      },
+      {
+       "t": 13820,
+       "ev": "callout-added",
+       "cls": "flush",
+       "text": "你使用了6–10 同花順！"
+      },
+      {
+       "t": 13829,
+       "ev": "waiting",
+       "ct": 0,
+       "size": "0x0"
+      },
+      {
+       "t": 14037,
+       "ev": "loadedmetadata",
+       "ct": 0,
+       "size": "540x960"
+      },
+      {
+       "t": 14056,
+       "ev": "canplay",
+       "ct": 0,
+       "size": "540x960"
+      },
+      {
+       "t": 14056,
+       "ev": "playing",
+       "ct": 0,
+       "size": "540x960"
+      },
+      {
+       "t": 14056,
+       "ev": "play-ok"
+      },
+      {
+       "t": 20873,
+       "ev": "ended",
+       "ct": 6.63,
+       "size": "540x960"
+      },
+      {
+       "t": 22692,
+       "ev": "callout-removed",
+       "cls": "flush on"
+      }
+     ]
+    }
+   ],
+   "notes": {
+    "straight flush: deals tried": 1,
+    "cards": [
+     "6C",
+     "7C",
+     "8C",
+     "9C",
+     "TC"
+    ],
+    "blockedTurns": [
+     "第一手要包含 ♣3\n\n提示\n不出\n出 5 張",
+     "沒有牌能壓一條龍\n\n提示\n不出\n出 5 張"
+    ],
+    "card tap stats": {
+     "taps": 16,
+     "missed": 0,
+     "forced": 0,
+     "keep": [
+      "6C",
+      "7C",
+      "8C",
+      "9C",
+      "TC"
+     ]
+    }
+   },
+   "shots": [
+    "8-se-hand.jpg",
+    "8-se-selected.jpg",
+    "8-se-ct6.2.jpg",
+    "8-se-outro.jpg",
+    "8-se-after.jpg"
+   ],
+   "console": [],
+   "network": [
+    "[se] 200 /flush/C.json application/json; charset=utf-8",
+    "[se] 200 /flush/C.mp4 video/mp4"
+   ],
+   "errors": [],
+   "ms": 23980
   }
  },
- "finished": "2026-12-27T07:18:40.953Z"
+ "finished": "2026-12-27T07:31:13.313Z"
 }
