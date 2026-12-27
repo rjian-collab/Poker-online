@@ -8,6 +8,7 @@ const COMBOS = [
   ['一張', '任何一張牌'], ['配', '兩張同點數'], ['順', '五張連號，花色不限'], ['胡', '三張同點數，再加一個配'], ['鐵支', '四張同點數，再加一張'], ['同花順', '五張連號又同花色'], ['一條龍', '13 張，3 到 2 每個點數各一張'],
   ['兩對', '兩個配再加一張，看玩法'], ['小順', '三張連號又同花色，看玩法'],
 ];
+const AI = () => h('p', {}, h('small', {}, '同花順背景由 AI 生成。'));
 const list = a => h('ul', { class: 'fixed' }, a.map(t => h('li', {}, t)));
 const pairs = a => h('dl', { class: 'summary' }, a.map(([t, d]) => h('div', {}, h('dt', {}, t), h('dd', {}, d))));
 const combos = e => e.id === 'bigtwo' && [h('h3', {}, '牌型'), pairs(COMBOS)];
@@ -16,12 +17,12 @@ export function showCurrent(e, rules, lobby) {
   const f = FINISH.find(x => x.id === (rules?.finish ?? 'first'));
   const m = e.modes.find(x => x.id === lobby?.modeId);
   dialog(`本局：${m?.label ?? e.name}`, m && h('p', {}, `${m.help}。`), h('p', { tid: 'rule-finish' }, `有人出完後：${f.label}，${f.help}。`), h('p', {}, HOW[e.id]), combos(e), h('h3', {}, '固定規則'), list(e.fixedRules),
-    rules?.jokers === 'wild' && [h('h3', {}, '鬼牌'), list(e.jokerRules)]);
+    rules?.jokers === 'wild' && [h('h3', {}, '鬼牌'), list(e.jokerRules)], e.id === 'bigtwo' && AI());
 }
 export function showGuide(engines) {
   dialog('規則說明', h('p', {}, '先投票選遊戲，再選玩法，3 人以上再選有人出完後要不要繼續。每輪 10 秒，沒選算廢票；票數一樣就隨機抽一個。'), h('h3', {}, '有人出完後呢？'), pairs(FINISH.map(f => [f.label, f.help])), engines.map(e => h('section', { class: 'guide' },
     h('h3', {}, `${e.name}（${e.minPlayers} 到 ${e.maxPlayers} 人）`), h('p', {}, HOW[e.id]), combos(e),
     h('h3', {}, '可以投票的玩法'), pairs(e.modes.map(m => [m.label, m.help])),
     h('details', {}, h('summary', {}, '固定規則'), list(e.fixedRules)),
-    h('details', {}, h('summary', {}, '有鬼牌時'), list(e.jokerRules)))));
+    h('details', {}, h('summary', {}, '有鬼牌時'), list(e.jokerRules)))), AI());
 }
