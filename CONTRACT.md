@@ -36,7 +36,7 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 - 動作：`{type:'play', cards:[id], as?:{鬼牌id:代替的牌}}`、`{type:'pass'}`
   - `as`（選填）指定鬼牌代表的點數與花色：這手的每張鬼牌都要指定、不能是 2、不能和同一手其他牌重複，由引擎（房主端）驗證；省略時自動取最大。`legalReason(view, cards, as?)`、`reading(view, cards, as?)` 同樣接受。選擇畫面在 `src/ui/joker.js`：`jokerOutcomes(view, cards)` 有兩種以上結果才跳出來，用 `readingAs` 顯示每種選法。
   - 一條龍（`combo.type:'dragon'`，13 張，3 到 2 各一張、花色不限）：輪到自己隨時可出，壓過任何牌型（不受 bombs、fiveRank 限制），沒有牌能壓它（另一條龍也不行）。鬼牌只能補缺的點數，2 要真牌。第一手仍須含梅花 3。匯出 `dragonIn(hand, mustInclude)`。`key` 是空字串。
-  - 鐵支、同花順不能壓一張 2 和一對 2（鬼牌單出算黑桃 A，仍可壓）。
+  - 鐵支、同花順不能壓一張 2（一對 2 可以壓；鬼牌單出算黑桃 A，仍可壓）。
 - view 另有：`table:{player,cards,combo:{type,label}, as?:{鬼牌id:代替的牌}}|null`、`dealer:座位編號`、`passed:[bool]`、`mustInclude:id|null`、`canPass:bool`
 - 另匯出 `classify(cards, rules)`、`legalReason(view, cards)`（回 null 表合法，否則中文原因，UI 用來即時提示）、`suggest(view)`（回一組可出的牌或 null，給「提示」按鈕）。
 - view 另有 `notices:[{type:'dealer'|'redeal'|'draw', text, player?, count?}]`：開局的發牌者、重洗與補牌訊息，只公開張數，第一輪結束後清空。Room 開局時也把它當 events 送出。文字同樣用 `{p0}` 佔位。
@@ -61,7 +61,7 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
   - twoPair：兩對加一張單張（預設不行）。只比大對子：點數→大對子最大花色；小對子與單張不看
   - flush：不可單獨出／花色優先／點數優先
   - triple：是否可出三條（單獨三張）
-  - bombs：鐵支、同花順可壓任何牌型（台式）／只能壓五張牌（港式）；兩者都壓不了一張 2 和一對 2。同花順 > 鐵支
+  - bombs：鐵支、同花順可壓任何牌型（台式）／只能壓五張牌（港式）；兩者都壓不了一張 2（只能壓五張牌時，本來就壓不了配）。同花順 > 鐵支
   - fiveRank：五張牌型能否跨牌型互壓（港式：兩對<順<花<葫蘆<鐵<同花順）／須同牌型（台式，僅怪物例外）
   - passLock：pass 後本輪不能再出／可再出
   - firstLead（後續局）：上局贏家先出／每局持最小牌者先出

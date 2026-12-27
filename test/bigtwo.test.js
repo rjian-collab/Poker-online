@@ -447,10 +447,10 @@ test('act 擋下亂來的輸入且不改動 state', () => {
 });
 
 const NEW = { twoPair: 'yes', miniStraight: 'yes', triple: 'yes' };
-test('怪物牌壓不了一張 2、一對 2', () => {
+test('怪物牌壓不了一張 2，可以壓一對 2', () => {
   const q = '5C 5D 5H 5S 9C', sf = '4C 5C 6C 7C 8C';
-  for (const bombs of ['any', 'five']) for (const m of [q, sf]) { assert.ok(!can(m, '2C', { bombs })); assert.ok(!can(m, '2C 2D', { bombs })); }
-  assert.equal(why(q, {}, '2S'), '怪物牌壓不了 2'); assert.equal(why(sf, {}, '2S 2H'), '怪物牌壓不了 2');
+  for (const bombs of ['any', 'five']) for (const m of [q, sf]) { assert.ok(!can(m, '2C', { bombs })); assert.equal(can(m, '2C 2D', { bombs }), bombs === 'any'); }
+  assert.equal(why(q, {}, '2S'), '怪物牌壓不了一張 2'); assert.equal(why(sf, {}, '2S'), '怪物牌壓不了一張 2');
   assert.ok(can(q, 'AS')); assert.ok(can(q, '2C 2D 2H', { triple: 'yes' })); assert.ok(can(q, '2C 2D 2H 3S 3H')); wins(sf, q);
   // 鬼牌單出是黑桃 A，不是 2
   const x = G.act(st(['X1 6D', q + ' 3C'], ALL), 0, { type: 'play', cards: ['X1'] });
