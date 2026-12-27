@@ -1,11 +1,11 @@
-// 一條龍專屬動畫：水、火、風、土四條龍，依打出的牌選一條（dragon-look.js）。
+// 一條龍專屬動畫：水、火、風、土四條龍，依打出的牌選一條（dragon-look.js）；清龍固定是霧裡的白金龍。
 // 影片（public/dragon/*.mp4，平板和電腦用 *-wide.mp4：龍一樣大，背景延伸到整個寬度）上半是已乘透明度的顏色、下半是透明度，用 WebGL 合成透明畫面，牌桌一直看得到；iPhone 也能播。
-// 「一條龍！」在影片裡；上面那行「OOO使用了」是網頁的字，跟著影片的時間走。
+// 「一條龍！」「清龍！」在影片裡；上面那行「OOO使用了」是網頁的字，跟著影片的時間走。
 // 打出一條龍時才下載；下載太慢、播不動、解不開、沒有 WebGL，一律回報失敗，改用一般出牌字幕。點一下跳過。
 import './dragon.css';
 import { h } from './dom.js';
-import { W, FPS, CENTER, WIDE, fit, pickArt, pose } from './dragon-look.js';
-const WAIT = 2500, WAIT_WIDE = 4000, START = 1500, STALL = 1500, ROOM = { water: 420, fire: 430, wind: 390, earth: 420 };
+import { W, FPS, CENTER, CLEAN, WIDE, fit, pickArt, pose } from './dragon-look.js';
+const WAIT = 2500, WAIT_WIDE = 4000, START = 1500, STALL = 1500, ROOM = { water: 420, fire: 430, wind: 390, earth: 420, mist: 400 }, SHEER = '39px "Mist Mincho","Mist Extra"'; // 白金龍的名字用細字型，打出清龍時才下載
 
 const loaded = new Map(); // 檔名 → Promise<網址>；下載完留著，下次直接用
 function load(name) {
@@ -54,6 +54,8 @@ const LAYERS = {
   water: () => shade('#0e1624', .72, 12, 7) + `<defs>${blur('rim', .9)}${grad([[0, '#0e1624'], [.45, '#132641'], [.75, '#173054'], [1, '#2e567d']], -19.6, 25)}${rough(6)}</defs><g filter="url(#dg-rough)"><g filter="url(#dg-rim)">${line('#173054', 8)}${line('#f6f4ec', 5.3)}</g>${T('fill="url(#dg-face)"')}</g>`,
   fire: () => shade('#0d0000', .9, 19.6, 10.7) + `<defs>${blur('hot', 2.5)}${rough(4)}</defs><g filter="url(#dg-hot)" opacity=".4">${line('#c70a00', 2.5, 'transform="translate(0,-3)"')}</g><g filter="url(#dg-rough)">${line('#0a0000', 3.6)}${T('fill="#fffaf3" stroke="#f5451c" stroke-width=".9"')}</g>`,
   wind: () => shade('#03121f', .6, 16, 9) + `<defs>${blur('soft', 2)}<linearGradient id="dg-thread"><stop stop-color="#d1f7ff" stop-opacity="0"/><stop offset=".7" stop-color="#d1f7ff" stop-opacity=".75"/><stop offset="1" stop-color="#d1f7ff" stop-opacity="0"/></linearGradient>${grad([[0, '#ffffff'], [.25, '#f6ffff'], [.25, '#7fa9b8'], [.28, '#7fa9b8'], [.28, '#f6ffff'], [.7, '#d3f5ff'], [.7, '#7fa9b8'], [.73, '#7fa9b8'], [.73, '#c4f1ff'], [1, '#ffffff']], -16.5, 16.5, 'spreadMethod="repeat"')}</defs>${THREADS.map(([y, a, b, w]) => `<rect x="${a}" y="${y}" width="${b - a}" height="${w}" fill="url(#dg-thread)"/>`).join('')}<g filter="url(#dg-soft)" opacity=".35">${line('#05243d', 4.4)}</g>${line('#05243d', 1.5)}${T('fill="url(#dg-face)"')}`,
+  // 月光：細字、淡藍微光、右下一絲金邊
+  mist: () => shade('#080818', .85, 16, 9) + `<defs>${blur('aura', 6)}${blur('halo', 2)}${blur('ink', 1.2)}${grad([[0, '#ffffff'], [.45, '#edf6ff'], [.72, '#fff6db'], [1, '#ffe09e']], -20, 20)}</defs><g filter="url(#dg-ink)" opacity=".86">${line('#0d0f2b', 2)}</g><g filter="url(#dg-aura)" opacity=".7">${line('#8cb8ff', 1.2)}</g><g filter="url(#dg-halo)" opacity=".6">${line('#cce6ff', .5)}</g>${T('fill="#edb352" transform="translate(.9,1.1)"')}${T('fill="url(#dg-face)"')}`,
   // 岩石：疊出厚度，再用濾鏡加斑駁、左上亮邊、右下暗邊
   earth: () => shade('#080504', .88, 19.6, 10.7) + [11, 9, 7, 5, 3, 1].map(d => line('#0d0906', 2.7, `transform="translate(${.445 * d},${.89 * d})"`)).join('') + line('#0d0906', 2.7)
     + ['#1c1612', '#211a15', '#261e19', '#2b231c', '#30261f', '#352b23', '#3a2e26', '#3e3229', '#43362c', '#473a30', '#4c3d33'].map((c, i) => T(`fill="${c}" transform="translate(${(.445 * (11 - i)).toFixed(2)},${(.89 * (11 - i)).toFixed(2)})"`)).join('')
@@ -82,6 +84,7 @@ export function dragon(layer, { kind, who, text, delay = 0, onStart, onEnd }) {
   const skip = () => stop(true), fail = () => stop(false);
   const shape = pickArt(layer.clientWidth || innerWidth, layer.clientHeight || innerHeight); // 開演時決定，中途改變視窗大小只重新擺位置
   const file = load(kind + shape.file); file.catch(() => {}); // 牌還在飛就先開始下載
+  const type = kind === CLEAN ? document.fonts?.load(SHEER, `${who}使用了`).catch(() => {}) : null; // 下載不到就用系統字型
   later(async () => {
     const canvas = h('canvas', { width: shape.w, height: shape.h, style: `left:${(W - shape.w) / 2}px;width:${shape.w}px;height:${shape.h}px`, 'aria-hidden': 'true' });
     canvas.addEventListener('webglcontextlost', fail);
@@ -117,7 +120,7 @@ export function dragon(layer, { kind, who, text, delay = 0, onStart, onEnd }) {
     video.addEventListener('ended', skip, { once: true }); // 最後一格是空的，播完就收
     const late = later(fail, START);
     layer.append(root); addEventListener('keydown', skip); addEventListener('resize', place);
-    name.size(); place(); next();
+    name.size(); type?.then(name.size); place(); next();
     video.src = url; video.play()?.catch(fail); // iPhone 低耗電模式會拒絕自動播放
   }
   return stop;
