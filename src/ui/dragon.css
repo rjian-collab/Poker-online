@@ -4,7 +4,7 @@
 .dragon *{pointer-events:none}
 .dg-video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01} /* 只當畫面來源；完全藏起來有些瀏覽器會停止解碼 */
 .dg-stage{position:absolute;left:0;top:0;width:480px;height:1040px;transform-origin:0 0}
-.dg-stage canvas{position:absolute;left:0;top:0;width:480px;height:1040px}
+.dg-stage canvas{position:absolute;top:0} /* 大小和左右位置由 dragon.js 依影片給：寬版以龍為中心往兩旁多出去 */
 /* 名字可能有任何字，用系統字型；太長時由 dragon.js 整行縮小 */
 .dg-name{position:absolute;left:-80px;width:640px;height:200px;margin-top:-100px;opacity:0;white-space:nowrap;font:900 41px/1 "Noto Serif TC","Noto Serif CJK TC","Songti TC","PMingLiU",serif;will-change:transform,opacity}
 .dg-name.wind,.dg-name.earth{font-family:"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif}

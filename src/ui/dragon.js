@@ -1,27 +1,27 @@
 // 一條龍專屬動畫：水、火、風、土四條龍，依打出的牌選一條（dragon-look.js）。
-// 影片（public/dragon/*.mp4）上半是已乘透明度的顏色、下半是透明度，用 WebGL 合成透明畫面，牌桌一直看得到；iPhone 也能播。
+// 影片（public/dragon/*.mp4，平板和電腦用 *-wide.mp4：龍一樣大，背景延伸到整個寬度）上半是已乘透明度的顏色、下半是透明度，用 WebGL 合成透明畫面，牌桌一直看得到；iPhone 也能播。
 // 「一條龍！」在影片裡；上面那行「OOO使用了」是網頁的字，跟著影片的時間走。
 // 打出一條龍時才下載；下載太慢、播不動、解不開、沒有 WebGL，一律回報失敗，改用一般出牌字幕。點一下跳過。
 import './dragon.css';
 import { h } from './dom.js';
-import { W, H, FPS, CENTER, fit, pose } from './dragon-look.js';
-const WAIT = 2500, START = 1500, STALL = 1500, ROOM = { water: 420, fire: 430, wind: 390, earth: 420 };
+import { W, FPS, CENTER, WIDE, fit, pickArt, pose } from './dragon-look.js';
+const WAIT = 2500, WAIT_WIDE = 4000, START = 1500, STALL = 1500, ROOM = { water: 420, fire: 430, wind: 390, earth: 420 };
 
-const loaded = new Map(); // 龍 → Promise<網址>；下載完留著，下次直接用
-function load(kind) {
-  if (!loaded.has(kind)) {
-    const p = fetch(`/dragon/${kind}.mp4`).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(b => URL.createObjectURL(new Blob([b], { type: 'video/mp4' })));
-    p.catch(() => loaded.delete(kind)); // 失敗的下次重抓
-    loaded.set(kind, p);
+const loaded = new Map(); // 檔名 → Promise<網址>；下載完留著，下次直接用
+function load(name) {
+  if (!loaded.has(name)) {
+    const p = fetch(`/dragon/${name}.mp4`).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(b => URL.createObjectURL(new Blob([b], { type: 'video/mp4' })));
+    p.catch(() => loaded.delete(name)); // 失敗的下次重抓
+    loaded.set(name, p);
   }
-  return loaded.get(kind);
+  return loaded.get(name);
 }
 
 // ---- 透明影片 ----
 const VERT = 'attribute vec2 p;varying vec2 a,b,c;void main(){c=vec2(p.x,1.-p.y);a=vec2(c.x,c.y*.5);b=vec2(c.x,.5+c.y*.5);gl_Position=vec4(p*2.-1.,0,1);}';
-const FRAG = `precision highp float;varying vec2 a,b,c;uniform sampler2D v;uniform vec2 e;
-void main(){float m=clamp((texture2D(v,b).r-.03)/.94,0.,1.);vec2 f=smoothstep(vec2(0),max(e,1e-4),vec2(min(c.x,1.-c.x),c.y));
-gl_FragColor=vec4(min(texture2D(v,a).rgb,m),m)*f.x*f.y;}`;
+const FRAG = `precision highp float;varying vec2 a,b,c;uniform sampler2D v;uniform vec3 e;
+void main(){float m=clamp((texture2D(v,b).r-.03)/.94,0.,1.);vec3 f=smoothstep(vec3(0),max(e,1e-4),vec3(min(c.x,1.-c.x),c.y,1.-c.y));
+gl_FragColor=vec4(min(texture2D(v,a).rgb,m),m)*f.x*f.y*f.z;}`;
 /** 畫布和影片一格一點對齊、不內插，上下兩半的接縫不會互相滲色。 */
 function painter(canvas) {
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false }); if (!gl) throw new Error('沒有 WebGL');
@@ -34,7 +34,7 @@ function painter(canvas) {
   for (const [k, v] of [['MIN_FILTER', 'NEAREST'], ['MAG_FILTER', 'NEAREST'], ['WRAP_S', 'CLAMP_TO_EDGE'], ['WRAP_T', 'CLAMP_TO_EDGE']]) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_${k}`], gl[v]);
   const e = gl.getUniformLocation(prog, 'e'); let first = true;
   return {
-    free, edge: (side, up) => gl.uniform2f(e, side, up),
+    free, edge: f => gl.uniform3f(e, f.side, f.up, f.down),
     draw(video) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (first) { first = false; const x = gl.getError(); if (x) throw new Error(`影片畫不出來 ${x}`); }
@@ -80,12 +80,13 @@ export function dragon(layer, { kind, who, text, delay = 0, onStart, onEnd }) {
     onEnd?.(ok);
   }
   const skip = () => stop(true), fail = () => stop(false);
-  const file = load(kind); file.catch(() => {}); // 牌還在飛就先開始下載
+  const shape = pickArt(layer.clientWidth || innerWidth, layer.clientHeight || innerHeight); // 開演時決定，中途改變視窗大小只重新擺位置
+  const file = load(kind + shape.file); file.catch(() => {}); // 牌還在飛就先開始下載
   later(async () => {
-    const canvas = h('canvas', { width: W, height: H, 'aria-hidden': 'true' });
+    const canvas = h('canvas', { width: shape.w, height: shape.h, style: `left:${(W - shape.w) / 2}px;width:${shape.w}px;height:${shape.h}px`, 'aria-hidden': 'true' });
     canvas.addEventListener('webglcontextlost', fail);
     try { art = painter(canvas); } catch (e) { console.warn(e); return fail(); }
-    const late = later(fail, WAIT);
+    const late = later(fail, shape === WIDE ? WAIT_WIDE : WAIT);
     let url; try { url = await file; } catch { return fail(); }
     clearTimeout(late); if (!done) try { play(url, canvas); } catch (e) { console.warn(e); fail(); }
   }, delay);
@@ -106,7 +107,7 @@ export function dragon(layer, { kind, who, text, delay = 0, onStart, onEnd }) {
     // 有 requestVideoFrameCallback 就跟著實際那一格；沒有、或瀏覽器對看不見的影片不回報，就每次重畫時看播到哪
     const next = () => { frame = video.requestVideoFrameCallback?.((_, m) => { seen = performance.now(); paint(m.mediaTime); if (!done) next(); }) ?? 0; };
     const loop = () => { if (!video.paused && performance.now() - seen > 200) paint(video.currentTime); if (!done) raf = requestAnimationFrame(loop); };
-    place = () => { const f = fit(root.clientWidth || innerWidth, root.clientHeight || innerHeight); stage.style.transform = `translate(${f.left}px,${f.top}px) scale(${f.k})`; art.edge(f.side, f.up); };
+    place = () => { const f = fit(root.clientWidth || innerWidth, root.clientHeight || innerHeight, shape); stage.style.transform = `translate(${f.left}px,${f.top}px) scale(${f.k})`; art.edge(f); };
     video.addEventListener('error', fail);
     video.addEventListener('playing', () => {
       seen = performance.now(); loop();
