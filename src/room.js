@@ -13,7 +13,7 @@ export const PROXY_MS = 700; // 代打的節奏，讓大家看得清楚
 export const ROUND_MS = 10000, EARLY_MS = 1000, REVEAL_MS = 2500, SEAT_MS = 5000, BACK_MS = 2000, EASE_MS = 3000;
 export const AVATARS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'];
 // 電腦：出手 0.7–1.8 秒；質疑 0.9–2.6 秒；真人都決定好了就不拖。演出（發牌、翻牌、大牌字幕）播完才動
-export const THINK_MS = [700, 1800], DOUBT_MS = [900, 2600], HURRY_MS = 400, MAX_BOTS_TABLE = 8, DEAL_MS = 3800, INTRO_MS = 2600, SHOW_MS = { reveal: 1700, quad: 900, finish: 1100, big: 700, flush: 8500 };
+export const THINK_MS = [700, 1800], DOUBT_MS = [900, 2600], HURRY_MS = 400, MAX_BOTS_TABLE = 8, DEAL_MS = 3800, INTRO_MS = 2600, SHOW_MS = { reveal: 1700, quad: 900, finish: 1100, big: 700, flush: 8500, dragon: 5400 };
 const BOT_NAMES = ['貢丸', '豆花', '滷蛋', '麻糬', '米粉', '花枝', '仙草', '皮蛋', '粉圓', '魚丸', '蔥餅', '芋圓'];
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const fail = (error, code) => ({ ok: false, error, code });
@@ -399,7 +399,7 @@ export class Room {
     if (d.memory) try { remember(d.memory, events, by, action); } catch (e) { console.error(e); d.memory = null; }
     if (d.game === 'bluff') try { watch(this.reads, this.byId.bluff, d.seats, before, d.state, events, this.tempo); } catch (e) { console.error(e); this.reads = freshReads(); }
     if (action?.type !== 'trust' || !v.window) this.blur = false;
-    this.busy = now + this.pace * (events ?? []).reduce((ms, x) => ms + (SHOW_MS[x.type] ?? (x.combo?.type === 'straightflush' ? SHOW_MS.flush : ['fullhouse', 'quads', 'dragon'].includes(x.combo?.type) ? SHOW_MS.big : 0)), 0);
+    this.busy = now + this.pace * (events ?? []).reduce((ms, x) => ms + (SHOW_MS[x.type] ?? ({ straightflush: SHOW_MS.flush, dragon: SHOW_MS.dragon, fullhouse: SHOW_MS.big, quads: SHOW_MS.big }[x.combo?.type] ?? 0)), 0);
     if (d.tally && d.state.hands) try { feed(d.tally, before, d.state, events); } catch (e) { console.error(e); } // 記錄出錯不可影響牌局
     if (v.phase === 'over') { d.phase = 'over'; this.settle(v.result, now); d.members = d.members.filter(m => !m.gone || d.seats.includes(m.pid)); }
   }

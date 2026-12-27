@@ -51,7 +51,7 @@ export async function show() {
   }
   if (showing || !held.length || app.lobby?.phase === 'playing') return;
   showing = (async () => {
-    for (let i = 0; i < 20 && app.lobby?.phase === 'over' && !document.querySelector('.over'); i++) await wait(200); // 等結算面板出來
+    for (let i = 0; i < 70 && app.lobby?.phase === 'over' && !document.querySelector('.over'); i++) await wait(200); // 等結算面板出來；同花順、一條龍的影片會讓它晚十幾秒
     while (held.length && app.lobby?.phase !== 'playing') await celebrate(held.shift());
     tip();
   })();
