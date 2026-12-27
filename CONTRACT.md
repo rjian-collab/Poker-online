@@ -217,6 +217,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 
 ## AI（甲）
 - `src/ai/index.js`：`decide(view, level, rng) -> action`。**只能用該座位的 view**（公開資訊＋自己的手牌），不可碰 state 或別人的牌。level：easy／normal／hard。在房主裝置本機執行，不連任何外部服務。
+- 吹牛「困難」在 4 人、一副牌、經典玩法、第一名出完就結束時，改用自學 AI：`src/ai/bluff-net.js`（輸入、網路計算、挑牌）與 `src/ai/bluff-net-weights.js`（由訓練專案的 `export.py` 產生，不要手改）。其他玩法 `learned()` 回 null，照舊用 `bluff.js` 的打法。它的輸入從 `view.memory.log`（全桌公開事件，只留點數）和 `laid`（自己每手出過的點數）重算，順序與數值要和訓練時完全一致；改動引擎的吹牛事件或規則時，要重跑 `test/bluff-net.test.js`。
 - 成員加 `bot: 'easy'|'normal'|'hard'`。電腦有名字與頭像，座位顯示「電腦」與難度小牌；不投票、不算在「所有人都投了」裡、不觸發廢票；不能當房主。
 - 等候室房主按「加入電腦」選難度；玩家名單可移除。人數滿時有真人進來，下一局由真人取代最後加入的電腦。全部真人離開或退出，牌局作廢（電腦不算真人）。
 - 首頁「單人練習」：選遊戲、玩法、難度、對手人數，直接開局，不連網也能玩；沿用同一個 Room 與牌桌。
