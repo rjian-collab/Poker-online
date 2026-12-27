@@ -1,0 +1,62 @@
+name: 模擬 iPhone 測正式站
+
+on:
+  push:
+    branches: [claude/project-thread-xhxt2w]
+    paths: [test/sim-iphone.mjs, .github/workflows/sim-iphone.yml]
+
+concurrency:
+  group: sim-iphone
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0 jsqr@1.4.0
+      - run: npx playwright install --with-deps webkit
+      - run: node test/sim-iphone.mjs
+        timeout-minutes: 15
+        env:
+          OUT: sim-results/${{ matrix.os }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-${{ matrix.os }}
+          path: sim-results/${{ matrix.os }}
+
+  commit:
+    needs: sim
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sim-*
+          path: incoming
+      - run: |
+          rm -rf sim-results && mkdir -p sim-results
+          for d in incoming/sim-*; do mv "$d" "sim-results/${d#incoming/sim-}"; done
+          rm -rf incoming
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add sim-results
+          git commit -m "模擬 iPhone 測試結果 [skip ci]" || exit 0
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
