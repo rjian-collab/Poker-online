@@ -1,0 +1,11 @@
+import { launch, setup, playHand, sleep } from './play.mjs';
+const b = await launch(), H = ['9H', 'TH', 'JH', 'QH', 'KH'];
+const state = p => p.evaluate(() => ({ flush: document.querySelector('.flush')?.className ?? null, name: document.querySelector('.fl-name')?.textContent ?? null, result: !!document.querySelector('[data-testid=result]'), medal: document.querySelector('[data-testid=medal]')?.textContent ?? null, tablePc: [...document.querySelectorAll('.pc')].filter(e => !e.closest('.hand') && e.style.visibility !== 'hidden').length }));
+{ const hand = ['3S', '4S', '5S', '6S', 'X1'], x = await setup(b, { hand }); await playHand(x, hand); await sleep(500); await x.p.locator('[data-testid=joker-panel]').count().then(async n => { console.log('鬼牌面板', n); if (n) await x.T('joker-play').tap(); });
+  await sleep(6800); console.log('= 鬼牌', await state(x.p), await x.p.evaluate(() => [...document.querySelectorAll('.fl-card .card')].map(c => c.getAttribute('aria-label')))); await x.p.screenshot({ path: '/tmp/fx/joker.png' }); await sleep(4000); await x.p.screenshot({ path: '/tmp/fx/joker-after.png' }); console.log(x.log.errors, x.log.req); await x.c.close(); }
+for (const skip of [false, true]) { const x = await setup(b, { hand: H, only: true }); const t0 = Date.now(); await playHand(x, H); console.log('= 最後一手', skip ? '跳過' : '看完');
+  await sleep(1500); if (skip) await x.p.touchscreen.tap(180, 200);
+  const seen = []; let prev = ''; for (let i = 0; i < 90; i++) { const s = await state(x.p), k = `${s.flush ? '動畫' : ''}|${s.medal ? '名次' : ''}|${s.result ? '結算' : ''}|牌${s.tablePc}`; if (k !== prev) seen.push([((Date.now() - t0) / 1000).toFixed(1), k]); prev = k; if (s.result) break; await sleep(200); }
+  console.log(JSON.stringify(seen), x.log.errors); await x.c.close(); }
+{ const x = await setup(b, { hand: ['3C', '3D', '6H', '7H', '7S'], bot: ['5H', '6H', '7H', '8H', '9H'].map(c => c) }).catch(e => (console.log(e.message.slice(0, 200)), null)); if (x) { for (let i = 0; i < 20 && !(await x.p.locator('.flush.on').count()); i++) await sleep(300); await sleep(6500); console.log('= 電腦打同花順', await state(x.p)); await x.p.screenshot({ path: '/tmp/fx/bot.png' }); console.log(x.log.errors); await x.c.close(); } }
+await b.close();
