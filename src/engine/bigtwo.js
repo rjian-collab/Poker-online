@@ -42,7 +42,8 @@ const fixedRules = [
   '三條和同花不能單獨出。三條要再加一個配變成胡；同花要連號變成同花順。',
   '五張牌要同一種才能互壓，例如順壓順、胡壓胡。',
   '鐵支和同花順是怪物牌，除了一張 2，什麼牌都能壓。同花順大於鐵支。',
-  '一條龍是 13 張牌，3 到 2 每個點數各一張，花色不限。輪到你時隨時可以出，任何牌都能壓（2、鐵支、同花順也可以）；出了之後沒有牌能壓它，另一條龍也不行。這輪喊過「不出」的人，一樣要等下一輪。',
+  '一條龍是 13 張牌，3 到 2 每個點數各一張，花色不限。輪到你時隨時可以出，任何牌都能壓（2、鐵支、同花順也可以）；出了之後只有更大的一條龍能壓它。這輪喊過「不出」的人，一樣要等下一輪。',
+  '一條龍壓一條龍時，比「2」的花色。13 張都同花色的叫清龍，比一般的一條龍大；清龍壓清龍時比花色。一樣大不能壓。',
   '喊「不出」之後，這一輪就不能再出牌，要等下一輪。',
   '投票選「第一名就結束」時，輸家剩幾張牌扣幾分，剩 10 張以上×2，13 張以上×3；每剩一張 2 再×2。贏家拿走全部。',
   '投票選「打到剩一人」時，出完的人依序排名次，其他人繼續。他的最後一手不用壓，直接由下一位自由領出。四人局得 +3、+1、−1、−3 分，三人局 +2、0、−2 分。',
@@ -63,7 +64,7 @@ const jokerRules = [
   '鬼牌可以當 2 以外的任何一張牌，但不能和同一手裡的牌重複。出牌時有兩種以上可能會讓你自己選，也可以按「自動」用最大的用法。任何牌型裡鬼牌都不能當 2。',
   '鬼牌單出時當黑桃 A，可以壓過其他花色的 A，但壓不過真的黑桃 A，也壓不過任何 2。',
   '第一手的梅花 3 要用真的那張，不能用鬼牌代替。',
-  '一條龍缺的點數可以用鬼牌補，但鬼牌不能當 2，所以一定要有真的 2。',
+  '一條龍缺的點數可以用鬼牌補，但鬼牌不能當 2，所以一定要有真的 2。其他牌都和 2 同花色時，鬼牌會補成清龍。',
 ];
 const fill = (r) => Object.fromEntries(rules.map((d) =>
   [d.key, d.options.some((x) => x.value === r?.[d.key]) ? r[d.key] : d.default]));
@@ -89,6 +90,7 @@ const MID3 = Array.from({ length: 10 }, (_, i) => ORDER.slice(i, i + 3));
 const MINIS = { tw: ['3A2', ...MID3, '342'], hk: [...MID3, '342', '3A2'], pure: MID3 };
 const LABEL = { single: '一張', pair: '配', triple: '三條', ministraight: '小順', twopair: '兩對', straight: '順', flush: '同花', fullhouse: '胡', quads: '鐵支', straightflush: '同花順', dragon: '一條龍' };
 const POWER = { ministraight: 1, triple: 2, twopair: 3, straight: 4, flush: 5, fullhouse: 6, quads: 7, straightflush: 8 };
+const CLEAN = 4; // 清龍（同花色的一條龍）贏過所有一般的一條龍；改成 0 就是兩種混著只比花色
 const isBomb = (c) => c.type === 'quads' || c.type === 'straightflush';
 const SIZES = [1, 2, 3, 5, 13];
 /** 桌上是一張 2：怪物牌壓不了（key 是最大那張的 cv；鬼牌單出算 A，不在此列） */
@@ -104,7 +106,10 @@ function identify(cards, r) {
   const cnt = {};
   for (const x of str) cnt[x] = (cnt[x] || 0) + 1;
   const ks = Object.keys(cnt);
-  if (n === 13) return ks.length === 13 && !ks.includes('X') ? make('dragon', 0) : null; // 3 到 2 各一張
+  if (n === 13) { // 3 到 2 各一張，比 2 的花色；sorted 後最後一張就是 2
+    if (ks.length !== 13 || ks.includes('X')) return null;
+    return same ? { ...make('dragon', CLEAN + sv(top)), label: '清龍', clean: true } : make('dragon', sv(top));
+  }
   if (n < 5) {
     if (ks.length === 1) return n === 3 ? make('triple', rv(top)) : make(n === 1 ? 'single' : 'pair', cv(top));
     const i = n === 3 && same ? (MINIS[r.straight] || MINIS.tw).indexOf(str) : -1;
@@ -191,7 +196,7 @@ function hopeless(cards, r) {
   return kinds < real || !(RUNS[5][r.straight] || RUNS[5].tw).some((x) => (x[0] & have) === have);
 }
 
-/** 每種牌型的最大解讀，由強到弱。有鬼牌時附 as:{鬼牌:代替的牌}。 */
+/** 每種牌型的最大解讀，由強到弱。有鬼牌時附 as:{鬼牌:代替的牌}。清龍另附 clean:true。 */
 function readings(cards, r) {
   const n = cards?.length;
   if (!SIZES.includes(n) || new Set(cards).size !== n || (n === 5 && hopeless(cards, r))) return [];
@@ -201,7 +206,8 @@ function readings(cards, r) {
   if (n === 13) { // 鬼牌只能補缺的點數，而且不能當 2
     const miss = [...ORDER].filter((x) => !real.some((c) => rankOf(c) === x));
     if (miss.length !== jokers.length || miss.includes('2')) return [];
-    const f = miss.map((x) => x + 'S'), c = identify([...real, ...f], r);
+    const suit = suitOf(real[0]), to = real.every((c) => suitOf(c) === suit) ? suit : 'S'; // 真牌都同花色就補成清龍
+    const f = miss.map((x) => x + to), c = identify([...real, ...f], r);
     return c ? [{ ...c, as: Object.fromEntries(jokers.map((x, i) => [x, f[i]])) }] : [];
   }
   for (const f of fills(real, jokers.length, r)) {
@@ -218,7 +224,7 @@ export function classify(cards, inRules) {
 }
 
 function beats(a, b, r) {
-  if (b.type === 'dragon') return false; // 一條龍沒有牌能壓
+  if (b.type === 'dragon') return a.type === 'dragon' && a.key > b.key; // 只有更大的一條龍能壓一條龍
   if (a.type === 'dragon') return true;
   if (isBomb(a) && isLoneTwo(b)) return false;
   if (a.type === b.type) return a.key > b.key;
@@ -254,7 +260,7 @@ function resolve(v, cards, r = { ...defaults, ...v.rules }, b = v.table && table
   const combo = b ? ok.find((c) => beats(c, b, r)) : ok[0];
   if (!combo) {
     const a = ok.find((c) => c.type === b.type) ?? ok[0];
-    if (b.type === 'dragon') return { why: '沒有牌能壓一條龍' };
+    if (b.type === 'dragon' && a.type !== 'dragon') return { why: `只有更大的一條龍能壓${b.label}` };
     if (isBomb(a) && isLoneTwo(b)) return { why: '怪物牌壓不了一張 2' };
     if (a.size !== b.size) return { why: isBomb(a) ? '這局怪物牌只能壓五張牌' : `要出 ${b.size} 張牌` };
     if (a.size === 3 && a.type !== b.type) return { why: '三條和小順不能互壓' };
@@ -325,25 +331,28 @@ function* choose(a, k, from = 0, pick = []) {
   }
 }
 
-/** 手上湊得出一條龍就回那 13 張（不看輪到誰）。同點取最小花色；第一手帶指定的梅花 3；缺的點數用鬼牌補，2 一定要真的。 */
+/** 手上湊得出一條龍就回最大的那 13 張（不看輪到誰），所以它壓不過桌上的龍，就沒有別的能壓。2 以外同點取最小花色；第一手帶指定的梅花 3；缺的點數用鬼牌補，2 一定要真的。 */
 export function dragonIn(hand, mustInclude) {
   if (hand.length < 13) return null;
-  const real = sorted(hand.filter((c) => !isJoker(c))), jokers = hand.filter(isJoker), out = [];
-  let miss = 0;
-  for (const x of ORDER) {
-    const c = real.find((y) => y === mustInclude && rankOf(y) === x) ?? real.find((y) => rankOf(y) === x);
-    if (c) out.push(c); else if (x === '2' || ++miss > jokers.length) return null;
+  const real = sorted(hand.filter((c) => !isJoker(c))), jokers = hand.filter(isJoker);
+  let best = null, key = -1;
+  for (const two of real.filter(isTwo)) for (const clean of [false, true]) { // 每張 2 各試一般和清龍
+    const from = clean ? real.filter((c) => suitOf(c) === suitOf(two)) : real;
+    const own = [...ORDER].map((x) => (x === '2' ? two : from.find((c) => c === mustInclude && rankOf(c) === x) ?? from.find((c) => rankOf(c) === x))).filter(Boolean);
+    if (13 - own.length > jokers.length || mustInclude && !own.includes(mustInclude)) continue;
+    const cards = [...own, ...jokers.slice(0, 13 - own.length)], k = readings(cards, defaults)[0].key;
+    if (k >= key) { best = cards; key = k; }
   }
-  return [...out, ...jokers.slice(0, miss)];
+  return best;
 }
 
 /** 跟牌：最小的可壓牌，怪物留到最後，其次少用鬼牌。先出：帶最小牌、張數多的組合優先。 */
 export function suggest(v) {
   if (v.phase !== 'playing' || v.turn !== v.me || v.refill?.length) return null;
-  const dragon = dragonIn(v.hand, v.mustInclude); // 一次出 13 張又沒人能壓，有就直接出
+  const dragon = dragonIn(v.hand, v.mustInclude); // 一次出 13 張，只有更大的龍能壓，有就直接出
   if (dragon && !check(v, dragon).why) return dragon;
   const r = { ...defaults, ...v.rules }, hand = sorted(v.hand), lead = !v.table, b = v.table && tableCombo(v.table, r);
-  if (b && b.type === 'dragon') return null; // 沒有牌能壓；也別去試上千萬種 13 張的組合
+  if (b && b.type === 'dragon') return null; // 手上最大的龍也壓不過；別去試上千萬種 13 張的組合
   const real = hand.filter((c) => !isJoker(c)), jokers = hand.filter(isJoker), size = v.table?.cards.length;
   const sizes = lead ? [5, 3, 2, 1] : size === 5 || r.bombs === 'any' && !isLoneTwo(b) ? [...new Set([size, 5])] : [size];
   let best = null;
@@ -477,7 +486,7 @@ function act(state, p, action) {
   const { type, label, as } = combo, real = (c) => as?.[c] ?? c;
   const cards = [...action.cards].sort((a, b) => cv(real(a)) - cv(real(b)));
   s.hands[p] = s.hands[p].filter((c) => !cards.includes(c));
-  const shown = { type, label, key: keyText(type, cards.map(real)) };
+  const shown = { type, label, key: keyText(type, cards.map(real)), ...(combo.clean && { clean: true }) };
   s.table = { player: p, cards, combo: shown, ...(as && { as }) };
   s.mustInclude = null;
   if (s.rules.passLock === 'free') s.passed.fill(false);

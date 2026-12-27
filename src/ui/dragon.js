@@ -1,6 +1,6 @@
 // 一條龍專屬動畫：水、火、風、土四條龍，依打出的牌選一條（dragon-look.js）。
 // 影片（public/dragon/*.mp4，平板和電腦用 *-wide.mp4：龍一樣大，背景延伸到整個寬度）上半是已乘透明度的顏色、下半是透明度，用 WebGL 合成透明畫面，牌桌一直看得到；iPhone 也能播。
-// 「一條龍！」在影片裡；上面那行「OOO使用了」是網頁的字，跟著影片的時間走。
+// 「一條龍！」在影片裡；上面那行「OOO使用了」是網頁的字，跟著影片的時間走。清龍還沒有自己的影片，先在這行寫「OOO使用了清龍」。
 // 打出一條龍時才下載；下載太慢、播不動、解不開、沒有 WebGL，一律回報失敗，改用一般出牌字幕。點一下跳過。
 import './dragon.css';
 import { h } from './dom.js';
@@ -94,7 +94,7 @@ export function dragon(layer, { kind, who, text, delay = 0, onStart, onEnd }) {
   function play(url, canvas) {
     video = h('video', { class: 'dg-video' }); video.muted = video.defaultMuted = true; video.playsInline = true; video.preload = 'auto';
     video.setAttribute('muted', ''); video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', ''); video.setAttribute('aria-hidden', 'true');
-    const name = caption(kind, `${who}使用了`), stage = h('div', { class: 'dg-stage' }, canvas, name.el);
+    const name = caption(kind, `${who}使用了${text === '一條龍' ? '' : text}`), stage = h('div', { class: 'dg-stage' }, canvas, name.el);
     root = h('div', { class: 'dragon', tid: 'callout', onclick: skip }, video, stage, h('span', { class: 'sr' }, `${who}使用了 ${text}！`));
     let seen = 0, drawn = -1;
     const paint = t => { // 畫這一格，字擺到同一格的位置

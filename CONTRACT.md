@@ -35,9 +35,9 @@ events：`{type, player, text, ...}`，text 是中文玩家名用 `{p0}` `{p1}` 
 ### 大老二
 - 動作：`{type:'play', cards:[id], as?:{鬼牌id:代替的牌}}`、`{type:'pass'}`
   - `as`（選填）指定鬼牌代表的點數與花色：這手的每張鬼牌都要指定、不能是 2、不能和同一手其他牌重複，由引擎（房主端）驗證；省略時自動取最大。`legalReason(view, cards, as?)`、`reading(view, cards, as?)` 同樣接受。選擇畫面在 `src/ui/joker.js`：`jokerOutcomes(view, cards)` 有兩種以上結果才跳出來，用 `readingAs` 顯示每種選法。
-  - 一條龍（`combo.type:'dragon'`，13 張，3 到 2 各一張、花色不限）：輪到自己隨時可出，壓過任何牌型（不受 bombs、fiveRank 限制），沒有牌能壓它（另一條龍也不行）。鬼牌只能補缺的點數，2 要真牌。第一手仍須含梅花 3。匯出 `dragonIn(hand, mustInclude)`。`key` 是空字串。
+  - 一條龍（`combo.type:'dragon'`，13 張，3 到 2 各一張、花色不限）：輪到自己隨時可出，壓過任何牌型（不受 bombs、fiveRank 限制），只有更大的一條龍能壓它：一般的比 2 的花色；13 張都同花色是清龍（`combo.label:'清龍'`、`combo.clean:true`，`type` 仍是 `dragon`），大於一般的，彼此比花色；一樣大不能壓。清龍大於一般由 `src/engine/bigtwo.js` 的 `CLEAN` 決定。鬼牌自動補成最大的（能湊清龍就湊），只能補缺的點數，2 要真牌。第一手仍須含梅花 3。匯出 `dragonIn(hand, mustInclude)`（回手上最大的一條）。`key` 是空字串。
   - 鐵支、同花順不能壓一張 2（一對 2 可以壓；鬼牌單出算黑桃 A，仍可壓）。
-- view 另有：`table:{player,cards,combo:{type,label}, as?:{鬼牌id:代替的牌}}|null`、`dealer:座位編號`、`passed:[bool]`、`mustInclude:id|null`、`canPass:bool`
+- view 另有：`table:{player,cards,combo:{type,label,key,clean?}, as?:{鬼牌id:代替的牌}}|null`、`dealer:座位編號`、`passed:[bool]`、`mustInclude:id|null`、`canPass:bool`
 - 另匯出 `classify(cards, rules)`、`legalReason(view, cards)`（回 null 表合法，否則中文原因，UI 用來即時提示）、`suggest(view)`（回一組可出的牌或 null，給「提示」按鈕）。
 - view 另有 `notices:[{type:'dealer'|'redeal'|'draw', text, player?, count?}]`：開局的發牌者、重洗與補牌訊息，只公開張數，第一輪結束後清空。Room 開局時也把它當 events 送出。文字同樣用 `{p0}` 佔位。
 - 引擎另有 `fixedRules:[文字]`（可省略）：不投票的固定規則，規則頁、大廳摘要與 RULES.md 會列出。
