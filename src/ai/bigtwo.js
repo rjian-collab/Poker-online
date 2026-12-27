@@ -118,8 +118,8 @@ function plan(m, F, budget = 40) {
   go(m, [], 0, 0); best.cost = cost; return best;
 }
 
-// 一條龍什麼都能壓、沒人能壓它；怪物牌壓不了一張 2 和一對 2
-const beats = (a, t, F) => (t.t === DRAGON ? false : a.t === DRAGON ? true : a.t === t.t ? a.k > t.k : a.t >= QUAD && !((t.t === SINGLE || t.t === PAIR) && t.k >> 2 === 12) && (t.t >= QUAD ? a.t > t.t : F.any || SIZE[t.t] === 5));
+// 一條龍什麼都能壓、沒人能壓它；怪物牌壓不了一張 2
+const beats = (a, t, F) => (t.t === DRAGON ? false : a.t === DRAGON ? true : a.t === t.t ? a.k > t.k : a.t >= QUAD && !(t.t === SINGLE && t.k >> 2 === 12) && (t.t >= QUAD ? a.t > t.t : F.any || SIZE[t.t] === 5));
 
 // ---- 出牌判斷：普通級直接用，困難級拿來模擬。items：拆好的手牌；low：對手最少剩幾張；rnd：0–1 亂數 ----
 function leadPick(items, low, rnd) {
