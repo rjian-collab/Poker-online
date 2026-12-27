@@ -10,7 +10,7 @@ import { callout, comboTier } from './callout.js';
 import { forge, forgeTime } from './forge.js';
 import { flush, flushTime, LOOK } from './flush.js';
 import { dragon } from './dragon.js';
-import { pickDragon, dragonTime } from './dragon-look.js';
+import { CLEAN, pickDragon, dragonTime } from './dragon-look.js';
 import { showCurrent } from './rules.js';
 import { createTaunt } from './taunt.js';
 import { cardOf, playIntro, profiles, winnerCard } from '../career.js';
@@ -155,7 +155,7 @@ const flushSuit = t => suitOf(t.cards.map(id => t.as?.[id] ?? id).find(id => id[
 /** 用影片演的牌型：time 是播起來之後的長度，play 開始演並回傳收掉用的函式。 */
 const FILM = {
   straightflush: { time: flushTime, can: t => LOOK[flushSuit(t)], play: (o, t, els) => flush(S.el.layer, { ...o, suit: flushSuit(t), table: () => els.map(e => e.querySelector('.card')?.closest('.pc')).filter(e => e?.isConnected) }) },
-  dragon: { time: dragonTime, can: () => true, play: (o, t) => dragon(S.el.layer, { ...o, kind: pickDragon(t.cards) }) },
+  dragon: { time: dragonTime, can: () => true, play: (o, t) => dragon(S.el.layer, { ...o, kind: t.combo.clean ? CLEAN : pickDragon(t.cards) }) },
 };
 /** 同花順、一條龍：播影片。S.film 是正在播的影片長度，沒在播是 0。影片沒播成就退回一般字幕。 */
 function filmFx(t, type, text, ids) {

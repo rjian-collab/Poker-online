@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DRAGONS, PHONE, WIDE, dragonTime, fit, pickArt, pickDragon, pose } from '../src/ui/dragon-look.js';
+import { CLEAN, DRAGONS, PHONE, WIDE, dragonTime, fit, pickArt, pickDragon, pose } from '../src/ui/dragon-look.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { SHOW_MS, THINK_MS } from '../src/room.js';
 const R = [...'3456789TJQKA2'], hand = f => R.map((r, i) => r + 'CDHS'[f(i) & 3]);
@@ -41,14 +41,14 @@ test('一條龍寬版：龍和字的大小位置與手機版相同，16:9 以內
   assert.ok(fit(2560, 1080, WIDE).side > 0); assert.ok(fit(390, 844, WIDE).down > 0); // 播到一半把視窗縮窄：下緣淡掉，不會切一刀
 });
 test('一條龍影片：每條龍兩種尺寸都在，大小和程式說的一樣', () => {
-  for (const k of DRAGONS) for (const a of [PHONE, WIDE]) {
+  for (const k of [...DRAGONS, CLEAN]) for (const a of [PHONE, WIDE]) {
     const f = new URL(`../public/dragon/${k}${a.file}.mp4`, import.meta.url); assert.ok(existsSync(f), `${k}${a.file}`);
     const b = readFileSync(f), at = b.indexOf('avc1', b.indexOf('stsd')); assert.deepEqual([b.readUInt16BE(at + 28), b.readUInt16BE(at + 30)], [a.w, a.h * 2], `${k}${a.file}`);
     assert.ok(b.length < 5.3e6, `${k}${a.file} ${b.length}`);
   }
 });
 test('一條龍的名字：出場前後看不見，中間停在定位；同一格影片同一個位置', () => {
-  for (const k of DRAGONS) {
+  for (const k of [...DRAGONS, CLEAN]) {
     for (const t of [0, 2.6, 4.75, 5.15]) assert.equal(pose(k, t).opacity, 0, `${k} ${t}`);
     const p = pose(k, 3.6); assert.equal(p.opacity, 1); assert.equal(p.blur, 0); assert.match(p.transform, /^translate\(0\.0px,-?0\.0px\) scale\(1\.000\)/);
     assert.deepEqual(pose(k, 2.81), pose(k, 2.84));

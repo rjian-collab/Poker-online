@@ -181,7 +181,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
   3 順、同花：金色，牌依序點亮、光帶，1.1 秒
   4 胡：紫紅，牌撞擊合體、桌面震一下，1.3 秒
   5 鐵支：專屬動畫（`src/ui/forge.js`），淡壓暗、叫牌字停在畫面中央，2.4 秒；叫牌大字與狀聲詞用獨立小字型 `public/fonts/forge.woff2`（`tools/forge-font.py` 產生，附 OFL）
-  6 同花順、一條龍：影片動畫（`src/ui/flush.js` 約 8.4 秒、`src/ui/dragon.js` 5.2 秒）；影片播不了時退回流動彩光、慢速特寫、粒子的字幕，2 秒
+  6 同花順、一條龍：影片動畫（`src/ui/flush.js` 約 8.4 秒、`src/ui/dragon.js` 5.2 秒；清龍固定是霧裡的白金龍，名字用細字型 `public/fonts/mist.woff2`、缺字才下載 `mist-more.woff2`，`tools/mist-font.py` 產生，附 OFL）；影片播不了時退回流動彩光、慢速特寫、粒子的字幕，2 秒
 - 鐵支、同花順、一條龍在平板與電腦：背景延伸到整個畫面，牌、龍、花、字的大小不變；手機只下載小檔（電腦版影片檔名是 `*-wide.mp4`）。
 - 特效不可擋住操作：pointer-events:none，下一手出來立刻讓位；閃爍頻率每秒不超過 3 次；prefers-reduced-motion 時只顯示靜態字幕。
 
