@@ -6,7 +6,7 @@
 import { after, cancel, fault, hide, note, safe } from './health.js';
 import { applyReport, newProfile, normalize, tidyName, FACTS } from './achievements.js';
 
-const KEY = 'rj-player', CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', SOLO_MS = 10 * 60e3, KEEP_MS = 7 * 864e5, MAX_OUT = 60, BATCH = 20;
+const KEY = 'rj-player', KEPT = 'rj-accounts', MAX_KEPT = 4, CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', SOLO_MS = 10 * 60e3, KEEP_MS = 7 * 864e5, MAX_OUT = 60, BATCH = 20;
 const CARD = ['avatar', 'title', 'frame', 'badges', 'bare', 'hide'], listeners = new Set();
 const list = x => (Array.isArray(x) ? x : []), obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : null);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -27,7 +27,25 @@ function edit(fn, quiet) {
 }
 const emit = () => { for (const f of [...listeners]) safe(f, '玩家檔案', getProfile()); };
 const ready = () => { if (!S) { S = read(); if (!S) edit(() => {}, true); secret(); } return S; };
-const secret = () => hide([S.id, S.code, S.key, S.account]);
+const secret = () => hide([S, ...kept()].flatMap(x => [x.id, x.code, x.key, x.account]));
+
+// ---- 這台裝置記住的其他帳號（切換帳號用）----
+/* localStorage 的 rj-accounts：[{ id, key, code, account, name, avatar, told, photo }]，不含現在這個，也沒有密碼。
+   登出、刪除、被別的裝置改密碼的帳號都不會留在這裡。 */
+function kept() {
+  let x = null; try { x = JSON.parse(localStorage.getItem(KEPT)); } catch { /* 無痕模式或資料壞了 */ }
+  return list(x).filter(a => obj(a) && /^[0-9a-f]{32}$/.test(a.id) && /^[0-9a-f]{64}$/.test(a.key) && typeof a.account === 'string' && a.account && a.id !== S?.id).slice(0, MAX_KEPT);
+}
+const keepAll = all => { try { localStorage.setItem(KEPT, JSON.stringify(all)); return true; } catch { return false; } };
+/** 換成 next 之前，把現在的帳號記下來，放在 next 原本的位置。沒登入就不用記。回傳錯誤訊息或空字串。 */
+function keepMine(next, photo) {
+  const all = kept(), i = all.findIndex(a => a.id === next); if (!S.account || !S.key) return '';
+  if (i < 0 && all.length >= MAX_KEPT) return FULL;
+  const p = getProfile(), me = { id: S.id, key: S.key, code: S.code, account: S.account, name: p.name, avatar: p.avatar, told: S.told, photo: photo ?? null };
+  if (i < 0) all.push(me); else all[i] = me;
+  return keepAll(all) ? '' : '這台裝置存不下更多帳號，請先登出再登入';
+}
+const FULL = `最多記住 ${MAX_KEPT + 1} 個帳號，請先移除一個`;
 
 // ---- 給畫面用 ----
 /** 自己的完整檔案。格式見 achievements.js 的 normalize，另有 rank（全體名次或 null）、total（上榜人數）、saved（雲端有存檔）。 */
@@ -86,7 +104,7 @@ function become(next, name) {
   const t = usable(), own = S.id; cancel(saving);
   const out = S.out.map(o => ({ ...o, id: o.id ?? own, tickets: t && (o.id ?? own) === own && !o.tickets[o.me] ? { ...o.tickets, [o.me]: t } : o.tickets })).filter(o => Object.keys(o.tickets).length);
   if (name) { typed = name; try { localStorage.setItem('rj-name', JSON.stringify(name)); } catch { /* 同上 */ } }
-  edit(s => Object.assign(s, create(), next, { out })); secret(); getTicket().then(emit);
+  edit(s => Object.assign(s, create(), next, { out }), true); const all = kept(); keepAll(all); emit(); /* 換成的那個不用再記 */ secret(); getTicket().then(emit);
 }
 // 這個身分在別的裝置刪掉了，或改了密碼：這台裝置登出，重新開始
 function gone(x) { if (x.stale) return true; if (x.code !== 'gone' && x.code !== 'logout') return false; note('玩家檔案', x.code); const had = S.account; become(); state.notice = x.code === 'gone' ? '這份玩家資料已經在別的裝置刪除' : `帳號 ${had ?? ''} 已在這台裝置登出，請重新登入`; emit(); return true; }
@@ -151,20 +169,51 @@ export async function register(user, pw) {
   await flush(true); const p = getProfile(), x = await mine({ op: 'register', user, pw, name: p.name, avatar: p.avatar }); if (!valid(x)) return { ok: false, code: x.code, error: x.error || '現在連不上，等一下再試' };
   edit(s => { s.key = x.key; s.account = x.account; }, true); secret(); took(x); if (dirty()) saveCard(); return { ok: true };
 }
-/** 換成帳號的戰績，這台裝置原本的不會合併。 */
-export async function login(user, pw) {
-  await flush(true); if (dirty()) await saveCard(); return enter(await post({ op: 'login', user, pw }));
+/** 換成帳號的戰績，這台裝置原本的不會合併。原本就登入著別的帳號時，那個帳號會被記住；photo 是它的頭像照片。 */
+export async function login(user, pw, photo) {
+  const why = await settle(); return why ? { ok: false, error: why } : enter(await post({ op: 'login', user, pw }), '', photo);
+}
+/** 離開現在的身分前，先把戰績和名片存好。已登入的帳號沒存完就不能換，回傳原因；沒登入的照舊，畫面已經提醒過。 */
+async function settle() {
+  await flush(true); const saved = await saveCard();
+  return S.account && (S.out.length || !saved) ? '有戰績還沒存到雲端，連上網再試一次' : '';
+}
+/** 這台裝置記住的其他帳號，只給畫面要用的欄位。 */
+export const savedAccounts = () => { ready(); return kept().map(({ id, account, name, avatar, code }) => ({ id, account, name, avatar, code: code ? code.replace(/(.{4})(?=.)/g, '$1-') : '' })); };
+export const accountsFull = () => { ready(); return kept().length >= MAX_KEPT; };
+/** 從這台裝置移除，雲端的戰績不動。 */
+export const forgetAccount = id => { ready(); return keepAll(kept().filter(a => a.id !== id)); };
+/** 換成記住的帳號，不用密碼。先向雲端確認金鑰還有效，才離開現在的帳號。photo 是現在的頭像照片，會跟著原本的帳號；成功時回傳新帳號的照片。 */
+export async function switchAccount(id, photo) {
+  ready(); const a = kept().find(x => x.id === id); if (!a) return { ok: false, error: '這台裝置沒有記住這個帳號' };
+  const x = await post({ op: 'get', id: a.id, key: a.key });
+  if (x.code === 'logout' || x.code === 'gone') { forgetAccount(id); return { ok: false, code: x.code, error: x.code === 'gone' ? `帳號 ${a.account} 已經刪除` : `帳號 ${a.account} 在別的裝置改過密碼，請重新登入` }; }
+  if (!x.ok || !obj(x.profile)) return { ok: false, error: x.later || x.ok ? '現在連不上，等一下再試' : x.error };
+  const why = await settle() || keepMine(id, photo); if (why) return { ok: false, error: why };
+  become({ ...identity({ ...x, id: a.id, key: a.key, account: x.account ?? a.account }), code: typeof a.code === 'string' ? a.code : '', told: !!a.told }, x.profile.name);
+  return { ok: true, profile: getProfile(), photo: a.photo ?? null };
+}
+let draft = null; // 還沒成功的新帳號：重試時用同一個身分，上次其實成功也接得回來
+/** 已經登入時再註冊一個全新的帳號，原本的會留在這台裝置。 */
+export async function registerAnother(user, pw, name, photo) {
+  if (accountsFull()) return { ok: false, error: FULL };
+  const why = await settle(); if (why) return { ok: false, error: why };
+  draft ??= { id: newId(), code: newRecoveryCode() }; hide([draft.id, draft.code]);
+  const r = enter(await post({ op: 'register', user, pw, name: tidyName(name), ...draft }), draft.code, photo, false); if (r.ok) draft = null; return r;
 }
 /** 改密碼要舊密碼；忘記時用救援碼。成功後其他裝置都會登出。 */
 export async function changePassword(old, pw) {
   const x = await mine({ op: 'password', old, pw }); if (!valid(x)) { gone(x); return { ok: false, code: x.code, error: x.error || '現在連不上，等一下再試' }; }
   edit(s => { s.key = x.key; }, true); secret(); took(x); return { ok: true };
 }
-export async function resetPassword(code, pw) { await flush(true); return enter(await post({ op: 'password', rescue: code, pw }), String(code).toUpperCase().replace(/[^A-Z0-9]/g, '')); }
-function enter(x, code = '') {
+export async function resetPassword(code, pw, photo) { const why = await settle(); return why ? { ok: false, error: why } : enter(await post({ op: 'password', rescue: code, pw }), String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''), photo); }
+// 回傳的 photo：undefined 表示照片不用換，否則是這個帳號的照片（null 是沒有）
+function enter(x, code = '', photo, told = true) {
   if (!valid(x)) return { ok: false, code: x.code, error: x.later && !x.code ? '現在連不上，等一下再試' : x.error || '現在連不上，等一下再試' };
-  if (x.id === S.id) { edit(s => { s.key = x.key; s.account = x.account; }, true); secret(); took(x); } else become({ ...identity(x), code }, x.profile.name);
-  return { ok: true, profile: getProfile() };
+  if (x.id === S.id) { edit(s => { s.key = x.key; s.account = x.account; }, true); secret(); took(x); return { ok: true, profile: getProfile() }; }
+  const old = kept().find(a => a.id === x.id), had = !!S.account, why = keepMine(x.id, photo); if (why) return { ok: false, error: why };
+  become({ ...identity(x), code: code || old?.code || '', told }, x.profile.name);
+  return { ok: true, profile: getProfile(), photo: had || old ? old?.photo ?? null : undefined };
 }
 /** 登出：先補送戰績；送不完就回 { ok:false, pending }，force 才照樣登出。只動這台裝置。 */
 export async function logout(force) {
