@@ -19,8 +19,8 @@ const rules = [
     o('no', '不能單獨出', '只有同花順可以出。'), o('suit', '可以，先比花色', '花色一樣再比點數。'), o('rank', '可以，先比點數', '從最大張比起，全一樣再比花色。')] },
   { key: 'triple', label: '三條', help: '可不可以只出三張同點數的牌。', default: 'no', options: [
     o('no', '不行', '三張要再加一個配，變成胡才能出。'), o('yes', '可以', '別人要用更大的三條來壓。')] },
-  { key: 'bombs', label: '怪物牌', help: '鐵支（四張同點再加一張）和同花順特別大，但壓不了一張 2 和一對 2。同花順大於鐵支。', default: 'any', options: [
-    o('any', '除了 2 都能壓', '一張、配、三條、小順也能用怪物壓，只有一張 2 和一對 2 不行。'), o('five', '只能壓五張牌', '桌上是一張、配、三條、小順時不能用。')] },
+  { key: 'bombs', label: '怪物牌', help: '鐵支（四張同點再加一張）和同花順特別大，但壓不了一張 2。同花順大於鐵支。', default: 'any', options: [
+    o('any', '除了 2 都能壓', '一張、配、三條、小順也能用怪物壓，只有一張 2 不行。'), o('five', '只能壓五張牌', '桌上是一張、配、三條、小順時不能用。')] },
   { key: 'fiveRank', label: '五張牌互壓', help: '不同種類的五張牌能不能互相壓。', default: 'same', options: [
     o('same', '要同一種', '順壓順、胡壓胡；怪物牌例外。'), o('cross', '可以跨種類', '兩對<順<同花<胡<鐵支<同花順。')] },
   { key: 'passLock', label: '不出之後', help: '喊「不出」後，同一輪還能不能再出。', default: 'lock', options: [
@@ -41,7 +41,7 @@ const fixedRules = [
   '順 23456 最大，10JQKA 第二大，A2345 最小。兩手順的大小一樣時比決定牌的花色，23456 和 A2345 都看「2」的花色。JQKA2、QKA23、KA234 都不算順，KA2 也不算小順。',
   '三條和同花不能單獨出。三條要再加一個配變成胡；同花要連號變成同花順。',
   '五張牌要同一種才能互壓，例如順壓順、胡壓胡。',
-  '鐵支和同花順是怪物牌，除了一張 2 和一對 2，什麼牌都能壓。同花順大於鐵支。',
+  '鐵支和同花順是怪物牌，除了一張 2，什麼牌都能壓。同花順大於鐵支。',
   '一條龍是 13 張牌，3 到 2 每個點數各一張，花色不限。輪到你時隨時可以出，任何牌都能壓（2、鐵支、同花順也可以）；出了之後沒有牌能壓它，另一條龍也不行。這輪喊過「不出」的人，一樣要等下一輪。',
   '喊「不出」之後，這一輪就不能再出牌，要等下一輪。',
   '投票選「第一名就結束」時，輸家剩幾張牌扣幾分，剩 10 張以上×2，13 張以上×3；每剩一張 2 再×2。贏家拿走全部。',
@@ -91,8 +91,8 @@ const LABEL = { single: '一張', pair: '配', triple: '三條', ministraight: '
 const POWER = { ministraight: 1, triple: 2, twopair: 3, straight: 4, flush: 5, fullhouse: 6, quads: 7, straightflush: 8 };
 const isBomb = (c) => c.type === 'quads' || c.type === 'straightflush';
 const SIZES = [1, 2, 3, 5, 13];
-/** 桌上是一張 2 或一對 2：怪物牌壓不了（key 是最大那張的 cv；鬼牌單出算 A，不在此列） */
-const isTwoCombo = (c) => (c.type === 'single' || c.type === 'pair') && Math.floor(c.key / 4) === ORDER.indexOf('2');
+/** 桌上是一張 2：怪物牌壓不了（key 是最大那張的 cv；鬼牌單出算 A，不在此列） */
+const isLoneTwo = (c) => c.type === 'single' && Math.floor(c.key / 4) === ORDER.indexOf('2');
 
 /** 只看牌面是什麼牌型，不管這局准不准出。鬼牌要先換成代替的牌。 */
 function identify(cards, r) {
@@ -220,7 +220,7 @@ export function classify(cards, inRules) {
 function beats(a, b, r) {
   if (b.type === 'dragon') return false; // 一條龍沒有牌能壓
   if (a.type === 'dragon') return true;
-  if (isBomb(a) && isTwoCombo(b)) return false;
+  if (isBomb(a) && isLoneTwo(b)) return false;
   if (a.type === b.type) return a.key > b.key;
   if (isBomb(a)) return isBomb(b) ? POWER[a.type] > POWER[b.type] : r.bombs === 'any' || b.size === 5;
   return !isBomb(b) && a.size === 5 && b.size === 5 && r.fiveRank === 'cross' && POWER[a.type] > POWER[b.type];
@@ -255,7 +255,7 @@ function resolve(v, cards, r = { ...defaults, ...v.rules }, b = v.table && table
   if (!combo) {
     const a = ok.find((c) => c.type === b.type) ?? ok[0];
     if (b.type === 'dragon') return { why: '沒有牌能壓一條龍' };
-    if (isBomb(a) && isTwoCombo(b)) return { why: '怪物牌壓不了 2' };
+    if (isBomb(a) && isLoneTwo(b)) return { why: '怪物牌壓不了一張 2' };
     if (a.size !== b.size) return { why: isBomb(a) ? '這局怪物牌只能壓五張牌' : `要出 ${b.size} 張牌` };
     if (a.size === 3 && a.type !== b.type) return { why: '三條和小順不能互壓' };
     return { why: a.type === b.type ? '要比桌上的牌大' : `壓不過桌上的${b.label}` };
@@ -345,7 +345,7 @@ export function suggest(v) {
   const r = { ...defaults, ...v.rules }, hand = sorted(v.hand), lead = !v.table, b = v.table && tableCombo(v.table, r);
   if (b && b.type === 'dragon') return null; // 沒有牌能壓；也別去試上千萬種 13 張的組合
   const real = hand.filter((c) => !isJoker(c)), jokers = hand.filter(isJoker), size = v.table?.cards.length;
-  const sizes = lead ? [5, 3, 2, 1] : size === 5 || r.bombs === 'any' && !isTwoCombo(b) ? [...new Set([size, 5])] : [size];
+  const sizes = lead ? [5, 3, 2, 1] : size === 5 || r.bombs === 'any' && !isLoneTwo(b) ? [...new Set([size, 5])] : [size];
   let best = null;
   // 由少到多試鬼牌（兩張鬼牌一樣，不必分開試）；已經有不用怪物的出法，就不必再多花鬼牌
   for (let j = 0; j <= jokers.length && !(best && !best.score[0]); j++) for (const k of sizes) {
