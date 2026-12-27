@@ -4,6 +4,17 @@
 .forge{position:absolute;inset:0;z-index:310;pointer-events:auto;cursor:pointer;overflow:hidden;touch-action:none}
 .forge div{pointer-events:none}
 .fg-dim,.fg-full{position:absolute;inset:0}.fg-dim{background:radial-gradient(75% 50% at 50% 45%,#14070273,#00000026)}
+/* 寬螢幕才有的鍛造場：鋪滿整個畫面，墊在舞台後面 */
+.fg-room,.fg-sheet{position:absolute;inset:0}.fg-sheet{opacity:0}
+.fg-dark{background:radial-gradient(70% 75% at 50% 42%,#14070200,#14070259 60%,#140702a6)}
+.fg-coal{top:50%;transform-origin:50% 100%;background:radial-gradient(80% 84% at 50% 112%,#ff9a2470,#ff5a0a47 38%,#c4260a24 70%,#c4260a00)}
+.fg-cold{background:radial-gradient(75% 40% at 50% 104%,#a9cfe45c,#6fa3c02e 55%,#6fa3c000),radial-gradient(70% 75% at 50% 42%,#0c243626,#0c24364d 60%,#0c243680)}
+.fg-warm{background:radial-gradient(closest-side,#ff7a1452,#ff5a0a2b 35%,#ff4a0a17 65%,#ff4a0a00)}
+.fg-lit{background:radial-gradient(closest-side,#ffb45a66,#ff9a3c33 32%,#ff7a1e1a 65%,#ff7a1e00)}
+.fg-room>.fg-steam,.fg-wave{will-change:transform,opacity} /* 柔邊放大看不出來，省得瀏覽器照最大尺寸重畫 */
+.fg-wave,.fg-ember{position:absolute;left:0;top:0;border-radius:50%;opacity:0}
+.fg-wave{background:radial-gradient(closest-side,#ffb02e00 84%,#ffb02e99 94%,#fff0c0cc 96%,#ffb02e00)}
+.fg-ember{background:radial-gradient(closest-side,#fff0c0,#ff8a1e 45%,#ff4a0a00)}
 .fg-stage{position:absolute;width:360px;height:640px}
 .fg-at,.fg-mv,.fg-ring,.fg-spark,.fg-steam{position:absolute;left:0;top:0}
 .fg-mv .card.card{--w:50px;position:absolute;display:block;left:-25px;top:-35px}
