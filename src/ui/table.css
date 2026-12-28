@@ -128,12 +128,16 @@
 .bit{left:-5px;top:-5px;width:10px;height:10px;border-radius:3px}.t5 .bit{border-radius:50% 50% 50% 0}.t6 .bit{clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}.t6 .bit{width:16px;height:16px}
 @media(min-width:700px){
   .desk{inset:66px max(20px,calc(50% - 640px)) -200px;border-radius:260px 260px 0 0}
-  .seat b{font-size:.98rem}.stack .backs{width:40px;height:40px}.stack .card{--w:27px;left:6px}.left{font-size:1.6rem}.chip,.dealer{font-size:.84rem}
+  :not(.snug)>.arena .seat b{font-size:.98rem}:not(.snug)>.arena .backs{width:40px;height:40px}:not(.snug)>.arena .stack .card{--w:27px;left:6px}:not(.snug)>.arena .left{font-size:1.6rem}:not(.snug)>.arena :is(.chip,.dealer){font-size:.84rem}
   .call p{font-size:1.9rem}.t2 p{font-size:2.1rem}.t3 p{font-size:2.5rem}.t4 p{font-size:2.7rem}:is(.t5,.t6) p{font-size:3.1rem}.band{top:-2.2rem;height:4.4rem}:is(.t4,.t5,.t6) .band{top:-4.6rem;height:9.4rem}.halo,.ring{left:-165px;top:-165px;width:330px;height:330px}
   .foot{padding-inline:max(0px,calc(var(--sw) - var(--px) + 12px));font-size:.9rem}.sub{font-size:1.1rem}.claims{grid-template-columns:repeat(13,1fr)}
   .controls{width:min(100%,900px);margin:auto;border-radius:22px 22px 0 0}
 }
 @media(max-height:700px) and (max-width:699px){.desk{inset-block-start:54px}.foot .log li:nth-last-child(n+2){display:none}.head .lead{font-family:var(--face);font-size:1.02rem}.claim{font-size:1.6rem}}
+/* 寬而矮的視窗：叫牌的字小一點、紀錄只留一行，牌才不會壓到字 */
+.flank .head:not(:empty){display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:12px}.flank .sub:not(:empty){display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:12px}.flank .timer{width:150px;margin:0}
+@media(max-height:500px){.flank .foot .log{display:none}}
+@media(min-width:700px) and (max-height:700px){.claim{font-size:1.9rem}.foot .log li:nth-last-child(n+2){display:none}}
 /* 中階裝置：手牌不畫模糊陰影，靠牌邊線分開 */
 html.mid .hand .card{box-shadow:-1px 0 0 #0003}
 html.mid .hand .pc.drag .card{box-shadow:0 4px 0 #0005}
@@ -147,7 +151,7 @@ html.lite .call .band{opacity:1}html.lite :is(.t4,.t5,.t6) .band i{background:no
 .felt-info .spot{position:relative}.spot.veil{visibility:hidden}
 .refill{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:18px}
 .refill figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:12px}
-.refill .card{--w:min(76px,19vw);display:block;position:relative;box-shadow:0 0 0 3px var(--gold),0 8px 16px #0009}
+.refill .card{--w:var(--rw,min(76px,19vw));display:block;position:relative;box-shadow:0 0 0 3px var(--gold),0 8px 16px #0009}
 .refill figcaption{font-weight:700;font-size:.95rem;color:#f1d9a3}
 .play-dock .waiting{justify-content:center;align-items:center;min-height:50px;font-weight:700;opacity:.7}
 .hand .pc.new .card{outline:3px solid var(--gold);outline-offset:-1px}
