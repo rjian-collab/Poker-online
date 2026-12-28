@@ -370,3 +370,54 @@ test('排行榜：成就稱號帶得到需要的成就，客戶端整理後不�
   const row = (await c.board()).rows.find(x => x.name === '甲');
   assert.equal(row.title, 'bloom'); assert.equal(normalize({ ...row, id: undefined }).title, 'bloom');
 });
+
+// ---- 跨裝置同步：名字與頭像照片 ----
+const pic = (x = 7) => { const le = (n, k) => Array.from({ length: k }, (_, i) => n >> (8 * i) & 255), d = [0, 0, 0, 0x9d, 1, 0x2a, 0, 1, 0, 1, ...Array(40).fill(x)], b = [...Buffer.from('WEBPVP8 '), ...le(d.length, 4), ...d]; return `data:image/webp;base64,${Buffer.from([...Buffer.from('RIFF'), ...le(b.length, 4), ...b]).toString('base64')}`; };
+const shots = c => [...c.store.files.keys()].filter(k => k.startsWith('photo/'));
+async function joined(c, user = 'ming_01') { const p = person(), r = await c.call({ op: 'register', user, pw: PW, ...p }); assert.ok(r.ok, r.error); return { ...p, auth: { id: p.id, key: r.key } }; }
+test('改名：帶 keep 的票券不會把別台裝置改好的名字蓋回去，新玩家仍用票券的名字', async () => {
+  const c = rig(), a = person('舊名'), b = person(); await c.send([await c.ticket({ ...a, keep: true }), b], rep()); assert.equal(c.db().players[a.id].name, '舊名');
+  await c.call({ op: 'save', ...a, card: { name: '新名' } }); c.t += 6e4; await c.send([await c.ticket({ ...a, keep: true }), b], rep({ at: c.t })); assert.equal(c.db().players[a.id].name, '新名');
+});
+test('get：fresh 看得到別的執行個體剛存的，讀取次數有上限', async () => {
+  const c = rig({ limits: { sync: 2 } }), other = c.boot(), a = person('舊名'); await c.send([a, person()], rep()); await c.call({ op: 'get', ...a }, { api: other });
+  const get = o => c.call({ op: 'get', ...a, ...o }, { api: other }).then(r => r.profile.name), name = n => c.call({ op: 'save', ...a, card: { name: n } }); await name('一'); c.t += 2e4;
+  assert.equal(await get(), '舊名'); assert.equal(await get({ fresh: true }), '一'); const n = c.store.reads; await get({ fresh: true }); assert.equal(c.store.reads, n, '15 秒內不重讀');
+  await name('二'); c.t += 2e4; assert.equal(await get({ fresh: true }), '二'); await name('三'); c.t += 2e4; assert.equal(await get({ fresh: true }), '二', '額度用完看快取'); c.t += 3e5; assert.equal(await get(), '三');
+});
+test('照片：只有帳號本人能存能拿；換圖、移除只留一個檔；別人看不到版本與檔名', async () => {
+  const c = rig(), a = await joined(c), b = await joined(c, 'mei_02'), guest = person(); await c.send([guest, a], rep());
+  assert.equal((await c.call({ op: 'photo-set', ...guest, photo: pic() })).code, 'account'); assert.equal((await c.call({ op: 'photo-set', id: a.id, key: b.auth.key, photo: pic() })).status, 401); assert.equal(shots(c).length, 0);
+  for (const bad of [undefined, 5, '', 'x', {}, pic().replace('webp', 'png'), 'data:text/html;base64,AAAA']) assert.equal((await c.call({ op: 'photo-set', ...a.auth, photo: bad })).code, 'photo'); assert.equal(shots(c).length, 0);
+  const n = c.db().use.n, r = await c.call({ op: 'photo-set', ...a.auth, photo: pic(1) }); assert.ok(r.ok && r.pic); assert.equal(c.db().use.n, n + 2, '圖和存檔各算一次'); const w = c.store.writes; assert.equal((await c.call({ op: 'photo-set', ...a.auth, photo: pic(1) })).pic, r.pic); assert.equal(c.store.writes, w, '同一張不重寫');
+  assert.equal((await c.call({ op: 'photo-get', ...a.auth, v: r.pic })).photo, pic(1)); assert.equal((await c.call({ op: 'photo-get', ...b.auth })).photo, null); assert.equal((await c.call({ op: 'photo-get', id: a.id, key: b.auth.key })).status, 401);
+  const [f] = shots(c), seen = JSON.stringify([r, await c.call({ op: 'get', ...a.auth }), await c.board()]); assert.ok(!seen.includes(f) && !seen.includes(f.slice(6, 38))); assert.ok(!/"pic"/.test(JSON.stringify(await c.board()))); assert.ok(!f.includes(a.id));
+  const s = await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) }); assert.notEqual(s.pic, r.pic); assert.equal(shots(c).length, 1); assert.notEqual(shots(c)[0], f, '舊檔刪掉');
+  await c.call({ op: 'save', ...a.auth, card: { avatar: 'a4', name: '改過' } }); await c.send([await c.ticket(a.auth && { ...a.auth, name: '甲' }), b], rep()); assert.equal((await c.call({ op: 'login', user: 'ming_01', pw: PW })).pic, s.pic, '存名片、打牌、登入後都還在');
+  assert.equal((await c.call({ op: 'photo-set', ...a.auth, photo: null })).pic, null); assert.equal(shots(c).length, 0); assert.ok(c.db().players[a.id].u);
+});
+test('照片：額度不夠就不寫；移除不受限；刪帳號與被淘汰時一起刪', async () => {
+  const c = rig(), a = await joined(c); await c.call({ op: 'photo-set', ...a.auth, photo: pic(1) });
+  const d = c.db(); d.use.n = 1699; c.store.files.set('db.json', JSON.stringify(d)); c.api = c.boot(); const w = c.store.writes; assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) })).later); assert.equal(c.store.writes, w); assert.equal(shots(c).length, 1);
+  d.use.n = 1700; c.store.files.set('db.json', JSON.stringify(d)); c.api = c.boot(); assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: null })).ok); assert.equal(shots(c).length, 0);
+  const e = rig({ limits: { players: 2 } }), x = await joined(e); await e.call({ op: 'photo-set', ...x.auth, photo: pic(1) }); assert.equal(shots(e).length, 1); e.t += 200 * DAY; await e.send([person(), person()], rep({ at: e.t })); assert.ok(!e.db().players[x.id]); assert.equal(shots(e).length, 0, '被淘汰');
+  const y = rig(), z = await joined(y); await y.call({ op: 'photo-set', ...z.auth, photo: pic(1) }); assert.ok((await y.call({ op: 'delete', ...z.auth })).ok); assert.equal(shots(y).length, 0, '刪帳號');
+});
+const LOST = (write, land) => async (n, ...x) => { const r = n === 'db.json' && !land ? null : await write(n, ...x); if (n === 'db.json') throw new Error('timeout'); return r; }; // 存檔沒收到回應；land：其實有寫進去
+test('照片：存檔沒收到回應時，不刪可能還用得到的圖，下次存檔成功後才清', async () => {
+  const c = rig(), a = await joined(c), write = c.store.write.bind(c.store), set = x => c.call({ op: 'photo-set', ...a.auth, photo: x }), used = () => c.db().players[a.id].pic.f; await set(pic(1)); const f = used();
+  c.store.write = LOST(write, false); assert.ok((await set(pic(2))).later); assert.equal(used(), f); assert.ok(shots(c).includes(f)); assert.equal(shots(c).length, 2, '不確定，新圖先留著');
+  c.store.write = LOST(write, true); assert.ok((await set(pic(3))).ok); assert.ok(shots(c).includes(used())); assert.ok(!shots(c).includes(f)); c.store.write = write; assert.ok((await set(pic(4))).ok); assert.deepEqual(shots(c), [used()]);
+});
+test('照片：存檔晚一步才生效，圖還在，重試後兩台都拿得到', async () => {
+  const c = rig(), a = await joined(c), write = c.store.write.bind(c.store); let late; c.store.write = async (n, ...x) => { if (n !== 'db.json') return write(n, ...x); late = () => write(n, ...x); throw new Error('timeout'); };
+  assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) })).later); c.store.write = write; await late(); c.t += 6e4; assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) })).ok); assert.equal((await c.call({ op: 'photo-get', ...a.auth }, { api: c.boot() })).photo, pic(2));
+});
+test('照片：刪帳號、移除時沒收到回應或刪檔失敗，重試或下次存檔會補刪', async () => {
+  const c = rig(), a = await joined(c), b = await joined(c, 'mei_02'), write = c.store.write.bind(c.store), del = c.store.del.bind(c.store), call = (who, op, photo) => c.call({ op, ...who.auth, photo }, { api: c.boot() });
+  await call(a, 'photo-set', pic(1)); await call(b, 'photo-set', pic(2));
+  c.store.write = LOST(write, true); assert.equal((await call(b, 'photo-set', null)).ok, false); assert.equal((await call(a, 'delete')).ok, false); c.store.write = write; assert.equal(shots(c).length, 2);
+  assert.ok((await call(b, 'photo-set', null)).ok); assert.ok((await call(a, 'delete')).ok); assert.equal(shots(c).length, 0);
+  await call(b, 'photo-set', pic(3)); c.store.del = async () => { throw new Error('x'); }; assert.ok((await call(b, 'photo-set', pic(4))).ok); assert.equal(shots(c).length, 2); c.store.del = del; assert.equal((await call(b, 'photo-get')).photo, pic(4));
+  await c.call({ op: 'save', ...b.auth, card: { avatar: 'a4' } }, { api: c.boot() }); await c.call({ op: 'save', ...b.auth, card: { avatar: 'a5' } }, { api: c.boot() }); assert.deepEqual(shots(c), [c.db().players[b.id].pic.f]); assert.ok(!JSON.stringify(await c.call({ op: 'get', ...b.auth })).includes('photo/'));
+});

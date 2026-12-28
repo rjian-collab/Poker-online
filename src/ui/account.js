@@ -2,7 +2,6 @@
 import { h, dialog, closeDialog } from './dom.js';
 import * as P from '../profile.js';
 import { avatar } from './avatars.js';
-import { myPhoto, setPhoto } from './photo.js';
 import { passwordProblem, userProblem } from '../account.js';
 
 const field = (label, props, hint) => { const el = h('input', { autocapitalize: 'none', spellcheck: 'false', required: true, ...props }); return { el, box: h('label', {}, label, hint && h('small', {}, hint), el) }; };
@@ -13,7 +12,6 @@ const NEW = '至少 8 個字。不要用你其他網站的密碼';
 
 /** 在房間裡不能換帳號，不然這局的戰績會算到別人身上。career.js 接上。 */
 let playing = () => false; export const whenPlaying = fn => { playing = fn; };
-const wear = r => { if (r.ok && r.photo !== undefined && r.photo !== myPhoto()) setPhoto(r.photo); return r; }; // 頭像照片跟著帳號走
 
 /** 已經登入時開 'in'、'new'，就是再加一個帳號，現在的會留著。 */
 export function openAccount(view = P.account() ? 'mine' : P.hasRecord() ? 'new' : 'in') {
@@ -38,7 +36,7 @@ export function openAccount(view = P.account() ? 'mine' : P.hasRecord() ? 'new' 
     const all = P.savedAccounts(); if (!all.length) return null;
     const rows = all.map(a => h('li', {}, h('button', { type: 'button', class: 'ac-pick', tid: `ac-to-${a.account}`, 'aria-label': `切換到 ${a.name || '玩家'}，帳號 ${a.account}`, onclick: async e => {
       if (s && !s.ok.checked) return say('先勾選下面那一格，確認要換掉現在的戰績'); const el = e.currentTarget, off = on => { for (const b of el.closest('ul').querySelectorAll('button')) b.disabled = on; };
-      off(true); say('切換中…'); const r = wear(await P.switchAccount(a.id, myPhoto()).catch(() => ({ ok: false, error: '現在連不上，等一下再試' }))); off(false);
+      off(true); say('切換中…'); const r = await P.switchAccount(a.id).catch(() => ({ ok: false, error: '現在連不上，等一下再試' })); off(false);
       if (r.ok) return done('切換好了', `現在是「${r.profile.name || '玩家'}」，帳號 ${P.account()}。`);
       if (r.code) openAccount(P.account() ? 'mine' : 'in'); tell(r.error);
     } }, avatar(a.avatar), h('span', {}, h('b', {}, a.name || '玩家'), h('small', {}, a.account))), h('button', { type: 'button', class: 'plain', tid: `ac-drop-${a.account}`, 'aria-label': `移除帳號 ${a.account}`, onclick: () => drop(a) }, '移除')));
@@ -52,7 +50,7 @@ export function openAccount(view = P.account() ? 'mine' : P.hasRecord() ? 'new' 
     in() {
       const u = userField(), p = pwField('密碼', 'ac-pw', 'current-password'), s = swap(), o = adding || playing() ? null : others(s);
       dialog(adding ? '登入其他帳號' : '登入', h('div', { class: 'ac' }, tabs(), staying(), o, o && h('h3', {}, '用帳號密碼登入'), form([u.box, p.box, showBox(p), s?.box], '登入', () => (userProblem(u.el.value) ? '帳號是 3 到 16 個英文、數字或底線' : !p.el.value ? '請輸入密碼' : s && !s.ok.checked ? '先勾選上面那一格，確認要換掉現在的戰績' : ''),
-        async () => { const r = wear(await P.login(u.el.value, p.el.value, myPhoto())); if (r.ok) done('登入好了', `歡迎回來，${r.profile.name || P.account()}。戰績已經接到這台裝置。`); return r; }), h('button', { class: 'plain', tid: 'ac-forgot', onclick: () => openAccount('lost') }, '忘記密碼'), back()));
+        async () => { const r = await P.login(u.el.value, p.el.value); if (r.ok) done('登入好了', `歡迎回來，${r.profile.name || P.account()}。戰績已經接到這台裝置。`); return r; }), h('button', { class: 'plain', tid: 'ac-forgot', onclick: () => openAccount('lost') }, '忘記密碼'), back()));
     },
     new() {
       if (adding) return another();
@@ -63,7 +61,7 @@ export function openAccount(view = P.account() ? 'mine' : P.hasRecord() ? 'new' 
     lost() {
       const c = field('救援碼', { tid: 'ac-rescue', autocomplete: 'off', maxlength: '24', placeholder: 'XXXX-XXXX-XXXX-XXXX' }, '你抄下來的那 16 個字'), p = pwField('新密碼', 'ac-pw', 'new-password', NEW), s = swap();
       dialog('忘記密碼', h('div', { class: 'ac' }, h('p', {}, '用救援碼設一組新密碼。其他裝置都會登出。'), form([c.box, p.box, showBox(p), s?.box], '改密碼並登入', () => (c.el.value.replace(/[^a-z0-9]/gi, '').length !== 16 ? '救援碼是 16 個英文和數字' : passwordProblem(p.el.value) || (s && !s.ok.checked ? '先勾選上面那一格，確認要換掉現在的戰績' : '')),
-        async () => { const r = wear(await P.resetPassword(c.el.value, p.el.value, myPhoto())); if (r.ok) done('密碼改好了', `已經登入 ${P.account()}。`); return r; }), h('button', { class: 'plain', onclick: () => openAccount('in') }, '回到登入')));
+        async () => { const r = await P.resetPassword(c.el.value, p.el.value); if (r.ok) done('密碼改好了', `已經登入 ${P.account()}。`); return r; }), h('button', { class: 'plain', onclick: () => openAccount('in') }, '回到登入')));
     },
     mine() {
       dialog('我的帳號', h('div', { class: 'ac' }, h('p', { tid: 'ac-name' }, '已登入 ', h('b', {}, P.account())),
@@ -78,17 +76,17 @@ export function openAccount(view = P.account() ? 'mine' : P.hasRecord() ? 'new' 
     out() {
       const code = P.recoveryCode(), go = h('button', { class: 'primary', tid: 'ac-out-yes' }, '登出');
       go.onclick = async () => {
-        go.disabled = true; say('正在存戰績…'); const r = await P.logout(go.dataset.force === '1').catch(() => ({ ok: false, pending: 1 })); go.disabled = false;
+        go.disabled = true; say('正在存檔…'); const r = await P.logout(go.dataset.force === '1').catch(() => ({ ok: false, pending: 1 })); go.disabled = false;
         if (r.ok) return done('登出了', '這台裝置現在是新的玩家。要接回戰績，再登入就好。');
-        say('有戰績還沒存到雲端，現在登出會不見。連上網再試，或按「還是要登出」。'); go.dataset.force = '1'; go.textContent = '還是要登出';
+        say(`${[r.pending && '有戰績', r.photo && '頭像照片'].filter(Boolean).join('和')}還沒存到雲端，現在登出會不見。連上網再試，或按「還是要登出」。`); go.dataset.force = '1'; go.textContent = '還是要登出';
       };
-      dialog('要登出嗎？', h('div', { class: 'ac' }, h('p', {}, `戰績留在帳號 ${P.account()} 裡，再登入就會回來。`), P.savedAccounts().length > 0 && h('p', {}, '只會登出這一個，這台裝置記住的其他帳號還在。'), code && [h('p', {}, '登出後這台裝置就看不到救援碼了。忘記密碼時要靠它，先抄下來：'), h('p', { class: 'rescue', tid: 'ac-code' }, code)], msg, h('div', { class: 'row' }, h('button', { onclick: closeDialog }, '先不要'), go)));
+      dialog('要登出嗎？', h('div', { class: 'ac' }, h('p', {}, `戰績留在帳號 ${P.account()} 裡，再登入就會回來。`), P.savedAccounts().length > 0 && h('p', {}, '只會登出這一個，這台裝置記住的其他帳號還在。'), P.photoState() === 'local' && h('p', { tid: 'ac-photo-lost' }, '頭像照片只存在這台裝置，登出後會移除。想留著，先到「我的名片」按「存到雲端」。'), code && [h('p', {}, '登出後這台裝置就看不到救援碼了。忘記密碼時要靠它，先抄下來：'), h('p', { class: 'rescue', tid: 'ac-code' }, code)], msg, h('div', { class: 'row' }, h('button', { onclick: closeDialog }, '先不要'), go)));
     },
   };
   function another() {
     const n = field('名字', { tid: 'ac-name-new', name: 'nickname', autocomplete: 'off', maxlength: '10' }, '會上排行榜，建議用綽號'), u = userField('3 到 16 個英文、數字或底線，不會公開'), p = pwField('密碼', 'ac-pw', 'new-password', NEW);
     dialog('註冊新帳號', h('div', { class: 'ac' }, tabs(), staying(), h('p', {}, '新帳號的戰績從零開始。'), form([n.box, u.box, p.box, showBox(p)], '註冊', () => (!n.el.value.trim() ? '請輸入名字' : userProblem(u.el.value) || passwordProblem(p.el.value, u.el.value)),
-      async () => { const r = wear(await P.registerAnother(u.el.value, p.el.value, n.el.value, myPhoto())); if (r.ok) safe('註冊好了', `現在是新帳號 ${P.account()}。`); return r; }), back()));
+      async () => { const r = await P.registerAnother(u.el.value, p.el.value, n.el.value); if (r.ok) safe('註冊好了', `現在是新帳號 ${P.account()}。`); return r; }), back()));
   }
   function safe(title, text) {
     const code = P.recoveryCode(); if (!code) return done(title, text);

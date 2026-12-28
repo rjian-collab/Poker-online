@@ -9,3 +9,4 @@
 .ph-zoom{display:flex;align-items:center;gap:12px;width:min(280px,72vw);font-weight:700}.ph-zoom input{flex:1;min-width:0;min-height:44px;accent-color:#1c5749}
 .ph-err{color:#a3172d;font-weight:700}.ph-err:empty{display:none}
 .ph-row{display:flex;align-items:center;gap:14px;margin-bottom:14px;text-align:left}.ph-row .avatar{height:64px;flex:none}.ph-row>div{display:grid;gap:8px;flex:1;min-width:0}.ph-row p{margin:0;font-size:.9rem;line-height:1.4}.ph-row .row{flex-wrap:wrap}
+:is(.ph,.ph-row) .row>button[data-testid="photo-cloud"] { flex: 1 0 100%; } /* 自己一列，窄螢幕才不會擠成直排 */

@@ -284,16 +284,20 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 ### 帳號登入（乙；選用）
 - 規則在 `src/account.js`（伺服器與畫面共用），畫面 `src/ui/account.js` 的 `openAccount(view?)`。`src/profile.js` 新增 `account()`、`hasRecord()`、`register(user, pw)`、`login(user, pw)`、`changePassword(old, pw)`、`resetPassword(救援碼, pw)`、`logout(force)`、`takeNotice()`。
 - 憑證：沒有帳號用 id＋救援碼；註冊或登入後用 id＋裝置金鑰（伺服器只存雜湊，最多 5 台）。改密碼後其他金鑰失效，那台裝置收到 `logout` 就換成新玩家。用帳號登入的裝置沒有救援碼，`recoveryCode()` 回空字串。
-- 切換帳號：`savedAccounts()`、`switchAccount(id, photo)`、`registerAnother(user, pw, name, photo)`、`forgetAccount(id)`、`accountsFull()`。其他帳號的裝置金鑰存在 localStorage `rj-accounts`（最多 4 個，不含現在這個，沒有密碼）；登出不會留在裡面。換之前先向雲端確認金鑰有效，也要把現在的戰績存完，失敗就留在原帳號。頭像照片跟著帳號走。在房間裡（含單人練習）不能切換。
+- 切換帳號：`savedAccounts()`、`switchAccount(id)`、`registerAnother(user, pw, name)`、`forgetAccount(id)`、`accountsFull()`。其他帳號的裝置金鑰存在 localStorage `rj-accounts`（最多 4 個，不含現在這個，沒有密碼）；登出不會留在裡面。換之前先向雲端確認金鑰有效，也要把現在的戰績存完，失敗就留在原帳號。頭像照片跟著帳號走。在房間裡（含單人練習）不能切換。
 - 換身分一律走 `become()`：還沒送出的牌局會帶著舊身分的票券繼續補送。
-- 玩家存檔多了 `u`、`pw`、`dev`；改寫 `d.players[id]` 時一定要保留（`...extraOf(p)`），否則帳號會不見。
+- 名字同步：`setName`、`updateCard({name})` 把新名字放進 `card.name`，約 8 秒後用 `save` 存上雲端；`took()` 收到雲端版本時，這台沒有待存的名字就換成雲端的（寫回 `rj-name`）。票券帶 `keep`，不會改既有存檔的名字，免得別台裝置的舊名字蓋回來。`wake()`（開網頁、回到畫面、恢復連線、打開自己的名片，30 秒內不重複）用 `get` 加 `fresh` 拿最新的；伺服器每天只多讀 `LIMITS.sync` 次，用完就看 5 分鐘快取。
+- 頭像照片（登入帳號才有）：`photo-set { photo: dataURL|null }`、`photo-get { v }`，只有本人能用。每張圖是私人 Blob 裡的一個 `photo/亂數.json`，存檔只記 `pic: { v, f }`；檔名 `f` 不可回傳。換圖順序是先寫新圖、再改存檔、最後刪舊圖；刪帳號、被淘汰時由 `commit` 一起刪。要刪的檔名和存檔一起寫進 `trash`，刪失敗或沒收到回應時，重試或下次存檔會補刪；存檔可能還指著的檔案絕不刪，寧可多佔空間。
+- 照片的客戶端狀態：`pic`（已同步的版本）、`picOut`（等著上傳或移除）、`cloud`（雲端版本）。`photoPicked()` 只在使用者親手換圖時呼叫；沒登入時選的、改版前就有的圖**絕不自動上傳**，要按「存到雲端」（`savePhoto()`）。雲端已有圖時以雲端為準。登出、被遠端登出、用救援碼換身分時，原帳號的照片一定從這台裝置拿掉；`logout()` 會先補存，存不了回 `photo: true`，畫面要先提醒。
+- 玩家存檔多了 `u`、`pw`、`dev`、`pic`；改寫 `d.players[id]` 時一定要保留（`...extraOf(p)`），否則帳號會不見。
 
 ## 上傳的圖片（甲；名片請用這裡的介面）
 - `src/ui/photo.js`：
   - `photoOf(member)`：給有 `pid` 的物件（`lobby.members[]` 那筆、`profiles()` 或 `cardOf()` 的結果）或直接給 pid，回 `data:image/webp|jpeg;base64,…` 字串，沒有圖、還沒收到、或被我隱藏時回 `null`。電腦玩家一定是 `null`。
   - `myPhoto()`：自己的圖或 `null`，不在房間裡也能用（首頁名片、「我的名片」用這個，因為自己的 profile 沒有 pid）。
   - `onPhoto(fn) → 取消函式`：圖有變時呼叫 `fn(pid)`；`fn(null)` 表示自己的圖變了但不在房間裡。在房間裡改自己的圖，pid 就是自己的 pid。
-- 圖固定 256×256 方形，小於 24KB。只能指派給 `img.src`，不可進 innerHTML。排行榜與雲端都沒有這張圖，排行榜一律用小人。
+- 圖固定 256×256 方形，小於 24KB。只能指派給 `img.src`，不可進 innerHTML。登入帳號時會存到雲端（見「帳號登入」），但排行榜沒有這張圖，一律用小人。
+- `setPhoto()` 是使用者親手換圖；換帳號、雲端同步來的圖用 `wearPhoto()`，不會再送回雲端。
 - 小圓頭像用 `avatar(id, pid)`：有給 pid 就會自動換成照片並跟著更新，不用自己監聽。
 - 傳送規則寫在 `src/photos.js` 開頭。圖不在 Room 狀態、存檔或廣播裡。
 
