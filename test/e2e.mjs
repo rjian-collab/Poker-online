@@ -338,7 +338,7 @@ try {
     await a.goBack({ waitUntil: 'commit', timeout: 2000 }).catch(() => {}); await tap(a, 'leave-yes'); await until(() => T(a, 'create-room').isVisible(), '回首頁'); await until(async () => await h.locator('.seat').count() === 1, '房主看到人離開');
   });
   await step('life', '房主移出、房主結束：玩家回首頁，重新整理也不會再接回', async () => {
-    const [h, a, b] = await table(3); await tap(h, 'members'); const row = h.locator('.members li', { hasText: names[1] }).locator('button'); await row.tap(); await row.tap();
+    const [h, a, b] = await table(3); await tap(h, 'members'); const row = h.locator('.members li', { hasText: names[1] }).locator('button', { hasText: '移出' }); await row.tap(); await row.tap();
     await until(() => T(a, 'create-room').isVisible(), '被移出的人回首頁'); await a.reload(); await until(() => T(a, 'create-room').isVisible(), '重新整理後仍在首頁'); assert.equal(await b.locator('.home').count(), 0);
     await h.locator('#dialog button', { hasText: '關閉' }).tap(); await h.locator('.bar button', { hasText: '離開' }).tap(); await tap(h, 'leave-yes'); await until(() => T(b, 'create-room').isVisible(), '房主結束後回首頁');
   });

@@ -7,6 +7,8 @@ import { getScene } from './scene.js';
 import { LEVELS } from '../ai/index.js';
 import { LEVEL_HELP, levelText, openPractice } from './practice.js';
 import { liteMode, report, setLite } from '../health.js';
+import { bigQr, lanPanel, scanJoin, star } from './offline.js';
+import { isCard } from '../lan/known.js';
 let owner = null; // 分享過房號就不能再換號
 const linkOf = code => { const u = new URL(location.href); u.searchParams.set('room', code); u.hash = ''; return u.href; };
 export function shareLink(code) { if (owner) owner.shared = true; return linkOf(code); }
@@ -32,6 +34,7 @@ export const invite = app => copy(shareLink(app.lobby.code));
 export function roomBar(app) {
   const { code, phase } = app.lobby, plain = (t, f) => h('button', { class: 'plain', onclick: f }, t);
   if (app.lobby.practice) return h('header', { class: 'bar' }, h('strong', { tid: 'practice-bar' }, '單人練習'), plain('換玩法', () => openPractice(app)), plain('離開', () => app.leave()));
+  if (app.lan) return h('header', { class: 'bar' }, h('strong', { tid: 'lan-bar' }, '離線房'), phase === 'lobby' && plain('規則說明', () => showGuide(app.engines)), app.lan.host && phase !== 'lobby' && plain('QR code', () => bigQr(app)), plain('離開', () => app.leave()));
   return h('header', { class: 'bar' }, h('strong', { class: 'code', tid: 'room-code' }, code),
     phase === 'lobby' && plain('規則說明', () => showGuide(app.engines)),
     ['playing', 'over'].includes(phase) && [plain('複製連結', () => copy(shareLink(code))), plain('QR code', () => qr(code))], plain('離開', () => app.leave()));
@@ -43,7 +46,7 @@ function netText(n) {
   const used = [n.direct && `${n.direct} 人直連`, n.relay && `${n.relay} 人走備援線路`].filter(Boolean).join('、');
   return used ? `連線：${used}${n.relay ? safe : ''}` : `可用線路：${[n.canDirect && '直連', n.canRelay && '備援線路'].filter(Boolean).join('、')}`;
 }
-export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text, app.parked && h('button', { tid: 'resume-here', onclick: () => app.resumeHere() }, '在這裡繼續'), diagButton())
+export const statusBar = app => app.status.state !== 'ok' ? h('p', { class: 'status', role: 'alert' }, app.status.text, app.parked && h('button', { tid: 'resume-here', onclick: () => app.resumeHere() }, '在這裡繼續'), app.lan && !app.lan.host && !app.parked && h('button', { tid: 'lan-rescan', onclick: () => scanJoin(app) }, '重新掃描'), diagButton())
   : app.status.net && h('p', { class: 'net', tid: 'net' }, netText(app.status.net), diagButton());
 export const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 // 點一下換下一種難度
@@ -58,11 +61,12 @@ export function memberList(app) {
   const l = app.lobby, host = l.me === l.hostId;
   return h('ul', { class: 'members' }, l.members.filter(m => !m.gone).map(m => h('li', { class: m.connected ? '' : 'off' },
     h('b', {}, m.name), h('span', {}, [m.bot && (host ? '電腦' : `電腦，${levelText(m.bot)}`), m.pid === l.me && '你', m.pid === l.hostId && '房主', !m.connected && '斷線中'].filter(Boolean).join('、')),
+    m.pid !== l.me && !m.bot && app.cards?.some(c => c.pid === m.pid && isCard(c)) && star(app.cards.find(c => c.pid === m.pid).id),
     host && m.bot && levelButton(app, m),
     host && m.pid !== l.me && h('button', { class: 'plain', 'aria-label': `移出 ${m.name}`, onclick: e => { const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '確定移出'; return; } app.send({ t: 'kick', pid: m.pid }); b.closest('li').remove(); } }, '移出'))));
 }
 let ui = null;
-export function clearLobby() { ui?.nodes.forEach(n => n.remove()); ui = null; }
+export function clearLobby() { ui?.stop?.(); ui?.nodes.forEach(n => n.remove()); ui = null; }
 function build(app, sc, kind) {
   clearLobby();
   const l = app.lobby, host = l.me === l.hostId;
@@ -70,10 +74,11 @@ function build(app, sc, kind) {
   if (kind === 'wait') {
     ui.nodes = [h('div', { class: 'lb lb-wait' }, ui.head = h('h1', {}), ui.hint, ui.now = h('p', { class: 'lb-now', tid: 'now-playing' }))]; sc.center.append(ui.nodes[0]); return;
   }
-  const c = qrCanvas(); drawQr(c, l.code, 320).then(ok => { if (!ok) c.remove(); });
   ui.people = h('button', { class: 'lb-manage', tid: 'members', onclick: () => dialog('玩家', memberList(app)) });
-  const center = h('div', { class: 'lb' }, h('div', { class: 'lb-qr' }, c), h('div', { class: 'lb-text' }, h('p', {}, '房號'), h('strong', { class: 'code lb-code' }, l.code),
-    h('button', { onclick: () => copy(shareLink(l.code)) }, '複製連結'), h('div', { class: 'row lb-two' }, host && (ui.bot = h('button', { tid: 'add-bot', onclick: () => pickBot(app) }, '加入電腦')), ui.people)));
+  const two = [host && (ui.bot = h('button', { tid: 'add-bot', onclick: () => pickBot(app) }, '加入電腦')), ui.people], lan = app.lan && lanPanel(app, two); ui.stop = lan?.stop;
+  const c = !lan && qrCanvas(); if (c) drawQr(c, l.code, 320).then(ok => { if (!ok) c.remove(); });
+  const center = lan ? lan.node : h('div', { class: 'lb' }, h('div', { class: 'lb-qr' }, c), h('div', { class: 'lb-text' }, h('p', {}, '房號'), h('strong', { class: 'code lb-code' }, l.code),
+    h('button', { onclick: () => copy(shareLink(l.code)) }, '複製連結'), h('div', { class: 'row lb-two' }, two)));
   ui.start = host && h('button', { tid: 'start-game', class: 'primary lb-start', onclick: () => app.send({ t: 'start' }) }, '開始遊戲');
   const lite = h('button', { tid: 'lite', class: 'plain', style: small, onclick: () => { setLite(!liteMode()); lite.sync(); app.render(); } });
   (ui.lite = lite).sync = () => { put(lite, `省電模式：${liteMode() ? '開' : '關'}`); lite.setAttribute('aria-pressed', String(liteMode())); };
@@ -93,7 +98,7 @@ export function renderLobby(app) {
     return;
   }
   put(ui.people, `名單（${l.members.filter(m => !m.gone).length} 人）`);
-  put(ui.hint, l.notice || (l.startError ? `${l.startError}${host ? '。把連結傳給朋友，或加入電腦。' : ''}` : host ? '人到齊就開始，接著大家一起投票。' : '等房主按「開始遊戲」，接著大家一起投票。'));
+  put(ui.hint, l.notice || (l.startError ? `${l.startError}${host ? `。${app.lan ? '請朋友掃 QR code' : '把連結傳給朋友'}，或加入電腦。` : ''}` : host ? '人到齊就開始，接著大家一起投票。' : '等房主按「開始遊戲」，接著大家一起投票。'));
   ui.now.hidden = !l.gameId; put(ui.now, l.gameId ? `上一局：${played(app, l)}` : '');
   if (ui.bot) ui.bot.disabled = l.members.filter(m => !m.gone).length >= 8;
   ui.lite.sync(); if (ui.start) ui.start.disabled = !!l.startError;

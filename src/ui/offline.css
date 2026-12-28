@@ -1,0 +1,15 @@
+.of-home{display:grid;gap:8px}.of-off{padding:10px 12px;border-radius:12px;background:#ffe09a;color:var(--ink);font-weight:700}
+.of-cam{display:block;width:100%;max-height:50vh;max-height:50dvh;object-fit:cover;border-radius:14px;background:#000}
+.of-qr{display:block;width:min(100%,56vh)!important;width:min(100%,56dvh)!important;height:auto!important;margin:0 auto;border-radius:10px}
+.of-code{display:grid;gap:6px;margin-top:6px}.of-code input{text-transform:uppercase;font-weight:700;min-width:0}.of-code input::placeholder{text-transform:none;font-weight:400}.of-code .row button{flex:none}
+.of-steps{margin:0;padding-left:1.4em;display:grid;gap:6px}.of-saved{font-weight:700}.of-tip{font-size:.92rem}
+.of-people{list-style:none;margin:0;padding:0;display:grid;gap:8px}.of-people li{display:flex;align-items:center;gap:8px;min-height:44px}.of-people li b{flex:1;min-width:0;overflow-wrap:anywhere}
+.of-star{flex:none;min-height:44px;padding:0 12px;font-size:.92rem;white-space:nowrap}.of-short{font:800 1.3rem/1.3 ui-monospace,monospace;letter-spacing:.04em;white-space:nowrap}
+.lb-qr.of-tap{border:0;cursor:pointer}.of-other{font-size:.85rem;min-height:44px;white-space:normal}[hidden]{display:none!important}
+.of-steps{list-style:decimal}.bar>[data-testid=lan-bar]{margin-right:auto;padding-left:6px}
+.members:has(.of-star) li{flex-basis:100%}
+.of-code input[data-testid=lan-name]{text-transform:none}.of-why{margin:8px 0;padding-left:1.3em;list-style:disc;display:grid;gap:6px}
+.of-need{padding:10px 12px;border-radius:12px;background:#ffe09a;color:var(--ink);display:grid;gap:4px;margin-top:8px}
+/* 「換另一個位址」的字很長：跟著按鈕欄的寬度折行，不把整欄撐寬；手機上改成 QR code 與按鈕並排，才不會壓到座位 */
+.of-other{width:0;min-width:100%;padding:6px 8px;line-height:1.3}
+@media(max-width:699px){.lb:has(.of-other:not([hidden])){gap:8px 12px}.lb:has(.of-other:not([hidden]))>.lb-qr{width:min(128px,30vw)}}

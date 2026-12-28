@@ -22,6 +22,7 @@ function config() {
   if (relay && /^ws:\/\/(127\.0\.0\.1|localhost):\d+$/.test(relay)) return { peer, urls: [relay], direct: q.get('forcerelay') !== '1' };
   return { peer, urls: peer.host ? null : local ? BROKERS : [...BROKERS, `wss://${location.host}/api/mqtt`], direct: true }; // 用本機牽線測試時不連公開 broker
 }
+const LAN = { urls: null, direct: true };
 const parse = (raw, max) => {
   if (typeof raw !== 'string' || raw.length > max) return null;
   try { const m = JSON.parse(raw); return m && typeof m === 'object' && typeof m.t === 'string' ? m : null; } catch { return null; }
@@ -39,8 +40,9 @@ function lifeline({ wake, moved }) {
 }
 
 // 房主端。onMessage(conn,msg)、onLost(conn)、onStatus(state,text,net)、onTaken()。canMove()：還沒有人知道房號時才可以換號
-export function hostNet({ code, restoring, onMessage, onLost, onStatus, onTaken, canMove }) {
-  const cfg = config(), conns = new Map(); // 連線 -> { at 最後收到訊息, ping 最後詢問 }
+// lan：離線玩時由它做出代替 PeerJS 的牽線物件（src/lan/peer.js），沒有備援線路
+export function hostNet({ code, restoring, onMessage, onLost, onStatus, onTaken, canMove, lan }) {
+  const cfg = lan ? LAN : config(), conns = new Map(); // 連線 -> { at 最後收到訊息, ping 最後詢問 }
   let peer, dead = false, tries = 0, boots = 0, opened = restoring, timer, relay, shown = '', good = false, holding = null;
   let peerOk = false, peerText = '', relayState = cfg.urls ? 'wait' : 'off';
   // 直連牽線或備援線路有一條可用，或還有人連著，就算正常。曾經正常的，中斷 6 秒內不顯示
@@ -75,7 +77,7 @@ export function hostNet({ code, restoring, onMessage, onLost, onStatus, onTaken,
       peer.destroy();
     }
     boots++;
-    const p = peer = new Peer(PREFIX + code, cfg.peer);
+    const p = peer = lan ? lan() : new Peer(PREFIX + code, cfg.peer);
     timer = after(() => { if (!p.open) { down(`直連：牽線服務沒有回應，正在重試。${HINT}`); if (!inUse()) p.destroy(); boot(); } }, 15000);
     p.on('open', () => { if (p !== peer || dead) return; cancel(timer); tries = 0; opened = peerOk = true; console.info('[直連] 牽線服務已連上'); report(); });
     p.on('connection', c => {
@@ -89,6 +91,7 @@ export function hostNet({ code, restoring, onMessage, onLost, onStatus, onTaken,
     p.on('error', e => {
       if (p !== peer || dead) return;
       console.info(`[直連] 牽線錯誤：${e.type}`); note('牽線服務', e.type);
+      if (e.type === 'lan') { cancel(timer); down(e.text); return; }
       if (e.type === 'unavailable-id') {
         // 只有剛開房、還沒有人知道房號時可以換號；其他情況多半是自己上一次的登記還沒過期，留著原房號一直試
         if (!opened && boots === 1 && !conns.size && canMove()) { stop(); onTaken(); return; }
@@ -132,8 +135,8 @@ const WHY = {
 };
 // 玩家端：直連先跑，4 秒沒通就同時跑備援，先通的先用。連上後由 onOpen 送 join。
 // 換線原則：現有連線沒回應時在背景撥新的，新的通了才換；舊的先恢復就取消新的。直連失敗過就固定走備援，不來回切換。
-export function clientNet({ code, onOpen, onMessage, onStatus }) {
-  const cfg = config();
+export function clientNet({ code, onOpen, onMessage, onStatus, lan }) {
+  const cfg = lan ? LAN : config();
   let conn = null, peer = null, relay = null, dead = false, ever = false, shaky = false, stale = false;
   let last = 0, pinged = 0, probing = false, dialing = false, seq = 0, fails = 0, step = {}, lost = {}, relayTry = null, directTry = null;
   let timer, relayTimer, silentTimer, directTimer, holding = null, want = null, shown = '', good = false;
@@ -144,6 +147,7 @@ export function clientNet({ code, onOpen, onMessage, onStatus }) {
     if (s[0] === 'ok' || !good) { cancel(holding); holding = null; emit(); } else holding ||= after(() => { holding = null; emit(); }, SHOW_MS);
   }
   function explain(s) {
+    if (lan) return `還連不到房主，持續重試中。請確認和房主連在同一個熱點或 Wi-Fi。${ever ? '房主若重新整理過網頁，要再掃一次。' : ''}`;
     const gone = ['missing', 'off', 'later'].includes(s.direct) && ['silent', undefined].includes(s.relay);
     if (gone) return ever ? '房主目前不在線上，持續重連中。如果房主已關掉網頁，這一桌就結束了。' : '找不到這個房間，持續重試中。請確認房號，並確定房主的網頁還開著。';
     return `還連不到房主，持續重試中。直連：${WHY[s.direct]}。${s.relay ? `備援線路：${WHY[s.relay]}。` : ''}${HINT}`;
@@ -216,7 +220,7 @@ export function clientNet({ code, onOpen, onMessage, onStatus }) {
     step.direct = 'signal';
     if (peer?.open && !stale) return dial(my, peer);
     if (peer && conn?.own !== peer) peer.destroy();
-    stale = false; const p = peer = new Peer(cfg.peer);
+    stale = false; const p = peer = lan ? lan() : new Peer(cfg.peer);
     p.on('open', () => { if (p === peer && !dead && dialing && !directTry) dial(seq, p); });
     p.on('error', e => {
       if (p !== peer || dead || !dialing) return;
@@ -254,7 +258,7 @@ export function clientNet({ code, onOpen, onMessage, onStatus }) {
     const now = Date.now(), q = now - last; if (now - pinged >= PING) ping();
     if (q > QUIET) { if (!dialing && !timer) connect(); say(...q > GONE ? ['retry', '房主沒有回應，持續重新連線中。房主回到這個網頁就會接上。'] : ['slow', '房主暫時沒回應，正在確認連線。']); }
   }, 2000);
-  say('retry', '正在直連到房主。'); connect();
+  say('retry', lan ? '正在連到房主。' : '正在直連到房主。'); connect();
   return {
     send: m => put(conn, m), get up() { return !!conn?.open; },
     close() { dead = true; halt(); cancel(beat); cancel(holding); life.stop(); after(() => { shut(conn); conn?.own?.destroy(); peer?.destroy(); relay?.close(); }, 600); },

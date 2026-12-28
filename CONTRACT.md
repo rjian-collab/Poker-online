@@ -296,3 +296,14 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 - 圖固定 256×256 方形，小於 24KB。只能指派給 `img.src`，不可進 innerHTML。排行榜與雲端都沒有這張圖，排行榜一律用小人。
 - 小圓頭像用 `avatar(id, pid)`：有給 pid 就會自動換成照片並跟著更新，不用自己監聽。
 - 傳送規則寫在 `src/photos.js` 開頭。圖不在 Room 狀態、存檔或廣播裡。
+
+# 離線玩（沒有網際網路，同一個熱點或 Wi-Fi）
+- 網頁存在裝置裡：`src/sw.js`（內容由 vite.config.js 的 `offline()` 在建置時補上版本與檔案清單）。只在正式建置有效，`npm run dev` 沒有。影片不預先下載，用 Wi-Fi 時在背景補存。
+- 身分：每台裝置一張固定的 WebRTC 憑證（`src/lan/known.js`，IndexedDB `rj-lan`），指紋就是身分。連線時用 `{t:'card',id,fp}` 交給房主，房主以 `{t:'cards',list}` 發給全桌；線上、離線都會交換。各自存在自己的 `localStorage['rj-known']`，不上傳。60 天沒同桌就清掉，加了好友的不清。
+- 連線：`src/lan/peer.js` 做出和 PeerJS 相同介面的物件，交給 net.js 的 `lan` 參數，房間、投票、牌局完全共用。沒有備援線路。
+- 三種加入：認得的人掃房主 QR code 一次（`#L=`）、輸入個人短碼（8 字以上，和 6 碼房號共用輸入框）、不認得的人互掃。前兩種靠改寫 SDP 的 ice-ufrag／ice-pwd；瀏覽器不准改時自動只剩互掃。
+- 房主要允許過相機（或麥克風），瀏覽器才會給真實的區網位址。
+- 房主重新整理後，玩家要重掃一次；玩家自己重新整理會自動接回。
+- 測試：`npm run build` 後執行 `node test/offline-e2e.mjs`。
+- Android 17 起，Chrome 沒有「附近的裝置」權限就連不到區網裝置，瀏覽器不會提示；`src/lan/device.js` 用 client hints 問真正的 Android 版本並提醒，連不上時把敲門次數記進診斷資料。
+- 熱點要在網頁打開之前就開好，Chrome 才列得出熱點的位址；順序反了就重新整理。

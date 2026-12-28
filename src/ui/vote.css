@@ -58,15 +58,16 @@
 @media(max-width:699px) and (max-height:720px){.vt-card{--w:35px;--lap:20px;padding:3px}[data-kind=game] .vt-card{--w:52px;--lap:36px}.vt-grid{gap:8px 7px}.vt-name{padding:1px 2px 2px}.vt-name b{font-size:1rem}.vt-name small{font-size:.72rem}.vt h1{font-size:1.2rem}.vt-say{font-size:.84rem}.vt-num{width:54px;height:54px;font-size:2rem}.dm-say{font-size:.84rem;padding:3px 9px;top:5%}}
 @media(min-width:700px){[data-kind=game] .vt-card{--w:96px}}
 @media(min-width:700px) and (max-height:700px){.vt-card{--w:40px;--lap:22px}[data-kind=game] .vt-card{--w:56px}.vt-num{width:56px;height:56px;font-size:2.1rem}}
-/* 等候室：桌面中央的邀請 */
+/* 等候室：桌面中央的邀請。放不下時往下長（自己的座位在左下角，中間是空的），不往上壓到對面的人 */
 .lb{height:100%;display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;gap:16px 30px;text-align:center}
+@supports(align-content:safe center){.lb{align-content:safe center}}
 .lb-qr{width:min(200px,24vh);width:min(200px,24dvh);aspect-ratio:1;padding:7px;border-radius:14px;background:var(--rail);box-shadow:0 0 0 1px #1d0f06,inset 0 1.5px 1px #ffd9a880,0 4px 0 #2a160a}.lb-qr canvas{width:100%!important;height:100%!important;border-radius:8px;display:block}
 .lb-text{display:grid;gap:8px;justify-items:stretch}.lb-text p{font-weight:700;line-height:1.2}.lb-code.lb-code{font-size:clamp(2.3rem,11vw,3.6rem);letter-spacing:.06em;margin:0 0 4px;line-height:1.1;padding:8px 14px;color:var(--ink);text-shadow:none}
 .lb-dock{display:grid;gap:7px;text-align:center;padding-top:4px}.lb-hint{font-weight:700;text-shadow:0 1px 2px #000a}.lb-dock .lb-start{min-height:56px;font:800 1.35rem/1 var(--face)}.lb-dock .note{font-size:.8rem;line-height:1.4;color:#fff;text-shadow:0 1px 2px #000}
 .lb-now{font-size:.9rem;line-height:1.4;color:#ffe9b0;text-shadow:0 1px 2px #000}
 .lb-wait{flex-direction:column;flex-wrap:nowrap}.lb-wait h1{font-size:2rem;color:#ffe9b0;text-shadow:0 2px 0 #2a1404}
 @media(max-width:349px){.vt[data-n="6"] small{white-space:normal}}
-@media(max-height:720px){.lb{gap:8px 18px}.lb-text{gap:5px}.lb-code.lb-code{font-size:2rem}.lb-qr{width:112px}}
+@media(max-height:720px),(max-width:699px) and (max-height:840px){.lb{gap:8px 18px}.lb-text{gap:5px}.lb-code.lb-code{font-size:2rem}.lb-qr{width:112px}}
 html.lite .vt :is(.vt-card,.vt-stage,.vt-token,.dm .card,.dm-flip .card){box-shadow:none!important}
 html.lite .vt-card.mine,html.lite .vt.done .vt-card.win{box-shadow:0 0 0 4px var(--gold)!important}html.lite .vt-card.hop{box-shadow:0 0 0 5px #fff!important}
 html.lite .vt :is(.dm,.dm *,.dm-ban,.dm-say,.vt-num){animation:none!important}
