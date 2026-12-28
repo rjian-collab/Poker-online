@@ -58,7 +58,7 @@ export class LanHost extends Hub {
     try {
       if (!this.#seats.has('')) await this.#put('');
       const free = this.#seats.get(''); this.ips = free.at.map(a => a.ip).sort((a, b) => lanScore(b) - lanScore(a));
-      if (!this.ips.length) { this.#drop(free); this.open = false; this.#changed(); this.emit('error', { type: 'lan', text: '找不到這台裝置在 Wi-Fi 裡的位址。請確認已連上熱點或 Wi-Fi，並允許使用相機，再按「重試」。如果這台就是開熱點的手機，請改由另一台開房。' }); return; }
+      if (!this.ips.length) { this.#drop(free); this.open = false; this.#changed(); this.emit('error', { type: 'lan', text: '找不到這台裝置在 Wi-Fi 裡的位址。請確認已連上熱點或 Wi-Fi，並允許使用相機，再按「重試」。如果熱點是剛剛才開的，請重新整理網頁。' }); return; }
       if (!this.ips.includes(this.ip)) this.ip = this.ips[0];
       if (!this.open) { this.open = true; this.emit('open'); } this.#changed();
       const want = this.canPin ? [...new Set([...[...this.#conns].map(c => c.fp), ...this.people().map(p => p.fp)])].filter(f => f && f !== this.me.fp).slice(0, SEATS) : [];

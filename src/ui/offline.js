@@ -6,6 +6,7 @@ import { introduce, knock } from '../lan/peer.js';
 import { readCode, showCode, unpack } from '../lan/code.js';
 import { online, onSaved, saved } from '../pwa.js';
 import { note } from '../health.js';
+import { askLocal, needsNearby, traffic } from '../lan/device.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const DENIED = '瀏覽器沒有相機的使用權限。請點網址列旁邊的圖示，把相機改成「允許」，再試一次。';
@@ -45,18 +46,20 @@ export async function paintQr(canvas, body, width = 520) { const Q = (await impo
 const opened = (c, ms) => new Promise(ok => { if (c.open) return ok(true); c.on('open', () => ok(true)); c.on('close', () => ok(false)); if (ms) setTimeout(() => ok(c.open), ms); });
 const TIPS = '請確認兩台裝置連在同一個熱點或 Wi-Fi，房主的網頁也還開著。手機若問「這個 Wi-Fi 沒有網際網路」，請選保持連線。';
 const busy = () => dialog('離線加入', h('p', { role: 'status', tid: 'lan-busy' }, '正在連到房主……'));
+/** Android 17 以上才需要的說明；其他裝置是空的。 */
+const nearby = async () => await needsNearby() ? h('div', { class: 'of-need', tid: 'nearby' }, h('b', {}, '這支手機要先開一個權限'), h('p', {}, '手機的「設定」→「應用程式」→「Chrome」→「權限」→「附近的裝置」→ 選「允許」。然後把 Chrome 完全關掉再打開。沒開的話會連不到別人，而且不會有任何提示。')) : '';
 const still = el => el.isConnected && document.getElementById('dialog').open;
 /** 掃到房主的 QR code 之後：房主記得我就直接連，不記得就換我亮 QR code。 */
 export async function joinHost(app, host) {
   let me; try { me = await identity(); } catch { return dialog('離線加入', h('p', { role: 'alert' }, '這個瀏覽器不支援離線玩，請改用新版 Chrome。')); }
   if (host.fp === me.fp) return toast('這是你自己的 QR code');
-  const seat = me.seatIn(host);
-  if (seat) { busy(); const c = knock(me, { fp: host.fp, ip: host.ip, port: seat }); if (await opened(c, 7000)) return done(app, c); c.close(); }
+  busy(); await askLocal(host.ip); const seat = me.seatIn(host);
+  if (seat) { const c = knock(me, { fp: host.fp, ip: host.ip, port: seat }); if (await opened(c, 7000)) return done(app, c); c.close(); }
   if (!await allowed()) { dialog('離線加入', h('p', { role: 'status' }, '請允許使用相機。不會錄影，只是讓房主找得到這台裝置。')); await allowAddress().catch(() => {}); } // 用手機內建相機掃進來的，網頁還沒有相機權限；不准也能試，只是比較容易連不上
   let x; try { x = await introduce(me, host); } catch (e) { note('離線連線', e?.message); return dialog('離線加入', h('p', { role: 'alert' }, '連線準備失敗，請重新整理後再掃一次。')); }
   const canvas = h('canvas', { class: 'of-qr', role: 'img', 'aria-label': '給房主掃的 QR code', tid: 'answer-qr', 'data-body': x.qr });
-  dialog('還差一步', h('p', {}, '請房主按「掃描新玩家」，掃這張 QR code。'), canvas, h('p', { class: 'of-tip' }, '掃過一次就會記住，下次不用再掃回來。'));
-  paintQr(canvas, x.qr); const gone = setInterval(() => { if (!still(canvas) && !x.conn.open) { clearInterval(gone); x.conn.close(); } }, 500);
+  dialog('還差一步', h('p', {}, '請房主按「掃描新玩家」，掃這張 QR code。'), canvas, h('p', { class: 'of-tip' }, '掃過一次就會記住，下次不用再掃回來。'), await nearby());
+  paintQr(canvas, x.qr); setTimeout(() => { if (still(canvas) && !x.conn.open) traffic(x.conn.peerConnection); }, 30000); const gone = setInterval(() => { if (!still(canvas) && !x.conn.open) { clearInterval(gone); x.conn.close(); } }, 500);
   const ok = await opened(x.conn); clearInterval(gone); if (ok) done(app, x.conn);
 }
 const allowed = () => navigator.permissions?.query({ name: 'camera' }).then(x => x.state === 'granted', () => false) ?? false;
@@ -83,7 +86,7 @@ function codeForm(app, name = () => app.name) {
 }
 
 // ---- 首頁 ----
-async function host(app, raw) { if (!app.takeName(raw)) return; try { dialog('離線開房', h('p', { role: 'status' }, '請允許使用相機。不會錄影，只是用來掃描，以及讓網頁知道這台裝置在 Wi-Fi 裡的位址。')); await app.createLan(); closeDialog(); } catch (e) { dialog('不能離線開房', h('p', { role: 'alert' }, e.message)); } }
+async function host(app, raw) { if (!app.takeName(raw)) return; try { dialog('離線開房', h('p', { role: 'status' }, '請允許使用相機。不會錄影，只是用來掃描，以及讓網頁知道這台裝置在 Wi-Fi 裡的位址。')); await app.createLan(); const d = app.lan?.desk, off = d?.watch(() => { if (d.ip) { off(); askLocal(d.ip); } }), need = await nearby(); if (need) dialog('開房前先確認', need, h('button', { class: 'primary', onclick: closeDialog }, '已經開好了')); else closeDialog(); } catch (e) { dialog('不能離線開房', h('p', { role: 'alert' }, e.message)); } }
 const savedText = () => ({ ok: '✓ 這台裝置沒有網路也能打開遊戲', saving: '正在把遊戲存進這台裝置……', no: '這個瀏覽器不能把遊戲存起來，沒有網路時會打不開。' })[saved()];
 function people() {
   const list = known(), box = h('ul', { class: 'of-people' });
@@ -97,8 +100,9 @@ export function star(id) {
 const actions = (app, name) => [h('button', { tid: 'lan-host', class: 'primary', onclick: () => host(app, name()) }, '離線開房'), h('button', { tid: 'lan-scan', onclick: () => { if (app.takeName(name())) scanJoin(app); } }, '掃描加入')];
 function openOffline(app, name) {
   const line = h('p', { class: 'of-saved', tid: 'saved' }), paint = () => { line.textContent = savedText(); }; paint(); const off = onSaved(() => line.isConnected ? paint() : off());
-  dialog('沒有網路時一起玩', h('ol', { class: 'of-steps' }, h('li', {}, '一個人開手機熱點，其他人連上它。有 Wi-Fi 分享器也可以，不必能上網。'), h('li', {}, '一個人按「離線開房」，其他人按「掃描加入」。')), h('div', { class: 'row' }, actions(app, name)), codeForm(app, name), line,
-    h('button', { class: 'plain', tid: 'lan-people', onclick: people }, `記得的人（${known().length} 位）`));
+  dialog('沒有網路時一起玩', h('ol', { class: 'of-steps' }, h('li', {}, '一個人先開手機熱點，其他人連上它，然後每個人都重新整理網頁。有 Wi-Fi 分享器也可以，不必能上網。'), h('li', {}, '一個人按「離線開房」，其他人按「掃描加入」。')), h('div', { class: 'row' }, actions(app, name)), codeForm(app, name), line,
+    h('div', { tid: 'need' }), h('button', { class: 'plain', tid: 'lan-people', onclick: people }, `記得的人（${known().length} 位）`));
+  nearby().then(x => x && document.querySelector('[data-testid=need]')?.append(x));
 }
 /** 首頁的入口。偵測到沒有網路時，自動換成離線開房與掃描加入。 */
 export function offlineEntry(app, name, normal) {
@@ -121,9 +125,9 @@ const scanNew = app => scan('掃描新玩家', '對準新玩家手機上的 QR c
 async function welcome(app, { conn, near }) {
   const say = h('p', { role: 'status', tid: 'lan-wait' }, '掃到了，正在連線……'); dialog('掃描新玩家', say);
   if (await opened(conn, 20000)) { note('離線連線', '互掃成功'); if (still(say)) closeDialog(); return toast('新玩家連上了'); }
-  conn.close(); note('離線連線', '互掃後連不上'); if (!app.lan?.host) return;
+  await traffic(conn.peerConnection); conn.close(); note('離線連線', '互掃後連不上'); if (!app.lan?.host) return;
   dialog('連不到新玩家', h('p', { role: 'alert', tid: 'lan-fail' }, near === false ? '兩台裝置不在同一個 Wi-Fi 或熱點。請連到同一個，再重掃一次。' : 'QR code 讀到了，但兩台裝置之間的連線不通。'),
-    h('ul', { class: 'of-why' }, h('li', {}, '兩台都連到同一個熱點或 Wi-Fi，並先關掉手機的行動數據和 VPN。'), h('li', {}, '如果房主是電腦或開熱點的手機，請改由另一支手機開房。'), h('li', {}, '學校、公司或店家的 Wi-Fi 常會禁止裝置互連，請改用手機熱點。')),
+    await nearby(), h('ul', { class: 'of-why' }, h('li', {}, '每支 Android 手機都要允許 Chrome 使用「附近的裝置」：設定、應用程式、Chrome、權限。改完要把 Chrome 完全關掉再打開。'), h('li', {}, '先開熱點、連好 Wi-Fi，再重新整理網頁。順序反了，網頁會找不到熱點。'), h('li', {}, '關掉行動數據和 VPN。還是不行就換一支手機當房主。'), h('li', {}, '學校、公司或店家的 Wi-Fi 常會禁止裝置互連，請改用手機熱點。')),
     h('p', {}, '調整後，請新玩家重新掃你的 QR code，你再掃對方的。'), h('button', { class: 'primary', onclick: closeDialog }, '知道了'));
 }
 function codes(app) {

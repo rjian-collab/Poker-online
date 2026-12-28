@@ -305,3 +305,5 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 - 房主要允許過相機（或麥克風），瀏覽器才會給真實的區網位址。
 - 房主重新整理後，玩家要重掃一次；玩家自己重新整理會自動接回。
 - 測試：`npm run build` 後執行 `node test/offline-e2e.mjs`。
+- Android 17 起，Chrome 沒有「附近的裝置」權限就連不到區網裝置，瀏覽器不會提示；`src/lan/device.js` 用 client hints 問真正的 Android 版本並提醒，連不上時把敲門次數記進診斷資料。
+- 熱點要在網頁打開之前就開好，Chrome 才列得出熱點的位址；順序反了就重新整理。

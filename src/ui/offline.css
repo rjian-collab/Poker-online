@@ -9,3 +9,4 @@
 .of-steps{list-style:decimal}.bar>[data-testid=lan-bar]{margin-right:auto;padding-left:6px}
 .members:has(.of-star) li{flex-basis:100%}
 .of-code input[data-testid=lan-name]{text-transform:none}.of-why{margin:8px 0;padding-left:1.3em;list-style:disc;display:grid;gap:6px}
+.of-need{padding:10px 12px;border-radius:12px;background:#ffe09a;color:var(--ink);display:grid;gap:4px;margin-top:8px}
