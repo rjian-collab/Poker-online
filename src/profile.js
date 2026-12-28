@@ -1,17 +1,19 @@
 // 玩家檔案（客戶端）：本機資料、票券、待送佇列、名片設定。不碰畫面；雲端連不上時一切照常，之後補送。
 /* localStorage 的 rj-player：
-   { id, code:救援碼（用帳號登入的裝置沒有，是空字串）, key:登入時發給這台裝置的金鑰, account:帳號名, base:雲端版本|null, rank, total, seen:[雲端算過的 gameId], card:{還沒存到雲端的名片設定}, over:[還沒進 base 的報告], out:[{ report, tickets, solo, id:打這局的身分 }], ticket:{ text, exp, key }, told, soloAt }
+   { id, code:救援碼（用帳號登入的裝置沒有，是空字串）, key:登入時發給這台裝置的金鑰, account:帳號名, base:雲端版本|null, rank, total, seen:[雲端算過的 gameId], card:{還沒存到雲端的名片設定}, over:[還沒進 base 的報告], out:[{ report, tickets, solo, id:打這局的身分 }], ticket:{ text, exp, key }, told, soloAt,
+     pic:已經和雲端一致的頭像照片版本, picOut:還沒存到雲端的照片（版本，或 'off' 表示移除）, cloud:雲端現在的照片版本 }
    畫面上的檔案 = base ＋ over 逐局算上去，最後蓋上 card，所以離線時也看得到最新戰績。
    card 一定要最後蓋：剛打完還沒上傳的局拿到的徽章、稱號，base 裡還沒有，先蓋會被當成沒解鎖而丟掉。 */
 import { after, cancel, fault, hide, note, safe } from './health.js';
+import { checkPhoto, verOf } from './photos.js';
 import { applyReport, newProfile, normalize, tidyName, FACTS } from './achievements.js';
 
-const KEY = 'rj-player', KEPT = 'rj-accounts', MAX_KEPT = 4, CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', SOLO_MS = 10 * 60e3, KEEP_MS = 7 * 864e5, MAX_OUT = 60, BATCH = 20;
+const KEY = 'rj-player', KEPT = 'rj-accounts', MAX_KEPT = 4, CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', SOLO_MS = 10 * 60e3, KEEP_MS = 7 * 864e5, MAX_OUT = 60, BATCH = 20, WAKE_MS = 30e3;
 const CARD = ['avatar', 'title', 'frame', 'badges', 'bare', 'hide'], listeners = new Set();
 const list = x => (Array.isArray(x) ? x : []), obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : null);
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 function newRecoveryCode() { let s = ''; while (s.length < 16) for (const b of crypto.getRandomValues(new Uint8Array(24))) if (b < 248 && s.length < 16) s += CHARS[b % 31]; return s; } // 248 = 31×8，不偏差
-const create = () => ({ id: newId(), code: newRecoveryCode(), key: null, account: null, base: null, rank: null, total: 0, seen: [], card: {}, over: [], out: [], ticket: null, told: false, soloAt: 0 });
+const create = () => ({ id: newId(), code: newRecoveryCode(), key: null, account: null, base: null, rank: null, total: 0, seen: [], card: {}, over: [], out: [], ticket: null, told: false, soloAt: 0, pic: null, picOut: null, cloud: null });
 
 let S = null, shown = null, state = { error: '', busy: false }, retry = null, tries = 0;
 function read() {
@@ -30,7 +32,7 @@ const ready = () => { if (!S) { S = read(); if (!S) edit(() => {}, true); secret
 const secret = () => hide([S, ...kept()].flatMap(x => [x.id, x.code, x.key, x.account]));
 
 // ---- 這台裝置記住的其他帳號（切換帳號用）----
-/* localStorage 的 rj-accounts：[{ id, key, code, account, name, avatar, told, photo }]，不含現在這個，也沒有密碼。
+/* localStorage 的 rj-accounts：[{ id, key, code, account, name, avatar, told, photo, pic, picOut }]，不含現在這個，也沒有密碼。
    登出、刪除、被別的裝置改密碼的帳號都不會留在這裡。 */
 function kept() {
   let x = null; try { x = JSON.parse(localStorage.getItem(KEPT)); } catch { /* 無痕模式或資料壞了 */ }
@@ -38,10 +40,10 @@ function kept() {
 }
 const keepAll = all => { try { localStorage.setItem(KEPT, JSON.stringify(all)); return true; } catch { return false; } };
 /** 換成 next 之前，把現在的帳號記下來，放在 next 原本的位置。沒登入就不用記。回傳錯誤訊息或空字串。 */
-function keepMine(next, photo) {
+function keepMine(next) {
   const all = kept(), i = all.findIndex(a => a.id === next); if (!S.account || !S.key) return '';
   if (i < 0 && all.length >= MAX_KEPT) return FULL;
-  const p = getProfile(), me = { id: S.id, key: S.key, code: S.code, account: S.account, name: p.name, avatar: p.avatar, told: S.told, photo: photo ?? null };
+  const p = getProfile(), me = { id: S.id, key: S.key, code: S.code, account: S.account, name: p.name, avatar: p.avatar, told: S.told, photo: photos?.get() ?? null, pic: S.pic, picOut: S.picOut };
   if (i < 0) all.push(me); else all[i] = me;
   return keepAll(all) ? '' : '這台裝置存不下更多帳號，請先登出再登入';
 }
@@ -69,14 +71,18 @@ export function profileOf(member) {
 }
 let typed = '';
 const myName = () => { try { return tidyName(JSON.parse(localStorage.getItem('rj-name'))) || typed; } catch { return typed; } };
+const keepName = n => { typed = n; shown = null; try { localStorage.setItem('rj-name', JSON.stringify(n)); } catch { /* 同上 */ } };
 let saving = null;
-/** 首頁輸入的名字。名片上的名字就是它。 */
-export function setName(raw) { const n = tidyName(raw); if (n && n !== getProfile().name) { typed = n; shown = null; } getTicket().then(emit); } // 新名字跟著下一張票券上雲端，不必為它多寫一次
+/** 首頁輸入的名字。名片上的名字就是它。要和雲端的比，不能和 getProfile() 比：main.js 會先寫 rj-name。 */
+export function setName(raw) {
+  const n = tidyName(raw), s = ready(); if (n) { keepName(n); if (n !== (s.card.name ?? s.base?.name)) { edit(s => { s.card.name = n; }, true); saveSoon(); } }
+  getTicket().then(emit);
+}
 /** 換頭像、稱號、名片框、徽章、名字、不上排行榜。沒解鎖的會被忽略。回傳新的檔案。 */
 export function updateCard(patch) {
   const before = getProfile(), picked = patch?.badges ? { ...patch, bare: !patch.badges.length } : patch ?? {}, next = normalize({ ...before, ...Object.fromEntries(CARD.filter(k => k in picked).map(k => [k, picked[k]])) }), name = tidyName(patch?.name);
-  if (name) { typed = name; try { localStorage.setItem('rj-name', JSON.stringify(name)); } catch { /* 同上 */ } }
-  edit(s => { for (const k of CARD) if (JSON.stringify(next[k]) !== JSON.stringify(before[k]) || (patch?.badges && (k === 'badges' || k === 'bare'))) s.card[k] = next[k]; if (name && name !== before.name) s.card.name = name; });
+  if (name) keepName(name);
+  edit(s => { for (const k of CARD) if (JSON.stringify(next[k]) !== JSON.stringify(before[k]) || (patch?.badges && (k === 'badges' || k === 'bare'))) s.card[k] = next[k]; if (name && name !== (s.card.name ?? s.base?.name)) s.card.name = name; });
   saveSoon(); return getProfile();
 }
 const dirty = () => Object.keys(ready().card).length > 0;
@@ -99,12 +105,13 @@ async function post(body, { keepalive, ms = 9000 } = {}) {
 const self = () => (ready().key ? { id: S.id, key: S.key } : { id: S.id, code: S.code });
 /** 用自己的身分連線。等回應的時候換了身分，結果就不能用。 */
 async function mine(body, opt) { const id = ready().id, x = await post({ ...body, ...self() }, opt); return S.id === id ? x : { ok: false, stale: true, later: true, error: '' }; }
-/** 換成另一個身分（next 省略就是全新的）。還沒送出的牌局先附上舊身分的票券，之後照樣送，同桌的人才不會少一局。 */
-function become(next, name) {
+/** 換成另一個身分（next 省略就是全新的）。還沒送出的牌局先附上舊身分的票券，之後照樣送，同桌的人才不會少一局。
+    photo：新身分的頭像照片；省略就留著現在的，但已經存在原帳號雲端的不留，免得下一個人用到。 */
+function become(next, name, photo = S.pic && verOfMine() === S.pic ? null : undefined) {
   const t = usable(), own = S.id; cancel(saving);
   const out = S.out.map(o => ({ ...o, id: o.id ?? own, tickets: t && (o.id ?? own) === own && !o.tickets[o.me] ? { ...o.tickets, [o.me]: t } : o.tickets })).filter(o => Object.keys(o.tickets).length);
-  if (name) { typed = name; try { localStorage.setItem('rj-name', JSON.stringify(name)); } catch { /* 同上 */ } }
-  edit(s => Object.assign(s, create(), next, { out }), true); const all = kept(); keepAll(all); emit(); /* 換成的那個不用再記 */ secret(); getTicket().then(emit);
+  if (name) keepName(name);
+  edit(s => Object.assign(s, create(), next, { out }), true); if (photo !== undefined && photos && photo !== photos.get()) photos.set(photo); const all = kept(); keepAll(all); emit(); /* 換成的那個不用再記 */ secret(); getTicket().then(emit); syncPhoto();
 }
 // 這個身分在別的裝置刪掉了，或改了密碼：這台裝置登出，重新開始
 function gone(x) { if (x.stale) return true; if (x.code !== 'gone' && x.code !== 'logout') return false; note('玩家檔案', x.code); const had = S.account; become(); state.notice = x.code === 'gone' ? '這份玩家資料已經在別的裝置刪除' : `帳號 ${had ?? ''} 已在這台裝置登出，請重新登入`; emit(); return true; }
@@ -115,10 +122,10 @@ let asking = null;
 /** 取得票券（12 小時有效，剩不到 3 小時就換新的）。拿不到回 null，不影響進房。 */
 export function getTicket() {
   const s = ready(), name = getProfile().name; if (!name) return Promise.resolve(null);
-  const key = JSON.stringify([s.id, name, getProfile().avatar, getProfile().hide]), t = s.ticket;
+  const key = JSON.stringify([s.id, name, getProfile().avatar, getProfile().hide, 'keep']), t = s.ticket;
   if (t?.key === key && t.exp - Date.now() > 3 * 3600e3) return Promise.resolve(t.text);
   return asking ??= (async () => {
-    const x = await mine({ op: 'ticket', name, avatar: getProfile().avatar, hide: getProfile().hide });
+    const x = await mine({ op: 'ticket', name, avatar: getProfile().avatar, hide: getProfile().hide, keep: true }); // keep：這張票券不改雲端的名字，改名只走 saveCard
     if (x.ok && typeof x.ticket === 'string') { const ms = Math.min(12 * 3600e3, Number(x.exp) - Date.now() || 0); edit(s => { s.ticket = { text: x.ticket, exp: Date.now() + (ms > 0 ? ms : 12 * 3600e3), key }; }); return x.ticket; }
     gone(x); return usable();
   })().finally(() => { asking = null; });
@@ -130,15 +137,61 @@ export const ident = () => ({ ticket: usable(), profile: publicProfile() });
 function took(x) { // 雲端回來的自己的檔案；比手上舊的（別的執行個體還沒更新）就不收
   edit(s => {
     if (x.profile && (!s.base || x.profile.rev >= (s.base.rev ?? 0))) {
-      s.base = x.profile; if (x.seen) s.seen = x.seen; if ('rank' in x) { s.rank = x.rank; s.total = x.total; }
+      s.base = x.profile; if (x.seen) s.seen = x.seen; if ('rank' in x) { s.rank = x.rank; s.total = x.total; } if ('pic' in x) s.cloud = x.pic;
+      const n = tidyName(x.profile.name); if (s.card.name === n) delete s.card.name; if (n && !s.card.name) keepName(n); // 別台裝置改的名字；這台有還沒存的就以這台為準
     }
     if ('account' in x && (x.profile || !s.base)) s.account = x.account;
     s.over = s.over.filter(r => !s.seen.includes(r.gameId) && Date.now() - r.at < KEEP_MS + 864e5);
   });
 }
-export async function refresh() { const x = await mine({ op: 'get' }); if (x.ok) took(x); else gone(x);
+/** fresh：請雲端重讀，才看得到別台裝置剛改的東西。 */
+export async function refresh(fresh) { const x = await mine({ op: 'get', ...(fresh && { fresh: true }) }); if (x.ok) took(x); else gone(x);
   if (x.ok && x.account && !S.key && S.code) { const id = S.id, y = await post({ op: 'recover', code: S.code }); if (y.ok && y.key && S.id === id) edit(s => { s.key = y.key; }); } // 以前用救援碼找回的裝置，也換成金鑰，之後改密碼才登得出去
-  return x.ok; }
+  if (x.ok) syncPhoto(); return x.ok; }
+let woke = 0;
+/** 開網頁、回到畫面、恢復連線、打開自己的名片時：拿別台裝置改的東西，順便補存這台的。太密集就略過。 */
+export async function wake() {
+  if (!(ready().base || S.account) || Date.now() - woke < WAKE_MS) return; woke = Date.now();
+  if (await refresh(true) && dirty()) await saveCard();
+}
+
+// ---- 頭像照片：登入帳號才上雲端。圖本身由 ui/photo.js 保管，這裡只決定什麼時候送、什麼時候拿 ----
+/* 只有登入後親手選的、或按了「存到雲端」的圖才會上傳。更新前就在這台裝置的圖、沒登入時選的圖，當初說好不上傳，不會自動送。
+   雲端已經有圖的帳號，以雲端的為準。 */
+let photos = null, moving = null, picTimer = null, picTries = 0, picError = '';
+/** 由 career.js 接上。box：{ get() → 圖或 null, set(圖|null) } */
+export const photoBox = box => { photos = box; };
+const verOfMine = () => { const x = photos?.get(); return x ? verOf(x) : null; };
+/** guest 沒登入、none 沒有圖、local 只在這台裝置、wait 等著上傳（或移除）、saved 雲端有了 */
+export const photoState = () => { const s = ready(), v = verOfMine(); return !s.account ? 'guest' : s.picOut ? 'wait' : !v ? 'none' : v === s.pic ? 'saved' : 'local'; };
+const photoSoon = ms => { cancel(picTimer); picTimer = after(() => syncPhoto(), ms); };
+/** 使用者親手換了或移除了圖。 */
+export function photoPicked() { if (!ready().account) return; const v = verOfMine(); picError = ''; edit(s => { s.picOut = v ?? 'off'; }); photoSoon(1500); }
+/** 「存到雲端」按鈕。 */
+export async function savePhoto() { photoPicked(); await moving; if (S.picOut) await syncPhoto(); return S.picOut || picError ? { ok: false, error: picError || '現在連不上，連上網會自動補存' } : { ok: true }; }
+/** 有等著上傳的就送，沒有就看雲端是不是換了。同時只跑一個。 */
+export function syncPhoto() {
+  if (!photos || !ready().account) return Promise.resolve(); const id = S.id;
+  return moving ??= (S.picOut ? pushPhoto() : pullPhoto()).catch(e => fault('頭像同步', e)).finally(() => { moving = null; if (S.id !== id) syncPhoto(); });
+}
+async function pushPhoto() {
+  cancel(picTimer); const sent = S.picOut, v = sent === 'off' ? null : sent, data = v && photos.get();
+  if (v && verOfMine() !== v) return edit(s => { s.picOut = null; }); // 瀏覽器不給存圖，重新整理後就沒了
+  const x = await mine({ op: 'photo-set', photo: data }, { ms: 20000 });
+  if (x.ok) { picTries = 0; picError = ''; took(x); edit(s => { s.pic = s.cloud = v; if (s.picOut === sent) s.picOut = null; }); if (S.picOut) photoSoon(1500); return; } // 送的時候又換了一張：再送一次
+  if (gone(x)) return; picError = x.error ?? '';
+  if (['photo', 'account'].includes(x.code)) { note('頭像同步', x.code); edit(s => { if (s.picOut === sent) s.picOut = null; }); } else photoSoon([30e3, 2 * 60e3, 10 * 60e3][Math.min(2, picTries++)]);
+}
+async function pullPhoto() {
+  const want = S.cloud, have = verOfMine();
+  if (!want) { if (S.pic) { if (have === S.pic) photos.set(null); edit(s => { s.pic = null; }); } return; } // 別台裝置移除了；沒上傳過的圖不動
+  if (have !== want) {
+    const x = await mine({ op: 'photo-get', v: want }); if (!x.ok) return void gone(x);
+    if (S.picOut || S.cloud !== want || x.pic !== want || !checkPhoto(x.photo) || verOf(x.photo) !== want) return; // 等的時候這台又換了圖
+    photos.set(x.photo);
+  }
+  if (S.pic !== want) edit(s => { s.pic = want; });
+}
 async function saveCard(keepalive) {
   cancel(saving); if (!dirty() || !ready().base) return true; const sent = { ...S.card };
   const x = await mine({ op: 'save', card: sent }, { keepalive });
@@ -157,7 +210,7 @@ export async function fetchLeaderboard() {
   try { const r = await fetch('/api/profile?op=leaderboard', { signal: AbortSignal.timeout?.(9000) }), x = await r.json(); if (x.ok && Array.isArray(x.rows)) return { ok: true, total: x.total, rows: x.rows.slice(0, 100).map((p, i) => ({ ...normalize({ ...p, id: undefined }), rank: i + 1, me: p.no === getProfile().no && p.name === getProfile().name })) }; } catch { /* 下面統一處理 */ }
   return { ok: false, error: '排行榜暫時讀不到，等一下再試' };
 }
-const identity = x => ({ id: x.id, key: x.key ?? null, account: x.account ?? null, base: x.profile, seen: list(x.seen), rank: x.rank, total: x.total, told: true });
+const identity = x => ({ id: x.id, key: x.key ?? null, account: x.account ?? null, base: x.profile, seen: list(x.seen), rank: x.rank, total: x.total, told: true, cloud: x.pic ?? null });
 const valid = x => x.ok && /^[0-9a-f]{32}$/.test(x.id) && /^[0-9a-f]{64}$/.test(x.key) && !!obj(x.profile);
 
 // ---- 帳號（選用）。密碼只在送出時經過，不存、不記 ----
@@ -169,9 +222,9 @@ export async function register(user, pw) {
   await flush(true); const p = getProfile(), x = await mine({ op: 'register', user, pw, name: p.name, avatar: p.avatar }); if (!valid(x)) return { ok: false, code: x.code, error: x.error || '現在連不上，等一下再試' };
   edit(s => { s.key = x.key; s.account = x.account; }, true); secret(); took(x); if (dirty()) saveCard(); return { ok: true };
 }
-/** 換成帳號的戰績，這台裝置原本的不會合併。原本就登入著別的帳號時，那個帳號會被記住；photo 是它的頭像照片。 */
-export async function login(user, pw, photo) {
-  const why = await settle(); return why ? { ok: false, error: why } : enter(await post({ op: 'login', user, pw }), '', photo);
+/** 換成帳號的戰績，這台裝置原本的不會合併。原本就登入著別的帳號時，那個帳號會被記住，連同頭像照片。 */
+export async function login(user, pw) {
+  const why = await settle(); return why ? { ok: false, error: why } : enter(await post({ op: 'login', user, pw }));
 }
 /** 離開現在的身分前，先把戰績和名片存好。已登入的帳號沒存完就不能換，回傳原因；沒登入的照舊，畫面已經提醒過。 */
 async function settle() {
@@ -183,40 +236,41 @@ export const savedAccounts = () => { ready(); return kept().map(({ id, account, 
 export const accountsFull = () => { ready(); return kept().length >= MAX_KEPT; };
 /** 從這台裝置移除，雲端的戰績不動。 */
 export const forgetAccount = id => { ready(); return keepAll(kept().filter(a => a.id !== id)); };
-/** 換成記住的帳號，不用密碼。先向雲端確認金鑰還有效，才離開現在的帳號。photo 是現在的頭像照片，會跟著原本的帳號；成功時回傳新帳號的照片。 */
-export async function switchAccount(id, photo) {
+/** 換成記住的帳號，不用密碼。先向雲端確認金鑰還有效，才離開現在的帳號。頭像照片跟著各自的帳號走。 */
+export async function switchAccount(id) {
   ready(); const a = kept().find(x => x.id === id); if (!a) return { ok: false, error: '這台裝置沒有記住這個帳號' };
   const x = await post({ op: 'get', id: a.id, key: a.key });
   if (x.code === 'logout' || x.code === 'gone') { forgetAccount(id); return { ok: false, code: x.code, error: x.code === 'gone' ? `帳號 ${a.account} 已經刪除` : `帳號 ${a.account} 在別的裝置改過密碼，請重新登入` }; }
   if (!x.ok || !obj(x.profile)) return { ok: false, error: x.later || x.ok ? '現在連不上，等一下再試' : x.error };
-  const why = await settle() || keepMine(id, photo); if (why) return { ok: false, error: why };
-  become({ ...identity({ ...x, id: a.id, key: a.key, account: x.account ?? a.account }), code: typeof a.code === 'string' ? a.code : '', told: !!a.told }, x.profile.name);
-  return { ok: true, profile: getProfile(), photo: a.photo ?? null };
+  const why = await settle() || keepMine(id); if (why) return { ok: false, error: why };
+  become({ ...identity({ ...x, id: a.id, key: a.key, account: x.account ?? a.account }), code: typeof a.code === 'string' ? a.code : '', told: !!a.told, pic: a.pic ?? null, picOut: a.picOut ?? null }, x.profile.name, checkPhoto(a.photo) ? a.photo : null);
+  return { ok: true, profile: getProfile() };
 }
 let draft = null; // 還沒成功的新帳號：重試時用同一個身分，上次其實成功也接得回來
 /** 已經登入時再註冊一個全新的帳號，原本的會留在這台裝置。 */
-export async function registerAnother(user, pw, name, photo) {
+export async function registerAnother(user, pw, name) {
   if (accountsFull()) return { ok: false, error: FULL };
   const why = await settle(); if (why) return { ok: false, error: why };
   draft ??= { id: newId(), code: newRecoveryCode() }; hide([draft.id, draft.code]);
-  const r = enter(await post({ op: 'register', user, pw, name: tidyName(name), ...draft }), draft.code, photo, false); if (r.ok) draft = null; return r;
+  const r = enter(await post({ op: 'register', user, pw, name: tidyName(name), ...draft }), draft.code, false); if (r.ok) draft = null; return r;
 }
 /** 改密碼要舊密碼；忘記時用救援碼。成功後其他裝置都會登出。 */
 export async function changePassword(old, pw) {
   const x = await mine({ op: 'password', old, pw }); if (!valid(x)) { gone(x); return { ok: false, code: x.code, error: x.error || '現在連不上，等一下再試' }; }
   edit(s => { s.key = x.key; }, true); secret(); took(x); return { ok: true };
 }
-export async function resetPassword(code, pw, photo) { const why = await settle(); return why ? { ok: false, error: why } : enter(await post({ op: 'password', rescue: code, pw }), String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''), photo); }
-// 回傳的 photo：undefined 表示照片不用換，否則是這個帳號的照片（null 是沒有）
-function enter(x, code = '', photo, told = true) {
+export async function resetPassword(code, pw) { const why = await settle(); return why ? { ok: false, error: why } : enter(await post({ op: 'password', rescue: code, pw }), String(code).toUpperCase().replace(/[^A-Z0-9]/g, '')); }
+function enter(x, code = '', told = true) {
   if (!valid(x)) return { ok: false, code: x.code, error: x.later && !x.code ? '現在連不上，等一下再試' : x.error || '現在連不上，等一下再試' };
-  if (x.id === S.id) { edit(s => { s.key = x.key; s.account = x.account; }, true); secret(); took(x); return { ok: true, profile: getProfile() }; }
-  const old = kept().find(a => a.id === x.id), had = !!S.account, why = keepMine(x.id, photo); if (why) return { ok: false, error: why };
-  become({ ...identity(x), code: code || old?.code || '', told }, x.profile.name);
-  return { ok: true, profile: getProfile(), photo: had || old ? old?.photo ?? null : undefined };
+  if (x.id === S.id) { edit(s => { s.key = x.key; s.account = x.account; }, true); secret(); took(x); syncPhoto(); return { ok: true, profile: getProfile() }; }
+  const old = kept().find(a => a.id === x.id), had = !!S.account, why = keepMine(x.id); if (why) return { ok: false, error: why };
+  // 從別的帳號換過來，照片就換成這個帳號的；沒登入時選的圖先留著，雲端有圖再換掉
+  become({ ...identity(x), code: code || old?.code || '', told, pic: old?.pic ?? null, picOut: old?.picOut ?? null }, x.profile.name, had || old ? (checkPhoto(old?.photo) ? old.photo : null) : undefined);
+  return { ok: true, profile: getProfile() };
 }
 /** 登出：先補送戰績；送不完就回 { ok:false, pending }，force 才照樣登出。只動這台裝置。 */
 export async function logout(force) {
+  if (ready().picOut) await syncPhoto(); // 送不出去的話，圖會留在這台裝置
   if (!force) { await flush(true); const saved = await saveCard(), n = S.over.length + S.out.length; if (S.out.length || !saved) return { ok: false, pending: S.out.length || n || 1 }; }
   become(); return { ok: true };
 }
@@ -289,8 +343,9 @@ const later = ms => { cancel(retry); retry = after(() => flush(), ms); };
 // ---- 開機 ----
 export function start() {
   ready(); getTicket().then(emit);
-  after(async () => { if (S.base || S.over.length || S.out.length) await refresh(); if (dirty()) await saveCard(); if (S.out.length) flush(); }, 1200); // 讓首頁先畫好
-  addEventListener('online', () => after(() => { getTicket().then(emit); if (S.out.length) flush(); }, 1000));
+  after(async () => { if (S.base || S.account) await wake(); else if (S.over.length || S.out.length) await refresh(); if (dirty()) await saveCard(); if (S.out.length) flush(); }, 1200); // 讓首頁先畫好
+  addEventListener('online', () => after(() => { getTicket().then(emit); if (S.out.length) flush(); woke = 0; wake(); }, 1000));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   addEventListener('storage', e => { if (e.key === KEY || e.key === 'rj-name') { S = read() ?? S; shown = null; emit(); } });
   addEventListener('pagehide', () => { if (dirty()) saveCard(true); });
 }

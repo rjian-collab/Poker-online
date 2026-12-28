@@ -2,8 +2,8 @@
 // 預設存在記憶體；設 PROFILE_DB=資料夾 就存成檔案。
 function profileApi() {
   const use = async server => {
-    const { createApi, memoryStore } = await import('./api/_profile.js'), fs = await import('node:fs'), dir = process.env.PROFILE_DB; if (dir) fs.mkdirSync(dir, { recursive: true });
-    const api = createApi({ limits: { rate: 100 }, store: memoryStore(dir && { load: n => { try { return fs.readFileSync(`${dir}/${n}`, 'utf8'); } catch { return null; } }, save: (n, t) => fs.writeFileSync(`${dir}/${n}`, t) }) });
+    const { createApi, memoryStore } = await import('./api/_profile.js'), fs = await import('node:fs'), dir = process.env.PROFILE_DB; if (dir) fs.mkdirSync(`${dir}/photo`, { recursive: true });
+    const api = createApi({ limits: { rate: 100 }, store: memoryStore(dir && { load: n => { try { return fs.readFileSync(`${dir}/${n}`, 'utf8'); } catch { return null; } }, save: (n, t) => fs.writeFileSync(`${dir}/${n}`, t), del: n => fs.rmSync(`${dir}/${n}`, { force: true }) }) });
     server.middlewares.use('/api/profile', async (q, r) => {
       const body = []; for await (const b of q) body.push(b);
       const x = await api(new Request(`http://${q.headers.host}${q.originalUrl}`, { method: q.method, headers: q.headers, ...(body.length && { body: Buffer.concat(body) }) }));
