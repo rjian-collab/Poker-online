@@ -23,11 +23,12 @@ async function page(q) {
   catch (e) { live = false; const r = await fromShell('/'); if (r) return r; throw e; }
 }
 async function file(q, path) {
-  const kept = await fromShell(path); if (kept && (HASHED.test(path) || !live)) return kept;
+  const kept = await fromShell(path); if (kept && (HASHED.test(path) || !live || path.startsWith('/flush/'))) return kept; // 同花順的軌跡和影片一起用，也不能等
   if (kept) try { const r = await Promise.race([fetch(q), late(2000)]); return r.ok ? r : kept; } catch { return kept; }
   if (!path.endsWith('.mp4')) return fetch(q);
-  try { const r = await fetch(q); if (r.status === 200) { const copy = r.clone(); caches.open(MEDIA).then(b => b.put(path, copy)).catch(() => {}); } return r; }
-  catch (e) { const r = await (await caches.open(MEDIA)).match(path); if (r) return r; throw e; }
+  // 影片存過就直接給，不先問網站：連著不能上網的 Wi-Fi 時，連線會卡很久才失敗，影片就趕不上出牌。有沒有新版由 pwa.js 在背景檢查
+  const film = await (await caches.open(MEDIA)).match(path); if (film) return film;
+  const r = await fetch(q); if (r.status === 200) { const copy = r.clone(); caches.open(MEDIA).then(b => b.put(path, copy)).catch(() => {}); } return r;
 }
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/') || u.searchParams.has('net')) return;

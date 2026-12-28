@@ -12,12 +12,21 @@ export async function online() {
 }
 // 大動畫約 14 MB（平板、電腦再加寬版）：不用行動數據，等一下再慢慢存。沒存到只是少了動畫，不影響玩
 const NAMES = ['dragon/wind', 'dragon/water', 'dragon/fire', 'dragon/earth', 'dragon/mist', 'flush/S', 'flush/H', 'flush/D', 'flush/C'];
+const free = () => { const net = navigator.connection; return !(net?.saveData || (net?.type && !['wifi', 'ethernet'].includes(net.type))); };
+let busy = false;
 async function films() {
-  const net = navigator.connection; if (net?.saveData || (net?.type && !['wifi', 'ethernet'].includes(net.type)) || !await online()) return;
-  const box = await caches.open('rj-media'), wide = Math.min(screen.width, screen.height) >= 600;
-  for (const n of [...NAMES, ...(wide ? NAMES.map(x => `${x}-wide`) : [])]) { const url = `/${n}.mp4`; if (await box.match(url)) continue; const r = await fetch(url); if (!r.ok) return; await r.blob(); } // sw.js 會順手存起來
+  if (busy || !free()) return; busy = true;
+  try {
+    if (!await online()) return;
+    const box = await caches.open('rj-media'), wide = Math.min(screen.width, screen.height) >= 600;
+    for (const n of [...(wide ? NAMES.map(x => `${x}-wide`) : []), ...NAMES]) { // 大螢幕播的是寬版，先存
+      if (!free()) return; const url = `/${n}.mp4`, old = await box.match(url), tag = old?.headers.get('etag'); if (old && !tag) continue;
+      if (!old) { const r = await fetch(url); if (!r.ok) return; await r.blob(); continue; } // sw.js 會順手存起來
+      const r = await fetch(`${url}?net=1`, { headers: { 'If-None-Match': tag } }); if (r.status === 200) await box.put(url, r); else if (r.status !== 304) return; // 存過的只問有沒有換（?net 不經過 sw.js），沒換不會重抓
+    }
+  } finally { busy = false; }
 }
 export function keepOffline() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  set('saving'); navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => { set('ok'); setTimeout(() => films().catch(() => {}), 15000); }).catch(e => { note('離線存檔', e?.message); navigator.serviceWorker.getRegistration().then(r => set(r?.active ? 'ok' : 'no'), () => set('no')); });
+  set('saving'); navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(() => { set('ok'); const soon = () => setTimeout(() => films().catch(() => {}), 15000); soon(); addEventListener('online', soon); }).catch(e => { note('離線存檔', e?.message); navigator.serviceWorker.getRegistration().then(r => set(r?.active ? 'ok' : 'no'), () => set('no')); });
 }
