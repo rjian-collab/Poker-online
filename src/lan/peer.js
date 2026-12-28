@@ -81,8 +81,9 @@ export class LanHost extends Hub {
   }
   nextIp() { this.ip = this.ips[(this.ips.indexOf(this.ip) + 1) % this.ips.length]; for (const fp of this.#seats.keys()) this.#ticket(fp); this.#changed(); }
   get qr() {
-    const s = this.#seats.get(''), at = this.#at(''); if (!at) return null;
-    return packHost({ fp: this.me.fp, at: [at, ...s.at.filter(a => a !== at).sort((a, b) => lanScore(b.ip) - lanScore(a.ip))].slice(0, 4), open: s.mine, seats: [...this.#seats.keys()].filter(Boolean).map(fp => ({ fp, port: this.#at(fp)?.port })).filter(x => x.port) });
+    const s = this.#seats.get(''), main = this.#at(''); if (!main) return null;
+    const at = [main, ...s.at.filter(a => a !== main).sort((a, b) => lanScore(b.ip) - lanScore(a.ip))].slice(0, 4);
+    return packHost({ fp: this.me.fp, at, open: s.mine, seats: [...this.#seats].filter(([fp]) => fp).map(([fp, x]) => ({ fp, ports: at.map(a => x.at.find(b => b.ip === a.ip)?.port ?? 0) })) });
   }
   codeFor(fp) { const at = this.#at(fp); return at && makeCode(at, this.me.fp, fp); }
   /** 互掃的第二步：掃到新玩家的 QR code。回 { conn, near } 或 { bad: 錯誤文字 }。near：雙方像不像在同一個 Wi-Fi，不知道對方位址時是 null。 */
@@ -99,10 +100,10 @@ export class LanHost extends Hub {
 }
 
 /** 房主記得我：拿著位址敲門就好。回 Conn，之後看 open／close。 */
-export function knock(me, { fp, ip, port }) {
+export function knock(me, { fp, ip, port, at = [{ ip, port }] }) {
   const pc = RTC(me.cert), c = new Conn(pc, line(pc)); c.fp = fp;
   (async () => {
-    await pc.setRemoteDescription({ type: 'offer', sdp: makeSdp(await creds(fp, me.fp, 'h'), fp, 'actpass', [{ ip, port }]) });
+    await pc.setRemoteDescription({ type: 'offer', sdp: makeSdp(await creds(fp, me.fp, 'h'), fp, 'actpass', at) });
     await fixed(pc, await pc.createAnswer(), await creds(fp, me.fp, 'g'));
   })().catch(e => { note('離線連線', e?.message); c.close(); });
   return c;

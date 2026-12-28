@@ -16,6 +16,6 @@ export async function askLocal(ip) {
 }
 /** 連不上時：敲門送出幾次、對方敲門收到幾次、有沒有回應。 */
 export async function traffic(pc) {
-  let sent = 0, back = 0, got = 0; try { for (const s of (await pc.getStats()).values()) if (s.type === 'candidate-pair') { sent += s.requestsSent ?? 0; back += s.responsesReceived ?? 0; got += s.requestsReceived ?? 0; } } catch { /* 已關閉 */ }
-  note('離線連線', `送出 ${sent}、回應 ${back}、收到 ${got}`); return { sent, back, got };
+  let sent = 0, back = 0, got = 0; const mine = new Set(), theirs = new Set(); try { for (const s of (await pc.getStats()).values()) if (s.type === 'candidate-pair') { sent += s.requestsSent ?? 0; back += s.responsesReceived ?? 0; got += s.requestsReceived ?? 0; } else if (s.type === 'local-candidate' || s.type === 'remote-candidate') { if (/^\d+\./.test(s.address ?? '')) (s.type[0] === 'l' ? mine : theirs).add(s.address); } } catch { /* 已關閉 */ }
+  note('離線連線', `送出 ${sent}、回應 ${back}、收到 ${got}`); return { sent, back, got, mine: [...mine].join('、'), theirs: [...theirs].join('、') };
 }

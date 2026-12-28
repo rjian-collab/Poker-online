@@ -8,8 +8,8 @@ export const KEEP = KEEP_DAYS;
 const db = () => new Promise((ok, no) => { const q = indexedDB.open('rj-lan', 1); q.onupgradeneeded = () => q.result.createObjectStore('me'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
 async function store(mode, fn) { const d = await db(); try { return await new Promise((ok, no) => { const t = d.transaction('me', mode), q = fn(t.objectStore('me')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); } }
 let mine = null;
-const full = me => ({ ...me, seatIn: host => host.seats.find(s => s.tag === tag(me.fp))?.port ?? null });
-/** { id, fp, cert, seatIn(房主的 QR 內容) → 留給我的埠號或 null }。快到期（剩 60 天）就換新的；換新後要再同桌一次，別人才認得。存不了就只用這一次。 */
+const full = me => ({ ...me, seatIn: host => host.seats.find(s => s.tag === tag(me.fp))?.at ?? [] });
+/** { id, fp, cert, seatIn(房主的 QR 內容) → 留給我的 [{ ip, port }]，沒有就是空的 }。快到期（剩 60 天）就換新的；換新後要再同桌一次，別人才認得。存不了就只用這一次。 */
 export const identity = () => mine ??= (async () => {
   const old = await store('readonly', s => s.get('me')).catch(() => null);
   if (old?.cert?.getFingerprints && old.cert.expires - Date.now() > 60 * DAY) return full(old);

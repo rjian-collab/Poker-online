@@ -20,8 +20,8 @@ test('離線短碼：大小寫、分隔線、O 與 I 都認得；打錯一個字
 test('6 碼房號不會被當成短碼', () => { assert.equal(looksLan('ABC234'), false); assert.equal(readCode('ABC234', [H], G), null); assert.equal(readCode('ZZZZZZZZ', [H], G)?.length ?? 0, 0); assert.equal(readCode('', [H], G), null); });
 test('離線房號由指紋決定，格式和線上房號相同', () => { assert.ok(validCode(roomOf(H))); assert.equal(roomOf(H), roomOf(H)); assert.notEqual(roomOf(H), roomOf(G)); });
 test('QR code：房主與玩家的內容都能還原，壞掉或別人的 QR code 回 null', () => {
-  const p = 'a'.repeat(24), host = packHost({ fp: H, at: [{ ip: '192.168.43.1', port: 40001 }, { ip: '172.20.0.1', port: 40009 }], open: { u: 'Ab+/', p }, seats: [{ fp: G, port: 40002 }] });
-  const x = unpack(`https://example.com/#L=${host}`); assert.deepEqual([x.host, x.ip, x.at.map(a => a.port), x.fp, x.open, x.seats[0].port], [true, '192.168.43.1', [40001, 40009], H, { u: 'Ab+/', p }, 40002]);
+  const p = 'a'.repeat(24), host = packHost({ fp: H, at: [{ ip: '192.168.43.1', port: 40001 }, { ip: '172.20.0.1', port: 40009 }], open: { u: 'Ab+/', p }, seats: [{ fp: G, ports: [40002] }] });
+  const x = unpack(`https://example.com/#L=${host}`); assert.deepEqual([x.host, x.ip, x.at.map(a => a.port), x.fp, x.open, x.seats[0].at], [true, '192.168.43.1', [40001, 40009], H, { u: 'Ab+/', p }, [{ ip: '192.168.43.1', port: 40002 }]]);
   const g = unpack(packGuest({ fp: G, seat: 40001, at: [], u: 'abcd', p })); assert.deepEqual(g, { host: false, seat: 40001, at: [], fp: G, u: 'abcd', p });
   assert.deepEqual(unpack(packGuest({ fp: G, seat: 1, at: [{ ip: '10.0.0.2', port: 9 }], u: 'abcd', p })).at, [{ ip: '10.0.0.2', port: 9 }]);
   for (const bad of ['', 'https://example.com/?room=ABC234', host.slice(0, -6), host + 'AAAA', 'x'.repeat(200), null]) assert.equal(unpack(bad), null);
@@ -30,7 +30,7 @@ test('QR code：房主與玩家的內容都能還原，壞掉或別人的 QR cod
 test('只取區網的 IPv4 位址；.local 代號與 TCP 不算', () => {
   const l = (ip, port, proto = 'udp') => `a=candidate:1 1 ${proto} 2113937151 ${ip} ${port} typ host generation 0`;
   assert.deepEqual(candidates([l('abc.local', 5), l('192.168.1.2', 6), l('192.168.1.2', 9, 'tcp'), l('fe80::1', 7), l('127.0.0.1', 8), l('10.1.1.1', 9)].join('\r\n')), [{ ip: '192.168.1.2', port: 6 }, { ip: '10.1.1.1', port: 9 }]);
-  assert.ok(lanScore('192.168.1.1') > lanScore('10.0.0.1')); for (const x of ['999.1.1.1', '169.254.1.1', '127.0.0.1', '0.0.0.0', 'x']) assert.equal(lanScore(x), 0, x);
+  assert.ok(lanScore('192.168.1.1') > lanScore('10.0.0.1')); assert.ok(lanScore('192.168.137.1') > lanScore('192.168.1.1')); for (const x of ['999.1.1.1', '169.254.1.1', '127.0.0.1', '0.0.0.0', 'x']) assert.equal(lanScore(x), 0, x);
   assert.deepEqual(readCreds(withCreds('a=ice-ufrag:x\r\na=ice-pwd:y\r\n', { u: 'uu', p: 'pp' })), { u: 'uu', p: 'pp' });
 });
 test('記得的人：過期清除、好友保留、壞資料不收、數量有上限', () => {

@@ -15,10 +15,10 @@ export const roomOf = fp => Array.from({ length: 6 }, (_, i) => ROOM[tag(`room${
 
 // ---- 位址 ----
 const nums = ip => ip.split('.').map(Number);
-/** 家用網路與熱點的位址。越可能是 Wi-Fi 的分數越高，0 表示不是區網 */
+/** 家用網路與熱點的位址。越可能是 Wi-Fi 的分數越高，0 表示不是區網。192.168.137.x 是 Windows 自己開的基地台 */
 export function lanScore(ip) {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return 0; const [a, b] = nums(ip); if (nums(ip).some(n => n > 255)) return 0;
-  return a === 192 && b === 168 ? 4 : a === 172 && b >= 16 && b < 32 ? 3 : a === 10 ? 2 : a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) ? 0 : 1;
+  return a === 192 && b === 168 ? (nums(ip)[2] === 137 ? 5 : 4) : a === 172 && b >= 16 && b < 32 ? 3 : a === 10 ? 2 : a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) ? 0 : 1;
 }
 export function candidates(sdp) { // 只要區網連得到的 IPv4 UDP；.local 代號代表瀏覽器把位址藏起來了
   const out = []; for (const m of sdp.matchAll(/^a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ host/gim)) if (lanScore(m[1]) && !out.some(x => x.ip === m[1])) out.push({ ip: m[1], port: Number(m[2]) });
@@ -57,22 +57,22 @@ export function readCode(text, hosts, guest) {
 
 // ---- QR code ----
 // 一台裝置可能有好幾個位址（虛擬網卡、行動數據、熱點），事先分不出哪個通，所以新玩家的位子帶上全部，第一個是主要的。
-// 房主：3、位址＋埠號…、指紋、新玩家位子的帳密、給記得的人的位子（指紋代號＋主要位址上的埠號）…
+// 房主：3、位址＋埠號…、指紋、新玩家位子的帳密、給記得的人的位子（指紋代號＋每個位址上的埠號，順序同前面，0 表示沒有）…
 // 玩家（互掃時給房主看的）：4、要坐的位子、自己的位址＋埠號…、指紋、帳密
 const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const u16 = n => [n >> 8, n & 255], str = s => [s.length, ...te.encode(s)], ICE = /^[A-Za-z0-9+/]{4,255}$/;
 const ats = list => [list.length, ...list.flatMap(a => [...nums(a.ip), ...u16(a.port)])];
-export const packHost = ({ fp, at, open, seats }) => b64([3, ...ats(at), ...fpBytes(fp), ...str(open.u), ...str(open.p), seats.length, ...seats.flatMap(s => [...u16(tag(s.fp)), ...u16(s.port)])]);
+export const packHost = ({ fp, at, open, seats }) => b64([3, ...ats(at), ...fpBytes(fp), ...str(open.u), ...str(open.p), seats.length, ...seats.flatMap(s => [...u16(tag(s.fp)), ...at.flatMap((_, i) => u16(s.ports[i] ?? 0))])]);
 export const packGuest = ({ fp, seat, at, u, p }) => b64([4, ...u16(seat), ...ats(at), ...fpBytes(fp), ...str(u), ...str(p)]);
 /** 讀 QR code 的文字（整個網址或 #L= 後面那段）。不是我們的就回 null。 */
 export function unpack(text) {
   try {
     const m = /(?:^|#L=)([\w-]{60,800})$/.exec(String(text).trim()); if (!m) return null;
     const b = un64(m[1]); let i = 0; const need = n => { if (i + n > b.length) throw 0; const x = b.slice(i, i + n); i += n; return x; }, n16 = () => { const [x, y] = need(2); return x * 256 + y; };
-    const text8 = () => { const s = String.fromCharCode(...need(need(1)[0])); if (!ICE.test(s)) throw 0; return s; }, places = () => Array.from({ length: need(1)[0] }, () => ({ ip: [...need(4)].join('.'), port: n16() })).filter(a => lanScore(a.ip) && a.port);
+    const text8 = () => { const s = String.fromCharCode(...need(need(1)[0])); if (!ICE.test(s)) throw 0; return s; }, all = () => Array.from({ length: need(1)[0] }, () => ({ ip: [...need(4)].join('.'), port: n16() })), real = a => lanScore(a.ip) && a.port;
     const kind = need(1)[0]; let out;
-    if (kind === 3) { const at = places(), fp = fpText(need(32)), open = { u: text8(), p: text8() }, seats = Array.from({ length: need(1)[0] }, () => ({ tag: n16(), port: n16() })); if (!at.length) return null; out = { host: true, ip: at[0].ip, at, fp, open, seats }; }
-    else if (kind === 4) { const seat = n16(), at = places(), fp = fpText(need(32)); out = { host: false, seat, at, fp, u: text8(), p: text8() }; }
+    if (kind === 3) { const list = all(), at = list.filter(real), fp = fpText(need(32)), open = { u: text8(), p: text8() }, seats = Array.from({ length: need(1)[0] }, () => ({ tag: n16(), at: list.map(a => ({ ip: a.ip, port: n16() })).filter(real) })); if (!at.length) return null; out = { host: true, ip: at[0].ip, at, fp, open, seats }; }
+    else if (kind === 4) { const seat = n16(), at = all().filter(real), fp = fpText(need(32)); out = { host: false, seat, at, fp, u: text8(), p: text8() }; }
     return out && i === b.length ? out : null;
   } catch { return null; }
 }
