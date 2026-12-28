@@ -26,7 +26,7 @@ export function callout(layer, desk, { tier, who, verb, text, face, box, els = [
   if (tier >= 5) run(under.firstChild, [{ opacity: 0 }, { opacity: .5, offset: .15 }, { opacity: .5, offset: .75 }, fade]);
   const hit = tier === 4 ? 300 : 210;
   if (tier === 3) faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: 'translateY(-22%) scale(1.06)' }, { transform: 'none' }], { duration: 300, delay: 60 + i * 95, fill: 'none', easing: 'ease-in-out' }));
-  if (tier === 4) { // 三條和配從兩側撞在一起
+  if (tier === 4) { // 三條和對從兩側撞在一起
     const cut = Math.max(1, ids.findIndex(c => c[0] !== ids[0]?.[0] && c[0] !== 'X' && ids[0]?.[0] !== 'X')) || 3;
     faces.forEach((f, i) => run(f, [{ transform: 'none' }, { transform: `translateX(${i < cut ? -95 : 95}%) rotate(${i < cut ? -9 : 9}deg)`, offset: .55, easing: 'cubic-bezier(.7,0,1,.6)' }, { transform: `translateX(${i < cut ? 6 : -6}%)`, offset: .82 }, { transform: 'none' }], { duration: 380, fill: 'none' }));
   }
