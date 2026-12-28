@@ -9,7 +9,7 @@ text = re.sub(r"new Oops\(.*?\)|NOTE = '[^']*'", '', text)  # 頭像的錯誤與
 text = re.sub(r"\bdesc: '[^']*'", '', text)  # 成就說明用內文字型
 text = re.sub(r'^\s*(//|\*|/\*).*$', '', text, flags=re.M)
 text = re.sub(r'(?<![:\'"])//.*$', '', text, flags=re.M)
-want = {ord(c) for c in text if ord(c) > 0x2fff and ord(c) < 0xff60} | set(range(0x20, 0x7f)) | {ord(c) for c in '–—！？：，。、「」%×廢票胡配順鐵支張喊使用了'}
+want = {ord(c) for c in text if ord(c) > 0x2fff and ord(c) < 0xff60} | set(range(0x20, 0x7f)) | {ord(c) for c in '–—！？：，。、「」%×廢票胡對順鐵支張喊使用了'}
 parts, left = [], set(want)
 for f in glob.glob('/tmp/font/package/files/*-900-normal.woff'):
     t = TTFont(f); hit = left & set(t.getBestCmap())

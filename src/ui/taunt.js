@@ -103,7 +103,7 @@ export function createTaunt({ host, anchor, seat, me, send, onToggle }) {
       h('label', { class: 'tn-in' }, input, count), h('button', { class: 'primary tn-go', type: 'submit', tid: 'taunt-send' }, '送出'));
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); });
     panel = h('div', { class: 'tn-panel', role: 'group', 'aria-label': '嗆聲', tid: 'taunt-panel' },
-      h('div', { class: 'tn-head' }, h('span', {}, '嗆聲（輪到你前一則）'),
+      h('div', { class: 'tn-head' }, h('span', {}, '輪到你前一則'),
         h('button', { class: 'tn-mute', type: 'button', role: 'switch', tid: 'taunt-mute', onclick: () => { setMuted(!muted); if (muted) for (const pid of [...bubbles.keys()]) if (pid !== me()) drop(pid); paint(); } }, '靜音', h('i', { class: 'tn-sw' }))),
       h('div', { class: 'tn-grid' }, Object.entries(TAUNTS).map(([code, text], i) => h('button', { type: 'button', class: `q${i < 3 ? ' big' : ''}${code === 'down' ? ' face' : ''}`, tid: `taunt-${code}`, 'aria-label': code === 'down' ? '倒讚' : undefined, onclick: () => fire({ code }) }, rich(text)))),
       form);
