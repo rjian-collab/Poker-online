@@ -1,5 +1,5 @@
 // 電腦看得到、也記得住的事：由房主端把公開事件累積起來。私下的只有「自己打出去的是哪幾張」，recall() 只給本人。
-// 大老二的 by 是各家出過的牌；shy 是各家在多小的單張、配面前喊過不出（點數 0–12，13 是沒有），給自學 AI 用。
+// 大老二的 by 是各家出過的牌；shy 是各家在多小的單張、對子前喊過不出（點數 0–12，13 是沒有），給自學 AI 用。
 // 可 JSON 序列化，跟著房間存檔；絕不廣播。
 export const freshMemory = (game, n) => (game === 'bigtwo' ? { game, played: [], passes: [], table: null, by: Array.from({ length: n }, () => []), shy: Array.from({ length: n }, () => [13, 13]) }
   : { game, turns: 0, claim: null, claims: [], log: [], held: Array.from({ length: n }, () => []), stats: Array.from({ length: n }, () => [0, 0]), priv: Array.from({ length: n }, () => ({ mine: [], out: [], held: {}, laid: [] })) });
