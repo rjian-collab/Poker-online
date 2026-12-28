@@ -12,5 +12,15 @@ function profileApi() {
   };
   return { name: 'profile-api', configureServer: use, configurePreviewServer: use };
 }
+// 沒有網路也打得開：建置完把要存進裝置的檔案列進 sw.js。影片太大，由 src/pwa.js 之後慢慢存；mqtt 是線上備援才用的。
+function offline() {
+  let dir = 'dist';
+  return { name: 'offline-sw', apply: 'build', configResolved(c) { dir = c.build.outDir; }, async writeBundle() {
+    const fs = await import('node:fs'), path = await import('node:path'), { createHash } = await import('node:crypto'), hash = createHash('sha256');
+    const list = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => path.relative(dir, path.join(f.parentPath, f.name)).split(path.sep).join('/')).filter(f => !/\.(mp4|txt|map)$|^sw\.js$|mqtt/.test(f)).sort();
+    for (const f of list) hash.update(f).update(fs.readFileSync(path.join(dir, f)));
+    fs.writeFileSync(path.join(dir, 'sw.js'), `const VERSION = '${hash.digest('hex').slice(0, 12)}', FILES = ${JSON.stringify(list.map(f => f === 'index.html' ? '/' : `/${f}`))};\n${fs.readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')}`);
+  } };
+}
 // 相容到 iOS Safari 15.4：語法降到 safari15，CSS 只留得住的寫法
-export default { plugins: [profileApi()], server: process.env.NO_HMR ? { hmr: false, watch: null } : {}, build: { target: ['safari15', 'chrome100', 'firefox100'], cssTarget: ['safari15', 'chrome100', 'firefox100'] } };
+export default { plugins: [profileApi(), offline()], server: process.env.NO_HMR ? { hmr: false, watch: null } : {}, build: { target: ['safari15', 'chrome100', 'firefox100'], cssTarget: ['safari15', 'chrome100', 'firefox100'] } };

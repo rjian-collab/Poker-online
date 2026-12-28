@@ -16,6 +16,11 @@ import { brain } from './ai/runner.js';
 import { PhotoDesk, dripper } from './photos.js';
 import { enterRoom, fromDesk, leaveRoom, photoMessage } from './ui/photo.js';
 import { openPractice } from './ui/practice.js';
+import { allowAddress, joinByCode, joinHost } from './ui/offline.js';
+import { identity, isCard, known, remember } from './lan/known.js';
+import { LanGuest, LanHost } from './lan/peer.js';
+import { looksLan, roomOf, unpack } from './lan/code.js';
+import { keepOffline } from './pwa.js';
 import './net.css';
 
 const box = area => ({
@@ -31,7 +36,7 @@ const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => 
 const tabId = newToken().slice(0, 12); let token = newToken(), stamp = 0;
 const nextN = () => (stamp = Math.max(stamp + 1, Date.now())); // 重新載入後也只會變大，房主靠它分辨先後
 const seats = () => store.keys().filter(k => k.startsWith('rj-seat-')).map(k => ({ ...store.get(k), code: k.slice(8) }));
-for (const x of seats()) if (!(Date.now() - x.at < KEEP_MS)) { store.del(`rj-seat-${x.code}`); store.del(`rj-room-${x.code}`); }
+for (const x of seats()) if (!(Date.now() - x.at < KEEP_MS)) { store.del(`rj-seat-${x.code}`); store.del(`rj-room-${x.code}`); store.del(`rj-lan-${x.code}`); }
 // 複製分頁會連身分一起複製。問一聲有沒有別的分頁正在用；真的有人回答才算複製，沒回答（舊頁面已經不在）就保留身分
 let held = null, asking = null, answered = null, away = false; const line = typeof BroadcastChannel === 'function' ? new BroadcastChannel('rj-tab') : null;
 if (line) line.onmessage = ({ data: m }) => {
@@ -51,7 +56,7 @@ function touch() { if (mine) store.set(`rj-seat-${mine.code}`, { token, host: mi
 function release() {
   if (!mine) return; const k = `rj-seat-${mine.code}`, x = store.get(k);
   if (x?.token === token && x.tab === tabId) { store.del(k); if (mine.host) store.del(`rj-room-${mine.code}`); }
-  tabStore.del('rj-tab'); mine = held = null; token = newToken();
+  store.del(`rj-lan-${mine.code}`); tabStore.del('rj-tab'); mine = held = null; token = newToken();
 }
 // 同一個身分被別的分頁接走（這一頁先前被凍結）：安靜退開，不影響牌局
 const taken = () => { const x = mine && store.get(`rj-seat-${mine.code}`); return !!x && x.token === token && x.tab !== tabId; };
@@ -77,7 +82,17 @@ const app = {
   seatName(i) { const l = this.lobby; const pid = l.seats[i]; return pid === l.me ? '你' : l.members.find(m => m.pid === pid)?.name || `玩家 ${i + 1}`; },
   takeName(raw) { const n = cleanName(raw); if (!n) { toast('請先輸入你的名字'); document.getElementById('name')?.focus(); return false; } this.name = n; store.set('rj-name', n); setName(n); return true; },
   create(raw) { if (this.takeName(raw)) this.session = hostSession(newCode(), null); },
+  // ---- 離線玩（沒有網際網路，見 src/lan/）。lan：{ host:true, desk:LanHost } 或 { host:false }；cards：同桌的人的離線身分 ----
+  lan: null, cards: [],
+  async createLan() { const me = await identity().catch(() => { throw new Error('這個瀏覽器不支援離線玩，請改用新版 Chrome。'); }); await allowAddress(); if (!this.session) this.session = hostSession(roomOf(me.fp), null, { me }); },
+  async retryLan() { try { await allowAddress(); await this.lan?.desk?.refresh(true); } catch (e) { toast(e.message); } },
+  // conn：已經接到房主的連線。同一位房主的房間若坐過，用原本的身分回原座位
+  async joinLan(conn) {
+    const me = await identity(), code = roomOf(conn.fp), seat = store.get(`rj-seat-${code}`); this.session?.park(); if (seat && !seat.host) token = seat.token;
+    this.wanted = ''; this.parked = false; this.session = clientSession(code, { me, conn }); this.render();
+  },
   join(raw, c) {
+    if (looksLan(c)) return void (this.takeName(raw) && joinByCode(this, c));
     const code = normCode(c); if (!this.takeName(raw)) return;
     if (!validCode(code)) return toast('房號是 6 碼英文和數字，不含 0、1、I、L、O');
     this.wanted = code; this.session = clientSession(code); this.render();
@@ -110,7 +125,7 @@ const app = {
       h('div', { class: 'row' }, h('button', { tid: 'leave-yes', onclick: () => { closeDialog(); go(); } }, '離開'), h('button', { tid: 'stay', class: 'primary', onclick: () => closeDialog() }, '留在牌桌')));
   },
   reset(msg) { // 只有三種情況會走到這裡：自己離開、房主移出、房主結束這一桌
-    leaveRoom(); this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = ''; this.parked = this.shared = false;
+    leaveRoom(); this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = ''; this.parked = this.shared = false; this.lan = null; this.cards = [];
     release(); setUrl(''); closeDialog(); this.render(); if (msg) toast(msg);
   },
   // 這個身分在別的分頁繼續了
@@ -212,10 +227,10 @@ function practiceSession(saved) {
     leave() { stop?.(); tabStore.del('rj-practice'); } };
   return self;
 }
-function hostSession(code, saved) {
+function hostSession(code, saved, lan) {
   tabStore.del('rj-practice');
   if (saved?.v !== VERSION) saved = null; // 改版前留下的牌局格式不同，重新開桌
-  enter(code); hold(code, true);
+  enter(code); hold(code, true); app.cards = []; app.lan = lan ? { host: true, desk: null } : null; lan ? store.set(`rj-lan-${code}`, { host: true }) : store.del(`rj-lan-${code}`);
   const room = new Room({ engines: app.engines, code, now: Date.now(), saved, onOver: r => app.onOver?.(r), brain, pace: PACE });
   const pids = new Map(), joins = new Map(), lost = new Map(), receipts = new Receipts(); // pids：連線 -> pid，身分只看這裡。joins：pid -> 最近一次 join
   const me = room.join(token, app.name, Date.now(), ident()).pid;
@@ -223,6 +238,9 @@ function hostSession(code, saved) {
   const desk = new PhotoDesk({ has: p => !!room.member(p) && !room.member(p).gone, changed: () => { fromDesk(desk); for (const [c, p] of pids) photosTo(c, p); } }), photosTo = (c, p, fresh) => net.send(c, { t: 'photos', me: p, list: desk.list(), fresh }), drips = new Map(); // 每條連線各自慢慢送
   const slow = (c, list) => { for (const x of drips.keys()) if (!pids.has(x)) { drips.get(x).clear(); drips.delete(x); } if (!drips.has(c)) drips.set(c, dripper(m => pids.has(c) && net.send(c, m), after)); drips.get(c).add(list); };
   after(() => { enterRoom(app, me, desk); fromDesk(desk); }, 0);
+  // 同桌的人互相記住離線身分，沒有網路時就能只掃一次。名字以座位上的為準，不信對方自己說的
+  const cards = new Map(), addCard = (pid, c) => { cards.set(pid, { id: c.id, fp: c.fp }); const list = [...cards].filter(([p]) => room.member(p) && !room.member(p).gone).map(([p, x]) => ({ pid: p, ...x, name: room.member(p).name })); app.cards = list; remember(list, cards.get(me)?.id); for (const c2 of pids.keys()) net.send(c2, { t: 'cards', list }); app.lan?.desk?.sync(); };
+  identity().then(x => app.session === self && addCard(me, x)).catch(() => {});
   const save = () => { if (!taken()) store.set(`rj-room-${code}`, room.serialize()); };
   function emit(pid, events, to) {
     const now = Date.now(), v = room.viewFor(pid, now);
@@ -284,7 +302,7 @@ function hostSession(code, saved) {
     cancel(lost.get(r.pid)); lost.delete(r.pid); joins.set(r.pid, { n, sid: m.sid }); pids.set(c, r.pid); sync(); photosTo(c, r.pid, true);
   }
   const net = hostNet({
-    code, restoring: !!saved, onStatus: (s, t, n) => app.setStatus(s, t, n), canMove: () => !app.shared && room.d.nextId === 2,
+    code, restoring: !!saved, lan: lan && (() => app.lan.desk = new LanHost({ me: lan.me, people: known })), onStatus: (s, t, n) => app.setStatus(s, t, n), canMove: () => !lan && !app.shared && room.d.nextId === 2,
     onTaken() { note('換房號', '剛開房就撞號'); stop(); release(); app.session = hostSession(newCode(), null); },
     // 3 秒內接回來就當沒斷過，不讓座位閃「斷線」
     onLost(c) {
@@ -297,6 +315,7 @@ function hostSession(code, saved) {
       if (!seated(c)) return net.send(c, { t: 'rejoin' }); // 沒入座的連線說什麼都不默默吞掉
       const pid = pids.get(c); if (m.t === 'ping' || m.t === 'pong') return;
       if (m.t === 'leave') { pids.delete(c); room.leave(pid); net.drop(c); return sync(); }
+      if (m.t === 'card') return void (isCard(m) && addCard(pid, m)); // 回來的人也要重收名單，所以一律重發
       if (desk.handle(pid, m, x => slow(c, x))) return;
       handle(pid, m, x => net.send(c, x), c);
     },
@@ -307,13 +326,15 @@ function hostSession(code, saved) {
   const self = { send: own, vote: own, tell(pid, m) { for (const [c, p] of pids) if (p === pid) net.send(c, m); }, ident: x => own({ t: 'ident', ...x }), park() { stop(); net.close(); }, leave() { stop(); for (const c of pids.keys()) net.send(c, { t: 'kicked', text: '房主離開了，這一桌已經結束' }); net.close(); } };
   return self;
 }
-function clientSession(code) {
+function clientSession(code, lan) {
   tabStore.del('rj-practice');
-  enter(code); hold(code, false); enterRoom(app);
+  enter(code); hold(code, false); enterRoom(app); app.cards = []; app.lan = lan ? { host: false } : null;
+  const lanKey = `rj-lan-${code}`; let ready = lan?.conn ?? null; if (!lan) store.del(lanKey); else if (ready) store.set(lanKey, { host: false });
   let self = null, act = null, full = null, state = ['retry', '']; // act：還沒收到回覆的動作，換線後補送；房主用編號去重
-  const join = () => { net.send({ t: 'join', name: app.name, token, n: nextN(), sid: tabId, ...ident() }); app.outbox.flush(); if (act) Date.now() - act.at < 20000 ? net.send(act.m) : act = null; };
+  const join = () => { net.send({ t: 'join', name: app.name, token, n: nextN(), sid: tabId, ...ident() }); identity().then(x => net.send({ t: 'card', id: x.id, fp: x.fp })).catch(() => {}); app.outbox.flush(); if (act) Date.now() - act.at < 20000 ? net.send(act.m) : act = null; };
   const done = () => { cancel(full); act = null; };
-  const net = clientNet({ code, onStatus(...s) { state = s; if (self && app.session === self) app.setStatus(...s); else if (!self) app.status = { state: s[0], text: s[1], net: s[2] }; }, onOpen: () => join(),
+  const guest = lan && (() => new LanGuest({ me: lan.me, take: () => { const c = ready; ready = null; return c; }, ticket: () => store.get(lanKey)?.ticket ?? null, onTicket: t => store.set(lanKey, { host: false, ticket: t }) }));
+  const net = clientNet({ code, lan: guest, onStatus(...s) { state = s; if (self && app.session === self) app.setStatus(...s); else if (!self) app.status = { state: s[0], text: s[1], net: s[2] }; }, onOpen: () => join(),
     onMessage(m) {
       if (app.session !== self || app.parked) return;
       if (m.t === 'rejoin') return join();
@@ -321,6 +342,7 @@ function clientSession(code) {
       if (m.t === 'replaced') { if (m.sid !== tabId) app.park(); return; }
       if (m.t === 'error' && m.fatal) return refused(m);
       if (photoMessage(m)) return;
+      if (m.t === 'cards') { const list = Array.isArray(m.list) ? m.list.slice(0, 24).filter(isCard) : []; app.cards = list; identity().then(x => remember(list, x.id)).catch(() => {}); return; }
       if (m.t === 'lobby' && full) { cancel(full); full = null; app.status = { state: state[0], text: state[1], net: state[2] }; }
       app.receive(m);
     } });
@@ -345,13 +367,18 @@ function clientSession(code) {
   return self;
 }
 
-wire(app);
+wire(app); keepOffline();
+const link = unpack(location.hash); if (location.hash.startsWith('#L=')) history.replaceState(history.state, '', location.pathname + location.search); // 用手機相機掃離線房的 QR code 進來的
 (async () => {
   if (tabStore.get('rj-practice') && !app.wanted && app.name && app.savedPractice(true)) { note('自動接回', '單人練習'); app.practice(null); return app.render(); }
+  if (link?.host && !app.wanted) { app.render(); if (app.name) joinHost(app, link); else { toast('先輸入名字，再按「掃描加入」'); } return; }
   const force = tabStore.get('rj-force'), tab = tabStore.get('rj-tab'); tabStore.del('rj-force');
   let code = app.wanted || tab?.code || seats().sort((a, b) => b.at - a.at)[0]?.code || '', seat = tab?.code === code ? tab : code && store.get(`rj-seat-${code}`);
   if (seat && !force && await inOtherTab(seat.token)) { note('身分', '另一個分頁正在使用，這一頁當成新玩家'); seat = null; tabStore.del('rj-tab'); }
-  if (seat && validCode(code) && app.name) { token = seat.token; note('自動接回', seat.host ? '房主' : '玩家'); app.wanted = code; app.session = seat.host ? hostSession(code, store.get(`rj-room-${code}`)) : clientSession(code); }
+  if (seat && validCode(code) && app.name) { token = seat.token; note('自動接回', seat.host ? '房主' : '玩家'); app.wanted = code;
+    const off = store.get(`rj-lan-${code}`), lan = off && { me: await identity().catch(() => null) }; if (lan && !lan.me) { app.wanted = ''; return app.render(); }
+    if (lan && seat.host) await allowAddress().catch(e => toast(e.message));
+    app.session = seat.host ? hostSession(code, store.get(`rj-room-${code}`), lan) : clientSession(code, lan); }
   app.render();
 })();
 addEventListener('popstate', () => { if (!app.session) { app.wanted = ''; return setUrl(''); } history.pushState({ rj: 1 }, ''); setUrl(mine?.code); note('按了返回', '留在牌桌'); app.leave(); });
