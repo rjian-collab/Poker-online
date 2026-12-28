@@ -287,8 +287,8 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 - 切換帳號：`savedAccounts()`、`switchAccount(id)`、`registerAnother(user, pw, name)`、`forgetAccount(id)`、`accountsFull()`。其他帳號的裝置金鑰存在 localStorage `rj-accounts`（最多 4 個，不含現在這個，沒有密碼）；登出不會留在裡面。換之前先向雲端確認金鑰有效，也要把現在的戰績存完，失敗就留在原帳號。頭像照片跟著帳號走。在房間裡（含單人練習）不能切換。
 - 換身分一律走 `become()`：還沒送出的牌局會帶著舊身分的票券繼續補送。
 - 名字同步：`setName`、`updateCard({name})` 把新名字放進 `card.name`，約 8 秒後用 `save` 存上雲端；`took()` 收到雲端版本時，這台沒有待存的名字就換成雲端的（寫回 `rj-name`）。票券帶 `keep`，不會改既有存檔的名字，免得別台裝置的舊名字蓋回來。`wake()`（開網頁、回到畫面、恢復連線、打開自己的名片，30 秒內不重複）用 `get` 加 `fresh` 拿最新的；伺服器每天只多讀 `LIMITS.sync` 次，用完就看 5 分鐘快取。
-- 頭像照片（登入帳號才有）：`photo-set { photo: dataURL|null }`、`photo-get { v }`，只有本人能用。每張圖是私人 Blob 裡的一個 `photo/亂數.json`，存檔只記 `pic: { v, f }`；檔名 `f` 不可回傳。換圖順序是先寫新圖、再改存檔、最後刪舊圖；刪帳號、被淘汰時由 `commit` 一起刪。
-- 照片的客戶端狀態：`pic`（已同步的版本）、`picOut`（等著上傳或移除）、`cloud`（雲端版本）。`photoPicked()` 只在使用者親手換圖時呼叫；沒登入時選的、改版前就有的圖**絕不自動上傳**，要按「存到雲端」（`savePhoto()`）。雲端已有圖時以雲端為準。
+- 頭像照片（登入帳號才有）：`photo-set { photo: dataURL|null }`、`photo-get { v }`，只有本人能用。每張圖是私人 Blob 裡的一個 `photo/亂數.json`，存檔只記 `pic: { v, f }`；檔名 `f` 不可回傳。換圖順序是先寫新圖、再改存檔、最後刪舊圖；刪帳號、被淘汰時由 `commit` 一起刪。要刪的檔名和存檔一起寫進 `trash`，刪失敗或沒收到回應時，重試或下次存檔會補刪；存檔可能還指著的檔案絕不刪，寧可多佔空間。
+- 照片的客戶端狀態：`pic`（已同步的版本）、`picOut`（等著上傳或移除）、`cloud`（雲端版本）。`photoPicked()` 只在使用者親手換圖時呼叫；沒登入時選的、改版前就有的圖**絕不自動上傳**，要按「存到雲端」（`savePhoto()`）。雲端已有圖時以雲端為準。登出、被遠端登出、用救援碼換身分時，原帳號的照片一定從這台裝置拿掉；`logout()` 會先補存，存不了回 `photo: true`，畫面要先提醒。
 - 玩家存檔多了 `u`、`pw`、`dev`、`pic`；改寫 `d.players[id]` 時一定要保留（`...extraOf(p)`），否則帳號會不見。
 
 ## 上傳的圖片（甲；名片請用這裡的介面）

@@ -187,8 +187,8 @@ try {
     await tap(a, 'my-card'); await tap(a, 'tab-look'); await T(a, 'photo-pick-file').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: file }); await until(() => see(a, 'photo-save'), '裁切'); await tap(a, 'photo-save');
     await until(async () => /已經存到你的帳號/.test(await T(a, 'photo-note').innerText()), '照片存到雲端', 20000); await sleep(400); await shot(a, 'sync-a'); const pic = await photo(a); assert.ok(pic);
     await sync(b); await until(async () => await photo(b) === pic, '另一台拿到照片'); await tap(b, 'my-card'); await until(() => b.locator('.pf').isVisible(), '名片'); await sleep(900); await shot(b, 'sync-b'); await b.reload(); await sleep(1800); assert.equal(await photo(b), pic);
-    await tap(a, 'photo-remove'); await until(() => Object.values(db().players).every(p => !p.pic), '雲端也移除', 20000); await sync(b); await until(async () => await photo(b) === null, '另一台跟著移除');
-    await a.evaluate(async x => (await import('/src/ui/photo.js')).wearPhoto(x), pic); await until(() => see(a, 'photo-cloud'), '舊照片要按了才上傳'); await sleep(9000); assert.ok(Object.values(db().players).every(p => !p.pic), '沒按不上傳'); await shot(a, 'sync-old'); await tap(a, 'photo-cloud'); await until(() => Object.values(db().players).some(p => p.pic), '按了才存');
+    await tap(a, 'photo-remove'); await until(() => !Object.values(db().players).find(p => p.u === 'sync_01').pic, '雲端也移除', 20000); await sync(b); await until(async () => await photo(b) === null, '另一台跟著移除');
+    await a.evaluate(async x => (await import('/src/ui/photo.js')).wearPhoto(x), pic); await until(() => see(a, 'photo-cloud'), '舊照片要按了才上傳'); await sleep(9000); assert.ok(!Object.values(db().players).find(p => p.u === 'sync_01').pic, '沒按不上傳'); await shot(a, 'sync-old'); await tap(a, 'photo-cloud'); await until(() => Object.values(db().players).find(p => p.u === 'sync_01').pic, '按了才存');
   });
   await step('首頁：名片、按鈕與版面', async () => {
     for (const [k, size] of [['390', [390, 844]], ['360', [360, 640]], ['1280', [1280, 800]]]) {

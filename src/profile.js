@@ -106,8 +106,8 @@ const self = () => (ready().key ? { id: S.id, key: S.key } : { id: S.id, code: S
 /** 用自己的身分連線。等回應的時候換了身分，結果就不能用。 */
 async function mine(body, opt) { const id = ready().id, x = await post({ ...body, ...self() }, opt); return S.id === id ? x : { ok: false, stale: true, later: true, error: '' }; }
 /** 換成另一個身分（next 省略就是全新的）。還沒送出的牌局先附上舊身分的票券，之後照樣送，同桌的人才不會少一局。
-    photo：新身分的頭像照片；省略就留著現在的，但已經存在原帳號雲端的不留，免得下一個人用到。 */
-function become(next, name, photo = S.pic && verOfMine() === S.pic ? null : undefined) {
+    photo：新身分的頭像照片；省略時，離開帳號就拿掉，免得下一個人用到；沒登入時選的留著。 */
+function become(next, name, photo = S.account ? null : undefined) {
   const t = usable(), own = S.id; cancel(saving);
   const out = S.out.map(o => ({ ...o, id: o.id ?? own, tickets: t && (o.id ?? own) === own && !o.tickets[o.me] ? { ...o.tickets, [o.me]: t } : o.tickets })).filter(o => Object.keys(o.tickets).length);
   if (name) keepName(name);
@@ -239,7 +239,7 @@ export const forgetAccount = id => { ready(); return keepAll(kept().filter(a => 
 /** 換成記住的帳號，不用密碼。先向雲端確認金鑰還有效，才離開現在的帳號。頭像照片跟著各自的帳號走。 */
 export async function switchAccount(id) {
   ready(); const a = kept().find(x => x.id === id); if (!a) return { ok: false, error: '這台裝置沒有記住這個帳號' };
-  const x = await post({ op: 'get', id: a.id, key: a.key });
+  const x = await post({ op: 'get', id: a.id, key: a.key, fresh: true });
   if (x.code === 'logout' || x.code === 'gone') { forgetAccount(id); return { ok: false, code: x.code, error: x.code === 'gone' ? `帳號 ${a.account} 已經刪除` : `帳號 ${a.account} 在別的裝置改過密碼，請重新登入` }; }
   if (!x.ok || !obj(x.profile)) return { ok: false, error: x.later || x.ok ? '現在連不上，等一下再試' : x.error };
   const why = await settle() || keepMine(id); if (why) return { ok: false, error: why };
@@ -268,10 +268,13 @@ function enter(x, code = '', told = true) {
   become({ ...identity(x), code: code || old?.code || '', told, pic: old?.pic ?? null, picOut: old?.picOut ?? null }, x.profile.name, had || old ? (checkPhoto(old?.photo) ? old.photo : null) : undefined);
   return { ok: true, profile: getProfile() };
 }
-/** 登出：先補送戰績；送不完就回 { ok:false, pending }，force 才照樣登出。只動這台裝置。 */
+/** 登出：先補送戰績和頭像照片；送不完就回 { ok:false, pending:還沒送的局數, photo:照片還沒存好 }，force 才照樣登出，照片會拿掉。只動這台裝置。 */
 export async function logout(force) {
-  if (ready().picOut) await syncPhoto(); // 送不出去的話，圖會留在這台裝置
-  if (!force) { await flush(true); const saved = await saveCard(), n = S.over.length + S.out.length; if (S.out.length || !saved) return { ok: false, pending: S.out.length || n || 1 }; }
+  const waits = !!ready().picOut; if (waits) { await moving; if (S.picOut) await syncPhoto(); }
+  if (!force) {
+    await flush(true); const saved = await saveCard(), n = S.over.length + S.out.length, pending = S.out.length || !saved ? S.out.length || n || 1 : 0, photo = waits && ['wait', 'local'].includes(photoState());
+    if (pending || photo) return { ok: false, pending, photo };
+  }
   become(); return { ok: true };
 }
 export async function recover(code) {

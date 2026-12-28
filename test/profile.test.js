@@ -403,9 +403,21 @@ test('照片：額度不夠就不寫；移除不受限；刪帳號與被淘汰�
   const e = rig({ limits: { players: 2 } }), x = await joined(e); await e.call({ op: 'photo-set', ...x.auth, photo: pic(1) }); assert.equal(shots(e).length, 1); e.t += 200 * DAY; await e.send([person(), person()], rep({ at: e.t })); assert.ok(!e.db().players[x.id]); assert.equal(shots(e).length, 0, '被淘汰');
   const y = rig(), z = await joined(y); await y.call({ op: 'photo-set', ...z.auth, photo: pic(1) }); assert.ok((await y.call({ op: 'delete', ...z.auth })).ok); assert.equal(shots(y).length, 0, '刪帳號');
 });
-test('照片：存檔失敗會清掉新圖、舊圖還在；其實寫成功的不會誤刪；刪圖失敗不影響結果', async () => {
-  const c = rig(), a = await joined(c), write = c.store.write.bind(c.store), del = c.store.del.bind(c.store); await c.call({ op: 'photo-set', ...a.auth, photo: pic(1) }); const [f] = shots(c);
-  c.store.write = async (n, ...x) => { if (n === 'db.json') throw new Error('timeout'); return write(n, ...x); }; assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) })).later); assert.deepEqual(shots(c), [f]);
-  c.store.write = async (n, ...x) => { const r = await write(n, ...x); if (n === 'db.json') throw new Error('timeout'); return r; }; const r = await c.call({ op: 'photo-set', ...a.auth, photo: pic(3) }); assert.ok(r.ok); assert.deepEqual(shots(c), [c.db().players[a.id].pic.f]);
-  c.store.write = write; c.store.del = async () => { throw new Error('x'); }; assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(4) })).ok); c.store.del = del; assert.equal((await c.call({ op: 'photo-get', ...a.auth })).photo, pic(4));
+const LOST = (write, land) => async (n, ...x) => { const r = n === 'db.json' && !land ? null : await write(n, ...x); if (n === 'db.json') throw new Error('timeout'); return r; }; // 存檔沒收到回應；land：其實有寫進去
+test('照片：存檔沒收到回應時，不刪可能還用得到的圖，下次存檔成功後才清', async () => {
+  const c = rig(), a = await joined(c), write = c.store.write.bind(c.store), set = x => c.call({ op: 'photo-set', ...a.auth, photo: x }), used = () => c.db().players[a.id].pic.f; await set(pic(1)); const f = used();
+  c.store.write = LOST(write, false); assert.ok((await set(pic(2))).later); assert.equal(used(), f); assert.ok(shots(c).includes(f)); assert.equal(shots(c).length, 2, '不確定，新圖先留著');
+  c.store.write = LOST(write, true); assert.ok((await set(pic(3))).ok); assert.ok(shots(c).includes(used())); assert.ok(!shots(c).includes(f)); c.store.write = write; assert.ok((await set(pic(4))).ok); assert.deepEqual(shots(c), [used()]);
+});
+test('照片：存檔晚一步才生效，圖還在，重試後兩台都拿得到', async () => {
+  const c = rig(), a = await joined(c), write = c.store.write.bind(c.store); let late; c.store.write = async (n, ...x) => { if (n !== 'db.json') return write(n, ...x); late = () => write(n, ...x); throw new Error('timeout'); };
+  assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) })).later); c.store.write = write; await late(); c.t += 6e4; assert.ok((await c.call({ op: 'photo-set', ...a.auth, photo: pic(2) })).ok); assert.equal((await c.call({ op: 'photo-get', ...a.auth }, { api: c.boot() })).photo, pic(2));
+});
+test('照片：刪帳號、移除時沒收到回應或刪檔失敗，重試或下次存檔會補刪', async () => {
+  const c = rig(), a = await joined(c), b = await joined(c, 'mei_02'), write = c.store.write.bind(c.store), del = c.store.del.bind(c.store), call = (who, op, photo) => c.call({ op, ...who.auth, photo }, { api: c.boot() });
+  await call(a, 'photo-set', pic(1)); await call(b, 'photo-set', pic(2));
+  c.store.write = LOST(write, true); assert.equal((await call(b, 'photo-set', null)).ok, false); assert.equal((await call(a, 'delete')).ok, false); c.store.write = write; assert.equal(shots(c).length, 2);
+  assert.ok((await call(b, 'photo-set', null)).ok); assert.ok((await call(a, 'delete')).ok); assert.equal(shots(c).length, 0);
+  await call(b, 'photo-set', pic(3)); c.store.del = async () => { throw new Error('x'); }; assert.ok((await call(b, 'photo-set', pic(4))).ok); assert.equal(shots(c).length, 2); c.store.del = del; assert.equal((await call(b, 'photo-get')).photo, pic(4));
+  await c.call({ op: 'save', ...b.auth, card: { avatar: 'a4' } }, { api: c.boot() }); await c.call({ op: 'save', ...b.auth, card: { avatar: 'a5' } }, { api: c.boot() }); assert.deepEqual(shots(c), [c.db().players[b.id].pic.f]); assert.ok(!JSON.stringify(await c.call({ op: 'get', ...b.auth })).includes('photo/'));
 });

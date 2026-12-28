@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi, memoryStore } from '../api/_profile.js';
 
-const store = memoryStore(), api = createApi({ store, limits: { rate: 100 } }); let on = null, down = false, ops = [], hook = null;
+const store = memoryStore(), api = createApi({ store, limits: { rate: 100 } }); let on = null, down = false, ops = [], bodies = [], hook = null;
 globalThis.localStorage = { getItem: k => on.box.get(k) ?? null, setItem: (k, v) => on.box.set(k, String(v)), removeItem: k => on.box.delete(k) };
-globalThis.fetch = async (url, { body }) => { const op = JSON.parse(body).op; ops.push(op); if (down) throw new Error('斷線'); const r = await api(new Request('http://x.test/api/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body })); await hook?.(op); return r; };
+globalThis.fetch = async (url, { body }) => { const op = JSON.parse(body).op; ops.push(op); bodies.push(JSON.parse(body)); if (down) throw new Error('斷線'); const r = await api(new Request('http://x.test/api/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body })); await hook?.(op); return r; };
 const idle = async () => { for (let i = 0; i < 60; i++) await new Promise(setImmediate); };
 let serial = 0, T = null;
 async function device() {
@@ -53,4 +53,17 @@ test('照片：切換帳號各自跟著走，還沒存的也記得；登出不�
   await a.pick(pic(2)); const second = a.S().id; assert.ok((await a.go(P => P.switchAccount(first))).ok); assert.equal(a.photo, pic(1)); assert.equal(a.P.photoState(), 'saved'); assert.equal(cloud('photo_07').pic, undefined);
   assert.ok((await a.go(P => P.switchAccount(second))).ok); await a.pass(1600); assert.equal(a.photo, pic(2)); assert.equal(a.P.photoState(), 'saved'); assert.ok(cloud('photo_07').pic); assert.notEqual(cloud('photo_06').pic.v, cloud('photo_07').pic.v);
   assert.ok((await a.go(P => P.logout())).ok); assert.equal(a.photo, null); assert.equal(a.P.photoState(), 'guest');
+});
+test('照片：只在這台或還沒存好的圖，登出、被遠端登出後不留給下一個人；登出前會先存、存不了會先說', async t => {
+  const [a, b] = await pair(t, 'photo_08'); a.photo = pic(1); assert.equal(a.P.photoState(), 'local'); assert.ok((await a.go(P => P.logout())).ok); assert.equal(a.photo, null); assert.equal(cloud('photo_08').pic, undefined, '沒按就不上傳');
+  assert.ok((await a.go(P => P.login('photo_08', PW))).ok); await a.pick(pic(2)); assert.ok((await a.go(P => P.logout())).ok); assert.equal(a.photo, null); assert.ok(cloud('photo_08').pic, '登出前先存好');
+  assert.ok((await a.go(P => P.login('photo_08', PW))).ok); assert.equal(a.photo, pic(2)); down = true; await a.pick(pic(3)); const r = await a.go(P => P.logout()); assert.deepEqual([r.ok, r.photo, a.photo], [false, true, pic(3)]); assert.ok((await a.go(P => P.logout(true))).ok); assert.equal(a.photo, null); down = false;
+  b.photo = pic(4); const c = await device(); assert.ok((await c.go(P => P.login('photo_08', PW))).ok); assert.ok((await c.go(P => P.changePassword(PW, 'river-stone-88'))).ok); await b.wake(); assert.equal(b.P.account(), null); assert.equal(b.photo, null, '被遠端登出');
+});
+test('照片：用救援碼換到別人的戰績，不會帶著原帳號的圖；沒登入選的圖登入後還在', async t => {
+  const [a] = await pair(t, 'photo_09'), [c] = await pair(t, 'photo_10'), code = c.P.recoveryCode; on = c; const text = code(); a.photo = pic(1); assert.ok((await a.go(P => P.recover(text))).ok); assert.equal(a.photo, null);
+  const g = await device(); g.photo = pic(6); assert.ok((await g.go(P => P.login('photo_09', PW))).ok); assert.equal(g.photo, pic(6)); assert.equal(g.P.photoState(), 'local');
+});
+test('切換帳號：請雲端重讀，不拿舊快取', async t => {
+  const [a] = await pair(t, 'fresh_01'), first = a.S().id; assert.ok((await a.go(P => P.registerAnother('fresh_02', PW, '第二個'))).ok); bodies = []; assert.ok((await a.go(P => P.switchAccount(first))).ok); assert.equal(bodies.find(x => x.op === 'get' && x.id === first).fresh, true);
 });

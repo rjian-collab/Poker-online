@@ -23,8 +23,8 @@ const strong = e => (e || '').replace(/^W\//, ''); // CDN 壓縮過的回應會�
 export function blobStore() {
   const sdk = () => import('@vercel/blob'); // 憑證由 SDK 自己找：OIDC＋BLOB_STORE_ID，或 BLOB_READ_WRITE_TOKEN
   return {
-    async read(etag, name = DB) {
-      const { get } = await sdk(), r = await get(name, { access: 'private', useCache: false, ...(etag && { ifNoneMatch: etag }), abortSignal: AbortSignal.timeout(6000) });
+    async read(etag, name = DB) { // 照片檔寫好就不會再改，可以走快取，省讀取次數；存檔一定要讀最新的
+      const { get } = await sdk(), r = await get(name, { access: 'private', useCache: name !== DB, ...(etag && { ifNoneMatch: etag }), abortSignal: AbortSignal.timeout(6000) });
       if (r === null) return null; if (r.statusCode === 304) return { same: true };
       if (!r.blob.etag) throw new Error('儲存空間沒有回 ETag'); // 沒有它就不能安全寫回
       return { text: await new Response(r.stream).text(), etag: strong(r.blob.etag) };
@@ -32,7 +32,7 @@ export function blobStore() {
     async write(name, text, { etag, create } = {}) {
       const { put, BlobPreconditionFailedError } = await sdk();
       try {
-        const r = await put(name, text, { access: 'private', addRandomSuffix: false, contentType: 'application/json', cacheControlMaxAge: 60, allowOverwrite: !create, ...(etag && { ifMatch: etag }), abortSignal: AbortSignal.timeout(9000) });
+        const r = await put(name, text, { access: 'private', addRandomSuffix: false, contentType: 'application/json', cacheControlMaxAge: name.startsWith('photo/') ? 86400 : 60, allowOverwrite: !create, ...(etag && { ifMatch: etag }), abortSignal: AbortSignal.timeout(9000) });
         return strong(r.etag);
       } catch (e) { if (e instanceof BlobPreconditionFailedError || (create && /already exists/i.test(e.message))) throw new Conflict(); throw e; }
     },
@@ -53,7 +53,7 @@ export function memoryStore(io) {
 }
 
 // ---- 資料庫 ----
-// { v, secret, players:{id:玩家}, games:[最近的 gameId], pairs:{'日|同桌的人':局數}, gone:{已刪除 id 的雜湊:時間}, use:{month,n,day,d,fresh} }
+// { v, secret, players:{id:玩家}, games:[最近的 gameId], pairs:{'日|同桌的人':局數}, gone:{已刪除 id 的雜湊:時間}, use:{month,n,day,d,fresh}, trash?:[等著刪的照片檔名] }
 const emptyDb = () => ({ v: 1, secret: randomBytes(32).toString('hex'), players: {}, games: [], pairs: {}, gone: {}, use: {} });
 function parse(text) { // 壞掉就丟錯，絕不當成空的
   let d; try { d = JSON.parse(text); } catch { d = null; }
@@ -96,7 +96,11 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
   function touch(d, k) { const u = usage(d); u.n += k; u.d += k; d.use = u; }
 
   const LATER = () => new Fail('later', '這段時間的存檔次數用完了，先記在這台裝置，之後會自動補送', 200, { later: true });
-  const drop = names => store.del(names).catch(e => console.error('刪圖失敗', e.message)); // 刪不掉只是多佔一點空間，不能讓存檔失敗
+  /* 刪照片檔。原則：存檔可能還指著的檔案絕不刪，寧可多佔空間。
+     d.trash：已經沒人用、等著刪的檔名，和「不再使用」寫在同一次存檔裡，所以那次有沒有收到回應都不會漏刪。
+     limbo：新檔已經寫好、但不確定存檔有沒有指到它；下一次存檔成功後，舊的寫入不可能再生效，才看它有沒有人用。 */
+  const cleaned = new Set(), limbo = new Set(), uses = (d, f) => Object.values(d.players).some(p => p.pic?.f === f);
+  async function drop(names) { names = names.filter(f => !cleaned.has(f)); if (!names.length) return; try { await store.del(names); if (cleaned.size > 5000) cleaned.clear(); names.forEach(f => cleaned.add(f)); } catch (e) { console.error('刪圖失敗', e.message); } } // 刪不掉就下次再刪，不能讓存檔失敗
 
   // 同時進來的修改併成一次寫入。job.fn(d) 直接改 d 並回傳結果；要拒絕就在改動之前丟 Fail；回 { skip:true, ... } 表示不用寫
   const mutate = (fn, hard = false) => new Promise((ok, no) => { queue.push({ fn, hard, ok, no }); pump(); });
@@ -117,6 +121,8 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
       if (dirty) {
         const backup = base.use.day !== day(now()); // 今天第一次寫入：順便把寫入前的內容留一份
         touch(d, 1 + wasted + (backup ? 1 : 0));
+        const old = Object.entries(base.players).filter(([id, p]) => p.pic && d.players[id]?.pic?.f !== p.pic.f).map(([, p]) => p.pic.f), stuck = [...limbo]; // 換掉、移除、刪除帳號、被淘汰的頭像照片
+        const trash = [...(d.trash ?? []).filter(f => !cleaned.has(f)), ...old].slice(-500); if (trash.length) d.trash = trash; else delete d.trash;
         try {
           const spent = wasted; etag = await store.write(DB, JSON.stringify(d), { etag }); wasted -= spent; db = d; at = now();
           if (backup) await store.write(`backup-${day(now()) % 7}.json`, JSON.stringify(base)).catch(e => console.error('備份失敗', e.message));
@@ -126,7 +132,7 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
           if (k >= 7) throw new Fail('busy', '存檔正忙，請稍後再試', 503, { later: true });
           await new Promise(r => setTimeout(r, Math.random() * 60 * 2 ** Math.min(k, 4))); continue;
         }
-        const old = Object.entries(base.players).filter(([id, p]) => p.pic && d.players[id]?.pic?.f !== p.pic.f).map(([, p]) => p.pic.f); if (old.length) await drop(old); // 換掉、移除、刪除帳號、被淘汰的頭像照片
+        stuck.forEach(f => limbo.delete(f)); await drop([...trash, ...stuck.filter(f => !uses(d, f))]);
       }
       for (const [f, v] of out) f(v); return;
     }
@@ -339,22 +345,21 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
     async 'photo-set'(b) {
       const data = b.photo, v = data === null ? null : checkPhoto(data) ? verOf(data) : false; if (v === false) throw new Fail('photo', '這張圖沒辦法使用，換一張試試');
       const owner = d => { const p = who(d, b); if (!p?.u) throw new Fail('account', '登入帳號後，頭像照片才能存到雲端'); return p; };
-      await auth(b); const sure = await fresher(), p = owner(db); if (sure && (p.pic?.v ?? null) === v) return mine(db, b.id, p); // 上次其實成功、只是沒收到回應
-      let f = null, old = null;
+      await auth(b); const sure = await fresher(), p = owner(db); if (sure && (p.pic?.v ?? null) === v) { await drop(db.trash ?? []); return mine(db, b.id, p); } // 上次其實成功、只是沒收到回應
+      let f = null;
       if (v) {
         const u = usage(db); if (u.n + 2 > L.writesMonth || u.d + 2 > L.writesDay) throw LATER();
         f = `photo/${randomBytes(16).toString('hex')}.json`; wasted++; // 這次寫入跟著下一次存檔一起記帳
         try { await store.write(f, JSON.stringify({ v, data }), { create: true }); } catch (e) { await drop([f]); throw e; }
       }
       try {
-        return await mutate(d => { const q = owner(d), { u, pw, dev, pic, nameAt, ...rest } = q; old = pic?.f; const next = d.players[b.id] = { ...rest, rev: q.rev + 1, ...extraOf({ ...q, pic: f && { v, f } }) }; return mine(d, b.id, next); }, !v); // 舊檔由 commit 刪；額度滿了也要能移除
+        return await mutate(d => { const q = owner(d), { u, pw, dev, pic, nameAt, ...rest } = q; const next = d.players[b.id] = { ...rest, rev: q.rev + 1, ...extraOf({ ...q, pic: f && { v, f } }) }; return mine(d, b.id, next); }, !v); // 舊檔由 commit 刪；額度滿了也要能移除
       } catch (e) {
         if (!f) throw e;
-        if (!(e instanceof Fail)) { // 不確定有沒有寫進去：重讀確認。讀不到就先留著圖，不能讓存檔指到不存在的檔案
-          let d; try { d = await load(0); } catch { throw e; }
-          const q = d.players[b.id]; if (q?.pic?.f === f) { if (old) await drop([old]); return mine(d, b.id, q); }
-        }
-        await drop([f]); throw e;
+        if (e instanceof Fail && e.code !== 'busy') { if (!uses(db, f)) await drop([f]); throw e; } // 確定沒寫進去
+        limbo.add(f); let d; try { d = await load(0); } catch { throw e; } // 不確定有沒有寫進去：重讀確認。還沒看到也可能晚點才生效，圖先留著
+        const q = d.players[b.id]; if (q?.pic?.f !== f) throw e;
+        limbo.delete(f); await drop(d.trash ?? []); return mine(d, b.id, q);
       }
     },
     async 'photo-get'(b) {
@@ -364,7 +369,7 @@ export function createApi({ store, now = Date.now, limits: L = {} }) {
       return { ok: true, pic: p.pic.v, photo: x.data };
     },
     async delete(b) {
-      try { await auth(b); } catch (e) { if (e.code === 'gone') return { ok: true }; throw e; }
+      try { await auth(b); } catch (e) { if (e.code === 'gone') { await drop(db.trash ?? []); return { ok: true }; } throw e; } // 上次其實刪好了：照片檔可能還沒刪
       return mutate(d => { try { who(d, b); } catch (e) { if (e.code === 'gone') return { skip: true, ok: true }; throw e; } delete d.players[b.id]; d.gone[tomb(d, b.id)] = now(); return { ok: true }; }, true); // 還沒用完的票券也不能讓他復活
     },
   };

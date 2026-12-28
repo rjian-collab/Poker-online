@@ -76,11 +76,11 @@ export function openAccount(view = P.account() ? 'mine' : P.hasRecord() ? 'new' 
     out() {
       const code = P.recoveryCode(), go = h('button', { class: 'primary', tid: 'ac-out-yes' }, '登出');
       go.onclick = async () => {
-        go.disabled = true; say('正在存戰績…'); const r = await P.logout(go.dataset.force === '1').catch(() => ({ ok: false, pending: 1 })); go.disabled = false;
+        go.disabled = true; say('正在存檔…'); const r = await P.logout(go.dataset.force === '1').catch(() => ({ ok: false, pending: 1 })); go.disabled = false;
         if (r.ok) return done('登出了', '這台裝置現在是新的玩家。要接回戰績，再登入就好。');
-        say('有戰績還沒存到雲端，現在登出會不見。連上網再試，或按「還是要登出」。'); go.dataset.force = '1'; go.textContent = '還是要登出';
+        say(`${[r.pending && '有戰績', r.photo && '頭像照片'].filter(Boolean).join('和')}還沒存到雲端，現在登出會不見。連上網再試，或按「還是要登出」。`); go.dataset.force = '1'; go.textContent = '還是要登出';
       };
-      dialog('要登出嗎？', h('div', { class: 'ac' }, h('p', {}, `戰績留在帳號 ${P.account()} 裡，再登入就會回來。`), P.savedAccounts().length > 0 && h('p', {}, '只會登出這一個，這台裝置記住的其他帳號還在。'), code && [h('p', {}, '登出後這台裝置就看不到救援碼了。忘記密碼時要靠它，先抄下來：'), h('p', { class: 'rescue', tid: 'ac-code' }, code)], msg, h('div', { class: 'row' }, h('button', { onclick: closeDialog }, '先不要'), go)));
+      dialog('要登出嗎？', h('div', { class: 'ac' }, h('p', {}, `戰績留在帳號 ${P.account()} 裡，再登入就會回來。`), P.savedAccounts().length > 0 && h('p', {}, '只會登出這一個，這台裝置記住的其他帳號還在。'), P.photoState() === 'local' && h('p', { tid: 'ac-photo-lost' }, '頭像照片只存在這台裝置，登出後會移除。想留著，先到「我的名片」按「存到雲端」。'), code && [h('p', {}, '登出後這台裝置就看不到救援碼了。忘記密碼時要靠它，先抄下來：'), h('p', { class: 'rescue', tid: 'ac-code' }, code)], msg, h('div', { class: 'row' }, h('button', { onclick: closeDialog }, '先不要'), go)));
     },
   };
   function another() {
