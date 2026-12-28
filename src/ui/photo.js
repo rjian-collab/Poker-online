@@ -110,11 +110,32 @@ function crop(src, done) {
   } }, '用這張');
   dialog('調整頭像', h('div', { class: 'ph' }, box, h('label', { class: 'ph-zoom' }, '放大', zoom), h('p', {}, '圓圈裡是座位上的頭像，整個方形是名片上的圖。'), h('p', { class: 'note' }, noteText(P.account() ? 'none' : 'guest')), err, h('div', { class: 'row' }, h('button', { onclick: () => closeDialog() }, '取消'), ok))); paint();
 }
+/** 打開圖並進裁切。回傳錯誤訊息，沒事就是空字串。ok：打開之後還要不要繼續 */
+async function take(f, done, ok) { try { const c = await open(f); if (!ok || ok()) crop(c, done); return ''; } catch (e) { return e instanceof Oops ? e.message : '這張圖打不開，換一張試試。'; } }
+const HINT = () => matchMedia('(pointer:fine)').matches && h('p', { class: 'ph-hint', tid: 'photo-hint' }, '也可以把圖片拖到這裡。');
+/** 把圖片檔拖進來換頭像。host 是開著的 dialog，關掉就停；targets() 回傳可以放的元素（別人的名片給空的，只擋瀏覽器跳去開圖）。
+    看 dragover 的位置決定亮哪一塊，不靠 enter／leave，經過子元素才不會閃。 */
+export function dropZone(host, targets, say, done) {
+  let hot = null, own = false, busy = false; const stop = new AbortController(), on = (t, f) => addEventListener(t, f, { capture: true, signal: stop.signal });
+  const light = (el, text) => { if (hot !== el) { hot?.classList.remove('ph-drop'); hot = el; el?.classList.add('ph-drop'); } if (el) el.dataset.drop = text; };
+  // 檔案，或從別的網頁拖來、只有網址的圖。文字、拖自己頁面上的東西都不管
+  const kind = e => { const t = [...e.dataTransfer?.types ?? []]; return own ? '' : t.includes('Files') ? 'file' : t.includes('text/uri-list') && !e.target.closest?.('input') ? 'url' : ''; };
+  const under = e => { const d = document.getElementById('dialog'); return d !== host && d.open ? null : targets().find(x => x?.isConnected && x.contains(e.target)) ?? null; }; // 裁切視窗蓋在上面時不收
+  on('dragstart', () => { own = true; }); on('dragend', () => { own = false; });
+  const over = e => { const k = kind(e); if (!k) return; e.preventDefault(); const el = under(e); e.dataTransfer.dropEffect = el ? 'copy' : 'none'; light(el, k === 'file' ? '放開就換成這張' : '請先把圖片存到電腦'); };
+  on('dragenter', over); on('dragover', over); on('dragleave', e => { if (!e.relatedTarget) light(null); }); // 拖出視窗或取消
+  on('drop', async e => {
+    const k = kind(e), el = under(e); light(null); if (!k) return; e.preventDefault(); if (!el || busy) return; // 沒放準也不能讓瀏覽器跳去開那張圖
+    const all = [...e.dataTransfer.files], f = all.find(x => x.type.startsWith('image/')) ?? all[0]; if (!f) return say('這是網頁上的圖。請先存到電腦，再把檔案拖進來。');
+    busy = true; say(await take(f, done, () => host.open)); busy = false;
+  });
+  host.addEventListener('close', () => { light(null); stop.abort(); }, { once: true });
+}
 /** 選圖與拍照的按鈕。手機才有「拍照」；done：換好以後 */
 function pickers(done, err) {
   const one = (tid, text, extra) => {
     const input = h('input', { type: 'file', accept: 'image/*', tid: `${tid}-file`, ...extra }), b = h('button', { tid, onclick: () => input.click() }, text);
-    input.addEventListener('change', async () => { const f = input.files[0]; input.value = ''; if (!f) return; b.disabled = true; err.textContent = ''; try { crop(await open(f), done); } catch (e) { err.textContent = e instanceof Oops ? e.message : '這張圖打不開，換一張試試。'; } b.disabled = false; }); return [input, b];
+    input.addEventListener('change', async () => { const f = input.files[0]; input.value = ''; if (!f) return; b.disabled = true; err.textContent = await take(f, done); b.disabled = false; }); return [input, b];
   };
   return [one('photo-pick', mine ? '換圖' : '上傳圖片', {}), matchMedia('(pointer:coarse)').matches && one('photo-shoot', '拍照', { capture: 'user' })];
 }
@@ -123,13 +144,13 @@ const dropper = done => mine && h('button', { tid: 'photo-remove', onclick: () =
 const saver = (err, done) => P.photoState() === 'local' && h('button', { tid: 'photo-cloud', onclick: async e => { const b = e.currentTarget; b.disabled = true; b.textContent = '存檔中…'; err.textContent = ''; const r = await P.savePhoto(); b.disabled = false; b.textContent = '存到雲端'; if (r.ok) done?.(); else err.textContent = r.error; } }, '存到雲端');
 /** 「換造型」頭像區上面的那一排 */
 export function photoRow(id) {
-  const root = h('div', { class: 'ph-row', tid: 'photo-row' }), draw = () => { const err = h('p', { class: 'ph-err', role: 'alert' }), face = avatar(id); if (mine) repaint.on(face, mine); root.replaceChildren(face, h('div', {}, h('div', { class: 'row' }, pickers(null, err), dropper(), saver(err)), err, h('p', { tid: 'photo-note' }, noteText(shown = P.photoState())))); };
+  const root = h('div', { class: 'ph-row', tid: 'photo-row' }), draw = () => { const err = h('p', { class: 'ph-err', role: 'alert' }), face = avatar(id); if (mine) repaint.on(face, mine); root.replaceChildren(face, h('div', {}, h('div', { class: 'row' }, pickers(null, err), dropper(), saver(err)), err, h('p', { tid: 'photo-note' }, noteText(shown = P.photoState())), HINT())); };
   let shown; const again = pid => { if (!root.isConnected) listeners.delete(again); else if (pid === me) draw(); }, off = P.onChange(() => { if (!root.isConnected) off(); else if (P.photoState() !== shown) draw(); }); draw(); listeners.add(again); return root;
 }
 /** 點座位上的頭像。自己：換頭像的選單；別人有圖：放大看、可以隱藏。都不是就回 false，照舊開名片 */
 export function openFace(a, m, card) {
   const own = m.pid === a.lobby.me, x = room.get(m.pid); if (!own && !x?.data) return false;
   const face = h('span', { class: 'ph-face' }, avatar(m.avatar, m.pid)), look = h('button', { tid: 'face-card', onclick: () => { closeDialog(); card(); } }, '看名片');
-  if (own) { const err = h('p', { class: 'ph-err', role: 'alert' }), again = () => { closeDialog(); toast('頭像換好了'); }; dialog('我的頭像', h('div', { class: 'ph' }, face, h('div', { class: 'row' }, pickers(again, err), dropper(again), saver(err, () => { closeDialog(); toast('存到雲端了'); }), look), err, h('p', { class: 'note' }, noteText()))); return true; }
+  if (own) { const err = h('p', { class: 'ph-err', role: 'alert' }), again = () => { closeDialog(); toast('頭像換好了'); }; dialog('我的頭像', h('div', { class: 'ph' }, face, h('div', { class: 'row' }, pickers(again, err), dropper(again), saver(err, () => { closeDialog(); toast('存到雲端了'); }), look), err, HINT(), h('p', { class: 'note' }, noteText()))); const d = document.getElementById('dialog'); dropZone(d, () => [d.querySelector('.ph:has(.ph-face)')], t => { err.textContent = t; }, again); return true; }
   const off = hidden.includes(x.v); dialog(m.name, h('div', { class: 'ph' }, face, h('div', { class: 'row' }, h('button', { tid: 'photo-hide', onclick: () => { hide(x.v, !off); closeDialog(); } }, off ? '顯示這張圖' : '隱藏這張圖'), look), h('p', { class: 'note' }, off ? '你把這張圖隱藏了，只有你看到的是小人。' : '隱藏後改顯示小人，只影響你自己的畫面。'))); return true;
 }
