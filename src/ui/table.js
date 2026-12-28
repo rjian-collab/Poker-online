@@ -36,7 +36,7 @@ const fresh = v => v.phase === 'playing' && (v.game === 'bluff' ? !v.lastPlay &&
 const save = () => S.hand && store.write(S.app, { order: S.hand.order, kind: S.kind, open: S.hand.open });
 
 const ICON = { taunt: 'M4 5h16v11H10l-5 4v-4H4zM8 10h.1M12 10h.1M16 10h.1', sort: 'M4 6h7M4 12h5M4 18h3M17 5v13M13.5 14.500L17 18l3.5-3.5', shut: 'M5 9l7 7 7-7', open: 'M5 15l7-7 7 7', log: 'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1', rule: 'M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1ZM12 6v14' };
-const tool = (icon, text, props) => { const b = h('button', { class: 'tool', ...props }, h('span', {}, text)); b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[icon]}"/></svg>`); return b; };
+const tool = (icon, text, props) => { const b = h('button', { class: 'tool', ...props }, text ? h('span', {}, text) : null); b.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[icon]}"/></svg>`); return b; };
 
 function build(app) {
   const sc = getScene(app), el = { arena: sc.arena, layer: sc.layer };
@@ -346,8 +346,8 @@ function paintTools() {
   slot(S.el.tools, `${v.phase}${next}${hand.open}${v.hand.length > 1}${out}${used}${S.taunt.open}`, () => [
     v.phase === 'playing' && !out && [tool('sort', `依${kindText(next)}排`, { tid: 'sort', 'aria-label': `理牌：依${kindText(next)}`, disabled: v.hand.length < 2, onclick: () => { S.scene?.finish(); S.kind = next; hand.sort(arrange(hand.order, S.view.game, next, S.view.rules), kindText(next)); paintTools(); } }),
       tool(hand.open ? 'shut' : 'open', hand.open ? '收合' : '展開', { tid: 'fan', 'aria-expanded': String(hand.open), 'aria-label': hand.open ? '收合手牌' : '展開手牌', onclick: () => hand.setOpen(!hand.open) })],
-    // 傳過之後變灰但仍可打開：靜音開關在面板裡
-    v.phase === 'playing' && tool('taunt', used ? '下回合再嗆' : '嗆聲', { tid: 'taunt', class: `tool${used ? ' tn-off' : ''}${S.taunt.open ? ' tn-on' : ''}`, 'aria-expanded': String(S.taunt.open), onclick: () => S.taunt.toggle() }),
+    // 平常只有圖示；傳過之後變灰但仍可打開：靜音開關在面板裡
+    v.phase === 'playing' && tool('taunt', used ? '下回合再嗆' : '', { tid: 'taunt', 'aria-label': used ? undefined : '嗆聲', class: `tool${used ? ' tn-off' : ''}${S.taunt.open ? ' tn-on' : ''}`, 'aria-expanded': String(S.taunt.open), onclick: () => S.taunt.toggle() }),
     tool('log', '紀錄', { style: 'margin-left:auto', tid: 'log', onclick: () => dialog('出牌紀錄', app.log.length ? h('ol', { class: 'log-all' }, app.log.map(t => h('li', {}, t))) : h('p', {}, '還沒有人出牌。')) }),
     tool('rule', '規則', { tid: 'rules', 'aria-label': '本局規則', onclick: () => showCurrent(app.engines.find(x => x.id === S.view.game), app.lobby.rules ?? S.view.rules, app.lobby) })]);
 }

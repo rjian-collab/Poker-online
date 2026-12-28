@@ -217,7 +217,7 @@ function easy(v, R, rnd) {
   const list = moves(v, R).filter((x) => x.t < QUAD || rnd() < 0.3);
   const any = list.length ? list : moves(v, R);
   if (v.canPass && (!any.length || rnd() < 0.18)) return PASS; // 有牌也會不敢出
-  if (v.table) { // 常拿大牌壓小牌、拆散配和順
+  if (v.table) { // 常拿大牌壓小牌、拆散對和順
     any.sort((a, b) => a.k - b.k); return play(any[rnd() < 0.5 ? 0 : Math.floor(rnd() * any.length)]);
   }
   const small = any.filter((x) => x.c.length < 3); // 先出時多半一張一張丟，不記得湊五張

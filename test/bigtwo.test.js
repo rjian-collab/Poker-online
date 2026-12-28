@@ -74,9 +74,9 @@ test('twoPair 兩對', () => {
   assert.equal(type('5C 5D 6C 6D 7H', r), 'twopair'); assert.equal(classify(c('5C 5D 6C 6D 7H'), r).label, '兩對');
   assert.equal(type('5C 5D 5H 5S 7H', r), 'quads'); assert.equal(type('5C 5D 5H 6S 6H', r), 'fullhouse');
   for (const bad of ['5C 5D 6C 7D 8H', '5C 5D 5H 6D 7H', '5C 5D 6C 6D']) assert.equal(type(bad, r), null);
-  wins('9C 9D 3D 3H 4S', '8H 8S 7H 7S 2S', r); // 先比大配
-  wins('9H 9S 4H 4D 2S', '9C 9D 5D 5H 4S', r); // 小配不看：大配花色大的贏
-  wins('9C 9S 5C 5D 4S', '9H 9D 5H 5S 2S', r); // 大配最大花色
+  wins('9C 9D 3D 3H 4S', '8H 8S 7H 7S 2S', r); // 先比大對
+  wins('9H 9S 4H 4D 2S', '9C 9D 5D 5H 4S', r); // 小對不看：大對花色大的贏
+  wins('9C 9S 5C 5D 4S', '9H 9D 5H 5S 2S', r); // 大對最大花色
 });
 test('兩對的跨牌型順位最低', () => {
   const x = { twoPair: 'yes', fiveRank: 'cross', flush: 'suit' }, two = '2C 2D AH AS KS';
@@ -578,7 +578,7 @@ for (const p of variants) for (const n of [2, 3, 4]) test(`模擬 ${p.id} ${n} �
 test('模擬中真的出現過新牌型', () => { for (const t of ['twopair', 'ministraight', 'straight', 'triple', 'joker']) assert.ok(seen.has(t), t); });
 test('出牌事件帶字幕用的牌種與點數，鬼牌用代替後的牌', () => {
   const say = (h, r) => { const e = G.act(st([h + ' 3C', '4C'], { ...ALL, ...r }), 0, { type: 'play', cards: c(h) }); assert.ok(e.ok, e.error); const { type: t, label, key } = e.events[0].combo; assert.deepEqual(e.state.table.combo, e.events[0].combo); return `${key} ${label}|${t}`; };
-  for (const [h, want] of [['TS', '10 一張|single'], ['KC KD', 'K 配|pair'], ['7C 7D 7H', '7 三條|triple'], ['7C 7D 7H 2S 2H', '7 胡|fullhouse'], ['5C 5D 5H 5S 2C', '5 鐵支|quads'], ['7C 7D 9H 9S KD', '9、7 兩對|twopair'],
+  for (const [h, want] of [['TS', '10 一張|single'], ['KC KD', 'K 對|pair'], ['7C 7D 7H', '7 三條|triple'], ['7C 7D 7H 2S 2H', '7 胡|fullhouse'], ['5C 5D 5H 5S 2C', '5 鐵支|quads'], ['7C 7D 9H 9S KD', '9、7 兩對|twopair'],
     ['4C 5D 6H 7S 8D', '4–8 順|straight'], ['AC 2D 3H 4S 5D', 'A–5 順|straight'], ['2D 3H 4S 5D 6C', '2–6 順|straight'], ['TD JD QS KD AC', '10–A 順|straight'], ['QS KS AS', 'Q–A 小順|ministraight'], ['AS 2S 3S', 'A–3 小順|ministraight'],
     ['4S 5S 6S 7S 8S', '4–8 同花順|straightflush'], ['4S 6S 9S JS AS', 'A 同花|flush'], ['4S 5S 6S 7S X1', '4–8 同花順|straightflush'], ['9C 9D X1', '9 三條|triple'], ['X1', 'A 一張|single']]) assert.equal(say(h), want, h);
 });

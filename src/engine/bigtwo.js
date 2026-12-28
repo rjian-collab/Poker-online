@@ -11,16 +11,16 @@ const rules = [
     o('yes', '可以', '五張連號就能出。'), o('no', '不行', '連號要同花色，變成同花順才能出。')] },
   { key: 'miniStraight', label: '小順', help: '小順是三張同花色的連號，例如 ♠5 ♠6 ♠7。', default: 'no', options: [
     o('no', '不行', '不能出三張連號。'), o('yes', '可以', '要用更大的小順壓，不能和三條互壓；怪物牌看「怪物牌」規則。')] },
-  { key: 'twoPair', label: '兩對', help: '兩個配再加一張，共五張。', default: 'no', options: [
-    o('no', '不行', '配只能一個一個出。'), o('yes', '可以', '只比大的配：先比點數，再比那一配的最大花色。')] },
+  { key: 'twoPair', label: '兩對', help: '兩個對再加一張，共五張。', default: 'no', options: [
+    o('no', '不行', '一次只能出一個對。'), o('yes', '可以', '只比大的對：先比點數，再比那一對的最大花色。')] },
   { key: 'jokers', label: '鬼牌', help: '要不要加 2 張鬼牌當百搭。', default: 'none', options: [
     o('none', '不加', '只用一般的 52 張牌。'), o('wild', '加 2 張百搭', '鬼牌可以當 2 以外的任何一張牌，有多種可能時可以自己選。單出時當黑桃 A。')] },
   { key: 'flush', label: '同花', help: '同花是五張同花色的牌。同花順不受影響，永遠可以出。', default: 'no', options: [
     o('no', '不能單獨出', '只有同花順可以出。'), o('suit', '可以，先比花色', '花色一樣再比點數。'), o('rank', '可以，先比點數', '從最大張比起，全一樣再比花色。')] },
   { key: 'triple', label: '三條', help: '可不可以只出三張同點數的牌。', default: 'no', options: [
-    o('no', '不行', '三張要再加一個配，變成胡才能出。'), o('yes', '可以', '別人要用更大的三條來壓。')] },
+    o('no', '不行', '三張要再加一對，變成胡才能出。'), o('yes', '可以', '別人要用更大的三條來壓。')] },
   { key: 'bombs', label: '怪物牌', help: '鐵支（四張同點再加一張）和同花順特別大，但壓不了一張 2。同花順大於鐵支。', default: 'any', options: [
-    o('any', '除了 2 都能壓', '一張、配、三條、小順也能用怪物壓，只有一張 2 不行。'), o('five', '只能壓五張牌', '桌上是一張、配、三條、小順時不能用。')] },
+    o('any', '除了 2 都能壓', '一張、對、三條、小順也能用怪物壓，只有一張 2 不行。'), o('five', '只能壓五張牌', '桌上是一張、對、三條、小順時不能用。')] },
   { key: 'fiveRank', label: '五張牌互壓', help: '不同種類的五張牌能不能互相壓。', default: 'same', options: [
     o('same', '要同一種', '順壓順、胡壓胡；怪物牌例外。'), o('cross', '可以跨種類', '兩對<順<同花<胡<鐵支<同花順。')] },
   { key: 'passLock', label: '不出之後', help: '喊「不出」後，同一輪還能不能再出。', default: 'lock', options: [
@@ -39,7 +39,7 @@ const fixedRules = [
   '發完牌後，如果有人拿到四張 2，就整副重洗。鬼牌不算 2。',
   '點數一樣時比花色：♣<♦<♥<♠，黑桃最大。',
   '順 23456 最大，10JQKA 第二大，A2345 最小。兩手順的大小一樣時比決定牌的花色，23456 和 A2345 都看「2」的花色。JQKA2、QKA23、KA234 都不算順，KA2 也不算小順。',
-  '三條和同花不能單獨出。三條要再加一個配變成胡；同花要連號變成同花順。',
+  '三條和同花不能單獨出。三條要再加一對變成胡；同花要連號變成同花順。',
   '五張牌要同一種才能互壓，例如順壓順、胡壓胡。',
   '鐵支和同花順是怪物牌，除了一張 2，什麼牌都能壓。同花順大於鐵支。',
   '一條龍是 13 張牌，3 到 2 每個點數各一張，花色不限。輪到你時隨時可以出，任何牌都能壓（2、鐵支、同花順也可以）；出了之後只有更大的一條龍能壓它。這輪喊過「不出」的人，一樣要等下一輪。',
@@ -51,8 +51,8 @@ const fixedRules = [
 const defaults = Object.fromEntries(rules.map((r) => [r.key, r.default]));
 const mode = (id, label, help, extra) => ({ id, label, help, rules: { ...defaults, ...extra } });
 const modes = [
-  mode('classic', '經典台灣', '一張、配、順、胡、怪物牌'),
-  mode('twopair', '開放兩對', '兩個配再加一張，五張一起出', { twoPair: 'yes' }),
+  mode('classic', '經典台灣', '一張、對、順、胡、怪物牌'),
+  mode('twopair', '開放兩對', '兩個對再加一張，五張一起出', { twoPair: 'yes' }),
   mode('mini', '開放小順', '同花色的三張連號也能出', { miniStraight: 'yes' }),
   mode('fancy', '兩對＋小順', '兩種牌型都開放，更容易出完', { twoPair: 'yes', miniStraight: 'yes' }),
   mode('nostraight', '不准出順子', '五張連號要同花色才能出', { straightAllowed: 'no' }),
@@ -88,7 +88,7 @@ const STRAIGHTS = {
 // 小順（三張同花連號）同樣由小到大
 const MID3 = Array.from({ length: 10 }, (_, i) => ORDER.slice(i, i + 3));
 const MINIS = { tw: ['3A2', ...MID3, '342'], hk: [...MID3, '342', '3A2'], pure: MID3 };
-const LABEL = { single: '一張', pair: '配', triple: '三條', ministraight: '小順', twopair: '兩對', straight: '順', flush: '同花', fullhouse: '胡', quads: '鐵支', straightflush: '同花順', dragon: '一條龍' };
+const LABEL = { single: '一張', pair: '對', triple: '三條', ministraight: '小順', twopair: '兩對', straight: '順', flush: '同花', fullhouse: '胡', quads: '鐵支', straightflush: '同花順', dragon: '一條龍' };
 const POWER = { ministraight: 1, triple: 2, twopair: 3, straight: 4, flush: 5, fullhouse: 6, quads: 7, straightflush: 8 };
 const CLEAN = 4; // 清龍（同花色的一條龍）贏過所有一般的一條龍；改成 0 就是兩種混著只比花色
 const isBomb = (c) => c.type === 'quads' || c.type === 'straightflush';
@@ -120,8 +120,8 @@ function identify(cards, r) {
     return make(cnt[big] === 4 ? 'quads' : 'fullhouse', ORDER.indexOf(big));
   }
   if (ks.length === 3) {
-    const pairs = c.filter((x) => cnt[rankOf(x)] === 2); // 由小到大，最後一張是大配的最大花色
-    return pairs.length === 4 ? make('twopair', cv(pairs[3])) : null; // 只比大的那一配：點數，再比花色
+    const pairs = c.filter((x) => cnt[rankOf(x)] === 2); // 由小到大，最後一張是大對的最大花色
+    return pairs.length === 4 ? make('twopair', cv(pairs[3])) : null; // 只比大的那一對：點數，再比花色
   }
   if (ks.length < 5) return null;
   const list = STRAIGHTS[r.straight] || STRAIGHTS.tw, i = list.findIndex((s) => s[0] === str);
