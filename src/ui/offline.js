@@ -52,11 +52,18 @@ export async function joinHost(app, host) {
   if (host.fp === me.fp) return toast('這是你自己的 QR code');
   const seat = me.seatIn(host);
   if (seat) { busy(); const c = knock(me, { fp: host.fp, ip: host.ip, port: seat }); if (await opened(c, 7000)) return done(app, c); c.close(); }
+  if (!await allowed()) { dialog('離線加入', h('p', { role: 'status' }, '請允許使用相機。不會錄影，只是讓房主找得到這台裝置。')); await allowAddress().catch(() => {}); } // 用手機內建相機掃進來的，網頁還沒有相機權限；不准也能試，只是比較容易連不上
   let x; try { x = await introduce(me, host); } catch (e) { note('離線連線', e?.message); return dialog('離線加入', h('p', { role: 'alert' }, '連線準備失敗，請重新整理後再掃一次。')); }
   const canvas = h('canvas', { class: 'of-qr', role: 'img', 'aria-label': '給房主掃的 QR code', tid: 'answer-qr', 'data-body': x.qr });
   dialog('還差一步', h('p', {}, '請房主按「掃描新玩家」，掃這張 QR code。'), canvas, h('p', { class: 'of-tip' }, '掃過一次就會記住，下次不用再掃回來。'));
   paintQr(canvas, x.qr); const gone = setInterval(() => { if (!still(canvas) && !x.conn.open) { clearInterval(gone); x.conn.close(); } }, 500);
   const ok = await opened(x.conn); clearInterval(gone); if (ok) done(app, x.conn);
+}
+const allowed = () => navigator.permissions?.query({ name: 'camera' }).then(x => x.state === 'granted', () => false) ?? false;
+/** 用手機內建相機掃進來，但還沒有名字：先問名字再接著加入，不必重掃。 */
+export function askName(app, link) {
+  const name = h('input', { tid: 'lan-name', maxlength: '10', placeholder: '例如：阿明', 'aria-label': '你的名字' });
+  dialog('加入離線房', h('form', { class: 'of-code', onsubmit: e => { e.preventDefault(); if (app.takeName(name.value)) joinHost(app, link); } }, h('p', {}, '先輸入你的名字'), h('div', { class: 'row' }, name, h('button', { tid: 'lan-name-go' }, '加入')))); name.focus();
 }
 function done(app, conn) { closeDialog(); app.joinLan(conn); }
 export async function joinByCode(app, text) {
@@ -108,8 +115,17 @@ export function offlineEntry(app, name, normal) {
 // ---- 房主：等候室 ----
 const scanNew = app => scan('掃描新玩家', '對準新玩家手機上的 QR code', async text => {
   const x = unpack(text); if (!x) return '這不是離線加入的 QR code'; if (x.host) return '這是房主的 QR code，請掃新玩家的';
-  const bad = await app.lan.desk.accept(x); if (bad) return bad; closeDialog(); toast('掃到了，正在連線');
+  const r = await app.lan.desk.accept(x); if (r.bad) return r.bad; welcome(app, r);
 });
+/** 房主掃完新玩家之後：一路顯示到連上為止，連不上就說可能的原因。 */
+async function welcome(app, { conn, near }) {
+  const say = h('p', { role: 'status', tid: 'lan-wait' }, '掃到了，正在連線……'); dialog('掃描新玩家', say);
+  if (await opened(conn, 20000)) { note('離線連線', '互掃成功'); if (still(say)) closeDialog(); return toast('新玩家連上了'); }
+  conn.close(); note('離線連線', '互掃後連不上'); if (!app.lan?.host) return;
+  dialog('連不到新玩家', h('p', { role: 'alert', tid: 'lan-fail' }, near === false ? '兩台裝置不在同一個 Wi-Fi 或熱點。請連到同一個，再重掃一次。' : 'QR code 讀到了，但兩台裝置之間的連線不通。'),
+    h('ul', { class: 'of-why' }, h('li', {}, '兩台都連到同一個熱點或 Wi-Fi，並先關掉手機的行動數據和 VPN。'), h('li', {}, '如果房主是電腦或開熱點的手機，請改由另一支手機開房。'), h('li', {}, '學校、公司或店家的 Wi-Fi 常會禁止裝置互連，請改用手機熱點。')),
+    h('p', {}, '調整後，請新玩家重新掃你的 QR code，你再掃對方的。'), h('button', { class: 'primary', onclick: closeDialog }, '知道了'));
+}
 function codes(app) {
   const box = h('ul', { class: 'of-people', tid: 'lan-codes' }), d = app.lan.desk;
   const paint = () => { const here = new Set(app.lobby?.members.filter(m => m.connected).map(m => m.pid)), on = new Set((app.cards ?? []).filter(c => here.has(c.pid)).map(c => c.fp)), list = known().map(x => [x, d.codeFor(x.fp)]).filter(([x, c]) => c && !on.has(x.fp));

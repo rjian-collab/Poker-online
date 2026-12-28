@@ -371,7 +371,7 @@ wire(app); keepOffline();
 const link = unpack(location.hash); if (location.hash.startsWith('#L=')) history.replaceState(history.state, '', location.pathname + location.search); // 用手機相機掃離線房的 QR code 進來的
 (async () => {
   if (tabStore.get('rj-practice') && !app.wanted && app.name && app.savedPractice(true)) { note('自動接回', '單人練習'); app.practice(null); return app.render(); }
-  if (link?.host && !app.wanted) { app.render(); if (app.name) joinHost(app, link); else { toast('先輸入名字，再按「掃描加入」'); } return; }
+  if (link?.host && !app.wanted) { app.render(); if (app.name) joinHost(app, link); else askName(app, link); return; }
   const force = tabStore.get('rj-force'), tab = tabStore.get('rj-tab'); tabStore.del('rj-force');
   let code = app.wanted || tab?.code || seats().sort((a, b) => b.at - a.at)[0]?.code || '', seat = tab?.code === code ? tab : code && store.get(`rj-seat-${code}`);
   if (seat && !force && await inOtherTab(seat.token)) { note('身分', '另一個分頁正在使用，這一頁當成新玩家'); seat = null; tabStore.del('rj-tab'); }

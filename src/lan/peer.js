@@ -1,7 +1,7 @@
 // 沒有網際網路時的牽線。介面做得和 PeerJS 的 Peer 一樣，net.js 的心跳、換線、斷線判斷就能原封不動沿用。
 // 房主替每個記得的人各留一個「位子」（一條先開好、等人來敲門的連線），另留一個給不認得的人。位子用掉就補新的，
 // 並把新位子的埠號經由現有連線告訴對方（lan-ticket），所以斷線或重新整理後不必重掃。
-import { candidates, creds, lanScore, makeCode, makeSdp, packGuest, packHost, readCreds, withCreds } from './code.js';
+import { alike, candidate, candidates, creds, lanScore, makeCode, makeSdp, nearest, packGuest, packHost, readCreds, withCreds } from './code.js';
 import { note } from '../health.js';
 const SEATS = 12, WAIT = 3000, RTC = cert => new RTCPeerConnection({ iceServers: [], certificates: [cert] });
 const line = pc => pc.createDataChannel('rj', { negotiated: true, id: 0, ordered: true });
@@ -82,15 +82,16 @@ export class LanHost extends Hub {
   nextIp() { this.ip = this.ips[(this.ips.indexOf(this.ip) + 1) % this.ips.length]; for (const fp of this.#seats.keys()) this.#ticket(fp); this.#changed(); }
   get qr() {
     const s = this.#seats.get(''), at = this.#at(''); if (!at) return null;
-    return packHost({ fp: this.me.fp, ip: this.ip, open: { port: at.port, ...s.mine }, seats: [...this.#seats.keys()].filter(Boolean).map(fp => ({ fp, port: this.#at(fp)?.port })).filter(x => x.port) });
+    return packHost({ fp: this.me.fp, at: [at, ...s.at.filter(a => a !== at).sort((a, b) => lanScore(b.ip) - lanScore(a.ip))].slice(0, 4), open: s.mine, seats: [...this.#seats.keys()].filter(Boolean).map(fp => ({ fp, port: this.#at(fp)?.port })).filter(x => x.port) });
   }
   codeFor(fp) { const at = this.#at(fp); return at && makeCode(at, this.me.fp, fp); }
-  /** 互掃的第二步：掃到新玩家的 QR code。回錯誤文字或空字串。 */
+  /** 互掃的第二步：掃到新玩家的 QR code。回 { conn, near } 或 { bad: 錯誤文字 }。near：雙方像不像在同一個 Wi-Fi，不知道對方位址時是 null。 */
   async accept(g) {
-    const s = this.#seats.get(''); if (!s || !s.at.some(a => a.port === g.seat)) return '這張 QR code 過期了，請對方重新掃你的 QR code。';
+    const s = this.#seats.get(''); if (!s || !s.at.some(a => a.port === g.seat)) return { bad: '這張 QR code 過期了，請對方重新掃你的 QR code。' };
     s.guest = true; s.conn.fp = g.fp; this.#seats.delete('');
-    try { await s.pc.setRemoteDescription({ type: 'answer', sdp: makeSdp(g, g.fp, 'active', g.at) }); } catch (e) { s.conn.close(); this.sync(); note('離線連線', e?.message); return '這張 QR code 讀不出來，請再掃一次。'; }
-    this.sync(); return '';
+    try { await s.pc.setRemoteDescription({ type: 'answer', sdp: makeSdp(g, g.fp, 'active', g.at) }); } catch (e) { s.conn.close(); this.sync(); note('離線連線', e?.message); return { bad: '這張 QR code 讀不出來，請對方重新掃你的 QR code。' }; }
+    const near = g.at.length ? g.at.some(a => s.at.some(b => alike(a.ip, b.ip) >= 3)) : null; note('離線連線', `掃到新玩家，${near === null ? '對方沒有給位址' : near ? '同一個網段' : '不同網段'}，房主有 ${s.at.length} 個位址`);
+    this.sync(); return { conn: s.conn, near };
   }
   disconnect() { this.refresh(); } // net.js 在睡醒或換網路時會叫
   reconnect() {}
@@ -101,7 +102,7 @@ export class LanHost extends Hub {
 export function knock(me, { fp, ip, port }) {
   const pc = RTC(me.cert), c = new Conn(pc, line(pc)); c.fp = fp;
   (async () => {
-    await pc.setRemoteDescription({ type: 'offer', sdp: makeSdp(await creds(fp, me.fp, 'h'), fp, 'actpass', { ip, port }) });
+    await pc.setRemoteDescription({ type: 'offer', sdp: makeSdp(await creds(fp, me.fp, 'h'), fp, 'actpass', [{ ip, port }]) });
     await fixed(pc, await pc.createAnswer(), await creds(fp, me.fp, 'g'));
   })().catch(e => { note('離線連線', e?.message); c.close(); });
   return c;
@@ -113,10 +114,10 @@ export async function introduce(me, host) {
     await pc.setRemoteDescription({ type: 'offer', sdp: makeSdp(host.open, host.fp, 'actpass') });
     await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc);
   } catch (e) { conn.close(); throw e; }
-  const at = candidates(pc.localDescription.sdp).sort((a, b) => lanScore(b.ip) - lanScore(a.ip))[0], near = new RTCIceCandidate({ sdpMid: '0', candidate: `candidate:1 1 udp 2113937151 ${host.ip} ${host.open.port} typ host` });
+  const at = nearest(candidates(pc.localDescription.sdp), host.at), near = host.at.map(a => new RTCIceCandidate({ sdpMid: '0', candidate: candidate(a) }));
   // 房主可能過很久才掃：每 4 秒重新敲一次門；房主掃完也會依 at 主動來敲
-  const again = async () => { if (pc.signalingState === 'closed' || conn.open) return clearInterval(t); try { await pc.addIceCandidate(near); } catch { /* 下次再試 */ } }, t = setInterval(again, 4000); again();
-  return { conn, qr: packGuest({ fp: me.fp, seat: host.open.port, at, ...readCreds(pc.localDescription.sdp) }) };
+  const again = async () => { if (pc.signalingState === 'closed' || conn.open) return clearInterval(t); for (const x of near) try { await pc.addIceCandidate(x); } catch { /* 下次再試 */ } }, t = setInterval(again, 4000); again();
+  return { conn, qr: packGuest({ fp: me.fp, seat: host.at[0].port, at, ...readCreds(pc.localDescription.sdp) }) };
 }
 
 /** 玩家端。ready：進房前已經接好的連線；之後斷線就用 ticket() 的位址重敲。 */

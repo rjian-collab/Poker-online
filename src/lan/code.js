@@ -25,6 +25,12 @@ export function candidates(sdp) { // 只要區網連得到的 IPv4 UDP；.local 
   return out;
 }
 
+/** 兩個位址開頭有幾段相同；3 段相同幾乎就是同一個 Wi-Fi。 */
+export const alike = (a, b) => { const x = nums(a), y = nums(b); let n = 0; while (n < 4 && x[n] === y[n]) n++; return n; };
+/** 自己的位址裡，最可能和對方同一個 Wi-Fi 的排前面，最多 3 個。 */
+export const nearest = (mine, theirs) => { const v = a => Math.max(0, ...theirs.map(b => alike(a.ip, b.ip))) * 10 + lanScore(a.ip); return [...mine].sort((a, b) => v(b) - v(a)).slice(0, 3); };
+export const candidate = a => `candidate:${tag(a.ip)} 1 udp 2113937151 ${a.ip} ${a.port} typ host`;
+
 // ---- 短碼 ----
 // 種類 2 位元＋位址 16～32 位元＋埠號 16 位元＋檢查碼 6～8 位元，每 5 位元一個字：192.168 開頭 8 個字，10 開頭 10 個字
 const CH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', KIND = [{ n: 16, c: 6 }, { n: 24, c: 8 }, { n: 20, c: 7 }, { n: 32, c: 5 }], SIZE = KIND.map(k => (2 + k.n + 16 + k.c) / 5);
@@ -50,21 +56,23 @@ export function readCode(text, hosts, guest) {
 }
 
 // ---- QR code ----
-// 房主：1、位址、指紋、給新玩家的位子（埠號＋帳密）、給記得的人的位子（指紋代號＋埠號）…
-// 玩家（互掃時給房主看的）：2、要坐的位子、自己的位址、指紋、帳密
+// 一台裝置可能有好幾個位址（虛擬網卡、行動數據、熱點），事先分不出哪個通，所以新玩家的位子帶上全部，第一個是主要的。
+// 房主：3、位址＋埠號…、指紋、新玩家位子的帳密、給記得的人的位子（指紋代號＋主要位址上的埠號）…
+// 玩家（互掃時給房主看的）：4、要坐的位子、自己的位址＋埠號…、指紋、帳密
 const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const u16 = n => [n >> 8, n & 255], str = s => [s.length, ...te.encode(s)], ICE = /^[A-Za-z0-9+/]{4,255}$/;
-export const packHost = ({ fp, ip, open, seats }) => b64([1, ...nums(ip), ...fpBytes(fp), ...u16(open.port), ...str(open.u), ...str(open.p), seats.length, ...seats.flatMap(s => [...u16(tag(s.fp)), ...u16(s.port)])]);
-export const packGuest = ({ fp, seat, at, u, p }) => b64([2, ...u16(seat), ...nums(at?.ip ?? '0.0.0.0'), ...u16(at?.port ?? 0), ...fpBytes(fp), ...str(u), ...str(p)]);
+const ats = list => [list.length, ...list.flatMap(a => [...nums(a.ip), ...u16(a.port)])];
+export const packHost = ({ fp, at, open, seats }) => b64([3, ...ats(at), ...fpBytes(fp), ...str(open.u), ...str(open.p), seats.length, ...seats.flatMap(s => [...u16(tag(s.fp)), ...u16(s.port)])]);
+export const packGuest = ({ fp, seat, at, u, p }) => b64([4, ...u16(seat), ...ats(at), ...fpBytes(fp), ...str(u), ...str(p)]);
 /** 讀 QR code 的文字（整個網址或 #L= 後面那段）。不是我們的就回 null。 */
 export function unpack(text) {
   try {
     const m = /(?:^|#L=)([\w-]{60,800})$/.exec(String(text).trim()); if (!m) return null;
     const b = un64(m[1]); let i = 0; const need = n => { if (i + n > b.length) throw 0; const x = b.slice(i, i + n); i += n; return x; }, n16 = () => { const [x, y] = need(2); return x * 256 + y; };
-    const text8 = () => { const s = String.fromCharCode(...need(need(1)[0])); if (!ICE.test(s)) throw 0; return s; }, addr = () => [...need(4)].join('.');
+    const text8 = () => { const s = String.fromCharCode(...need(need(1)[0])); if (!ICE.test(s)) throw 0; return s; }, places = () => Array.from({ length: need(1)[0] }, () => ({ ip: [...need(4)].join('.'), port: n16() })).filter(a => lanScore(a.ip) && a.port);
     const kind = need(1)[0]; let out;
-    if (kind === 1) { const ip = addr(), fp = fpText(need(32)), open = { port: n16(), u: text8(), p: text8() }, seats = Array.from({ length: need(1)[0] }, () => ({ tag: n16(), port: n16() })); if (!lanScore(ip) || !open.port) return null; out = { host: true, ip, fp, open, seats }; }
-    else if (kind === 2) { const seat = n16(), ip = addr(), port = n16(), fp = fpText(need(32)); out = { host: false, seat, at: lanScore(ip) && port ? { ip, port } : null, fp, u: text8(), p: text8() }; }
+    if (kind === 3) { const at = places(), fp = fpText(need(32)), open = { u: text8(), p: text8() }, seats = Array.from({ length: need(1)[0] }, () => ({ tag: n16(), port: n16() })); if (!at.length) return null; out = { host: true, ip: at[0].ip, at, fp, open, seats }; }
+    else if (kind === 4) { const seat = n16(), at = places(), fp = fpText(need(32)); out = { host: false, seat, at, fp, u: text8(), p: text8() }; }
     return out && i === b.length ? out : null;
   } catch { return null; }
 }
@@ -77,5 +85,5 @@ export async function creds(host, guest, who) {
 }
 export const readCreds = sdp => ({ u: /ice-ufrag:(\S+)/.exec(sdp)[1], p: /ice-pwd:(\S+)/.exec(sdp)[1] });
 export const withCreds = (sdp, { u, p }) => sdp.replace(/ice-ufrag:\S+/, `ice-ufrag:${u}`).replace(/ice-pwd:\S+/, `ice-pwd:${p}`);
-export const makeSdp = ({ u, p }, fp, setup, at) => ['v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', `a=ice-ufrag:${u}`, `a=ice-pwd:${p}`,
-  `a=fingerprint:sha-256 ${fp}`, `a=setup:${setup}`, 'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144', ...(at ? [`a=candidate:1 1 udp 2113937151 ${at.ip} ${at.port} typ host`] : []), ''].join('\r\n');
+export const makeSdp = ({ u, p }, fp, setup, at = []) => ['v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', `a=ice-ufrag:${u}`, `a=ice-pwd:${p}`,
+  `a=fingerprint:sha-256 ${fp}`, `a=setup:${setup}`, 'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144', ...at.map(a => `a=${candidate(a)}`), ''].join('\r\n');
