@@ -177,6 +177,19 @@ try {
     await tap(p, 'account'); await tap(p, 'ac-drop-nobi_01'); assert.equal(await T(p, 'ac-code').innerText(), code); await shot(p, '../switch-remove'); await p.getByText('先不要', { exact: true }).tap(); await tap(p, 'ac-logout'); await tap(p, 'ac-out-yes'); await ok(p); assert.deepEqual((await kept(p)).map(a => a.account), ['nobi_01'], '登出的不會留著');
     await tap(p, 'account'); await shot(p, '../switch-guest'); await tap(p, 'ac-to-nobi_01'); await ok(p); assert.equal(await who(p), 'nobi_01'); assert.equal((await kept(p)).length, 0);
   });
+  await step('跨裝置同步：兩台登入同一個帳號，改名與頭像照片互相跟上', async () => {
+    const pw = 'mango-boat-77', a = await phone([390, 844]), b = await phone([1280, 800]); pages = [a, b]; const open = p => p.goto(`${BASE}?${Q}`), photo = p => p.evaluate(async () => (await import('/src/ui/photo.js')).myPhoto()), sync = p => p.evaluate(async () => (await import('/src/profile.js')).refresh());
+    await open(a); await T(a, 'name').fill('舊名字'); await T(a, 'name').blur(); await tap(a, 'account'); await tap(a, 'ac-tab-new'); await T(a, 'ac-user').fill('sync_01'); await T(a, 'ac-pw').fill(pw); await tap(a, 'ac-go'); await until(() => T(a, 'ac-done').isVisible(), '註冊'); await tap(a, 'ac-close');
+    await open(b); await tap(b, 'account'); await T(b, 'ac-user').fill('sync_01'); await T(b, 'ac-pw').fill(pw); await tap(b, 'ac-go'); await until(() => T(b, 'ac-done').isVisible(), '登入'); await tap(b, 'ac-close'); assert.equal(await T(b, 'name').inputValue(), '舊名字');
+    await T(a, 'name').fill('新名字'); await T(a, 'name').blur(); await until(() => Object.values(db().players).some(p => p.name === '新名字'), '改名存到雲端', 15000);
+    await T(b, 'name').focus(); await sync(b); await until(async () => await T(b, 'name').inputValue() === '新名字', '另一台的名字跟著換'); await b.reload(); await sleep(1800); assert.equal(await T(b, 'name').inputValue(), '新名字'); assert.equal((await me(a)).name, '新名字');
+    const file = Buffer.from(await a.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#2a7fa8'; g.fillRect(0, 0, 400, 400); g.fillStyle = '#ffd34d'; g.beginPath(); g.arc(200, 200, 120, 0, 7); g.fill(); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+    await tap(a, 'my-card'); await tap(a, 'tab-look'); await T(a, 'photo-pick-file').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: file }); await until(() => see(a, 'photo-save'), '裁切'); await tap(a, 'photo-save');
+    await until(async () => /已經存到你的帳號/.test(await T(a, 'photo-note').innerText()), '照片存到雲端', 20000); await sleep(400); await shot(a, 'sync-a'); const pic = await photo(a); assert.ok(pic);
+    await sync(b); await until(async () => await photo(b) === pic, '另一台拿到照片'); await tap(b, 'my-card'); await until(() => b.locator('.pf').isVisible(), '名片'); await sleep(900); await shot(b, 'sync-b'); await b.reload(); await sleep(1800); assert.equal(await photo(b), pic);
+    await tap(a, 'photo-remove'); await until(() => Object.values(db().players).every(p => !p.pic), '雲端也移除', 20000); await sync(b); await until(async () => await photo(b) === null, '另一台跟著移除');
+    await a.evaluate(async x => (await import('/src/ui/photo.js')).wearPhoto(x), pic); await until(() => see(a, 'photo-cloud'), '舊照片要按了才上傳'); await sleep(9000); assert.ok(Object.values(db().players).every(p => !p.pic), '沒按不上傳'); await shot(a, 'sync-old'); await tap(a, 'photo-cloud'); await until(() => Object.values(db().players).some(p => p.pic), '按了才存');
+  });
   await step('首頁：名片、按鈕與版面', async () => {
     for (const [k, size] of [['390', [390, 844]], ['360', [360, 640]], ['1280', [1280, 800]]]) {
       const p = await phone(size); await p.goto(`${BASE}?${Q}`); await until(() => T(p, 'my-card').isVisible(), '名片'); await sleep(900); await shot(p, `home-${k}`); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '沒有水平捲動');
