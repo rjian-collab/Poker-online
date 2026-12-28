@@ -65,9 +65,9 @@ test('電腦：有一條龍就出（各難度、跟牌時也是），桌上是�
   }
 });
 // 完整的強度數據用 node test/arena.mjs 400 量；這裡只確認順序沒有顛倒
-// 吹牛經典玩法 4 人時，困難和普通實力相當（600 局約 46–50%），所以那一格改比簡單
+// 大老二經典 4 人的困難對普通在 bigtwo-net.test.js；吹牛經典玩法 4 人時，困難和普通實力相當（600 局約 46–50%），所以那一格改比簡單
 test('強度：普通贏簡單，困難贏普通', () => {
-  for (const [a, b, g, n, games, effort] of [['normal', 'easy', 'bigtwo', 2, 200], ['normal', 'easy', 'bigtwo', 4, 200], ['normal', 'easy', 'bluff', 2, 120], ['normal', 'easy', 'bluff', 4, 90], ['hard', 'normal', 'bigtwo', 2, 40, 12], ['hard', 'normal', 'bigtwo', 4, 120, 12], ['hard', 'normal', 'bluff', 2, 600], ['hard', 'easy', 'bluff', 4, 20, 4]]) {
+  for (const [a, b, g, n, games, effort] of [['normal', 'easy', 'bigtwo', 2, 200], ['normal', 'easy', 'bigtwo', 4, 200, 12], ['normal', 'easy', 'bluff', 2, 120], ['normal', 'easy', 'bluff', 4, 90], ['hard', 'normal', 'bigtwo', 2, 40, 12], ['hard', 'normal', 'bluff', 2, 600], ['hard', 'easy', 'bluff', 4, 20, 4]]) {
     const r = duel(g, a, b, n, games, 11, { effort }); assert.ok(r.rate > 52, JSON.stringify(r));
   }
 });
@@ -149,4 +149,11 @@ test('讀人筆記：只在房主記憶體、跨局保留；斷線過的那一�
   while (room.member(room.d.seats[room.d.state.turn]).bot) { playTurn(); close(); }
   const pid = room.d.seats[room.d.state.turn], n = room.reads.who[pid]?.times.length ?? 0; room.disconnect(pid, now); room.join(room.member(pid).token, '甲', now); playTurn();
   assert.equal(room.reads.who[pid].times.length, n);
+});
+
+test('大老二鬼牌：四條或三條只剩鬼牌能配時，一次出完；兩張鬼牌可以當一對 A', () => {
+  const { rules } = bigtwo.modes.find((m) => m.id === 'joker');
+  const view = (hand, t) => { const s = bigtwo.create({ playerCount: 4, rules, rng: seeded(1) }); Object.assign(s, { hands: s.hands.map((h, i) => (i ? h.slice(0, 6) : hand)), turn: 0, mustInclude: null, pending: [], table: t ? { player: 1, cards: t, combo: {} } : null }); return bigtwo.view(s, 0); };
+  for (const l of ['normal', 'hard']) for (const [hand, t] of [[['7C', '7D', '7H', '7S', 'X1'], null], [['7C', '7D', '7H', 'X1', 'X2'], null], [['X1', 'X2'], null], [['X1', 'X2'], ['KC', 'KS']], [['7C', '7D', '7H', '7S', 'X2'], ['KC', 'KS']]])
+    assert.equal(decide(view(hand, t), l, seeded(3), 20).cards?.length, hand.length, `${l} ${hand} 壓 ${t}`);
 });
