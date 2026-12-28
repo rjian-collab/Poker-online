@@ -70,7 +70,8 @@ export function unmountTable() {
 }
 function size() {
   const { arena, spot, layer } = S.el, H = spot.clientHeight;
-  S.tw = arena.clientWidth >= 700 ? (H < 130 ? 58 : H < 230 ? 74 : 92) : H < 100 ? 48 : H < 150 ? 56 : 64; layer.style.setProperty('--w', `${S.tw}px`);
+  S.tw = arena.clientWidth >= 700 ? (H < 82 ? Math.max(40, Math.floor(H / 1.4)) : H < 130 ? 58 : H < 230 ? 74 : 92) : H < 100 ? 48 : H < 150 ? 56 : 64; layer.style.setProperty('--w', `${S.tw}px`);
+  spot.style.setProperty('--rw', `${Math.max(36, Math.min(76, innerWidth * .19, (H - 40) / 1.4))}px`); // 待領的補牌連同底下的字不超出中央
 }
 const center = el => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height }; };
 const pick = ({ x, y }) => ({ x, y });

@@ -5,6 +5,7 @@ import { avatar } from './avatars.js';
 import { levelText } from './practice.js';
 import { roomBar, statusBar } from './lobby.js';
 import { openSeat } from '../career.js';
+import { SPREAD, wideFit } from './seat-fit.js';
 /* 全程同一張牌桌。等候室、投票、牌局、結算都用這個場景，節點不會重建。
    getScene(app) → {
      root    整個畫面（data-phase = lobby|voting|playing|over）
@@ -26,26 +27,36 @@ export function slot(el, key, build) { // 內容沒變就不重建，按到一�
   el.replaceChildren(...[build()].flat(Infinity).filter(Boolean));
   if (id) [...el.querySelectorAll('[data-testid]')].find(x => x.dataset.testid === id)?.focus({ preventScroll: true });
 }
-// 每種人數的 [左, 上, 右]；牌局中圍著桌子坐，窄螢幕的等候室與投票改坐上緣，把桌面讓出來
-const SPREAD = [[0, 0, 0], [0, 1, 0], [1, 0, 1], [1, 1, 1], [1, 2, 1], [1, 3, 1], [2, 2, 2], [2, 3, 2], [2, 4, 2], [3, 3, 3], [3, 4, 3], [3, 5, 3]];
+/** 輪到自己時下方按鈕變多，桌面會變矮。同一個視窗大小取最矮的那次來選排法，座位才不會每一輪換位子。 */
+function steady(H, key) {
+  const s = S; if (s.fitKey !== key) { s.fitKey = key; s.low = Infinity; }
+  clearTimeout(s.lowTimer); s.lowTimer = setTimeout(() => { if (S === s && s.fitKey === key) s.low = Math.min(s.low, s.arena.clientHeight); }, 300); // 等版面停下來才記
+  return Math.min(s.low, H);
+}
 function place() {
   const W = S.arena.clientWidth, H = S.arena.clientHeight, wide = W >= 700, k = S.order.length - 1, playing = ['playing', 'over'].includes(S.root.dataset.phase), pos = [];
   if (!W || k < 0) return;
-  const many = k > 5, sw = wide ? (k > 7 ? 96 : 116) : many ? 66 : 78, sh = wide ? (k > 7 ? 92 : 112) : many ? 62 : 74, gap = wide ? 16 : 9, m = wide ? Math.max(38, W / 2 - 590) : 5, y0 = wide ? 8 : 3;
-  let px, pt;
+  const many = k > 5, fit = wide ? wideFit(k, W, steady(H, `${W},${innerHeight},${k},${playing}`), playing) : null, kind = fit?.kind, sw = fit?.sw ?? (many ? 66 : 78), sh = fit?.sh ?? (many ? 62 : 74), gap = wide ? 16 : 9, m = wide ? Math.max(38, W / 2 - 590) : 5, y0 = wide ? 8 : 3;
+  let px, pt, mine = [wide ? m + 20 + (k > 5 ? sw + 26 : 0) : 6, H - sh - (wide ? 4 : 2)]; // 自己：左下角
   if (!wide && !playing) {
     const per = Math.min(5, Math.floor((W - 10) / sw)), rows = Math.ceil(k / per) || 0;
     for (let i = 0; i < k; i++) { const r = Math.floor(i / per), n = Math.min(per, k - r * per), d = i % per - (n - 1) / 2; pos.push([W / 2 + d * Math.min((W - 10 - sw) / Math.max(1, n - 1), sw * 1.25) - sw / 2, y0 + r * (sh + gap) + (rows === 1 ? d * d * 4 : 0)]); }
     px = 12; pt = y0 + rows * (sh + gap) + (rows === 1 && k > 2 ? 8 : 0);
+  } else if (kind === 'flank') { // 外側低、內側高，順著桌緣的弧線
+    const left = Math.ceil((k + 1) / 2), right = k + 1 - left, x0 = m + 14, step = Math.min(sw + 12, (W / 2 - x0 - 60) / left);
+    const y = (i, n) => Math.max(0, H - sh - 4 - Math.min(56, Math.max(0, H - sh - 12)) * (n > 1 ? i / (n - 1) : 0));
+    for (let i = 1; i < left; i++) pos.push([x0 + i * step, y(i, left)]);
+    for (let i = right - 1; i >= 0; i--) pos.push([W - x0 - sw - i * step, y(i, right)]);
+    mine = [x0, y(0, left)]; px = x0 + left * step + 4; pt = 4;
   } else {
     const [l, t, r] = SPREAD[k] || [Math.floor(k / 3), k - 2 * Math.floor(k / 3), Math.floor(k / 3)], top = t ? y0 + sh + (many ? 6 : wide ? 0 : 4) : y0 + (wide ? 44 : 12);
-    const one = l === 1 && t ? Math.min(H * .32, top + H * .12) : top, span = Math.min(W - 2 * m, wide ? 720 : W - 8), step = l > 1 ? Math.min(sh + gap + 8, (H - top - sh) / (l - 1)) : 0;
+    const side = l === 1 && t ? Math.min(H * .32, top + H * .12) : top, one = wide ? Math.max(y0, Math.min(side, H - 2 * sh - 10)) : side, span = Math.min(W - 2 * m, wide ? 720 : W - 8), step = l > 1 ? Math.min(sh + gap + 8, (H - top - sh) / (l - 1)) : 0;
     for (let i = l - 1; i >= 0; i--) pos.push([m + (wide ? 14 : 0), l === 1 ? one : top + i * step]);
     for (let i = 0; i < t; i++) pos.push([W / 2 + (i - (t - 1) / 2) * (t > 1 ? Math.min((span - sw) / (t - 1), sw * 1.75) : 0) - sw / 2, y0]);
     for (let i = 0; i < r; i++) pos.push([W - m - sw - (wide ? 14 : 0), l === 1 ? one : top + i * step]);
     px = l ? m + sw + (wide ? 34 : 4) : wide ? 60 : 12; pt = t ? y0 + sh + 6 : y0 + 8;
   }
-  pos.unshift([wide ? m + 20 + (k > 5 ? sw + 26 : 0) : 6, H - sh - (wide ? 4 : 2)]); // 自己：左下角
+  pos.unshift(mine); S.root.classList.toggle('snug', wide && sh < 92); S.root.classList.toggle('flank', kind === 'flank'); // 座位縮小時，名牌與牌背也用小的
   for (const [n, v] of [['--sw', sw], ['--sh', sh], ['--pt', pt], ['--px', px]]) S.root.style.setProperty(n, `${Math.round(v)}px`);
   S.order.forEach((pid, i) => {
     const st = S.seats.get(pid).li.style, first = !st.transform; if (first) st.transition = 'none'; // 剛入座的直接就位，之後換位子才滑動
@@ -104,5 +115,5 @@ export function getScene(app) {
 }
 export function destroyScene() {
   if (!S) return; const s = S;
-  offTable(); S = null; s.ro.disconnect(); s.root.remove();
+  offTable(); S = null; clearTimeout(s.lowTimer); s.ro.disconnect(); s.root.remove();
 }

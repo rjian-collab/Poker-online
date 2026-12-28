@@ -1,7 +1,7 @@
 /* 電腦玩家：座位小牌、難度按鈕、單人練習設定 */
 .bot-tag{position:absolute;z-index:2;left:50%;bottom:19px;transform:translateX(-50%);padding:2px 6px 3px;border-radius:6px;font:800 .68rem/1.15 var(--face);white-space:nowrap;color:#fff;background:#2f6b57;box-shadow:0 0 0 1px #0009;pointer-events:none}
 .bot-tag.normal{background:#2d5488}.bot-tag.hard{background:#9c2338}.seat.in-game .bot-tag{left:0;transform:none}
-@media(min-width:700px){.bot-tag{font-size:.8rem;bottom:25px}}
+@media(min-width:700px){:not(.snug)>.arena .bot-tag{font-size:.8rem;bottom:25px}}
 .lb-two>button{padding-inline:8px;white-space:nowrap}
 .levels{display:grid;gap:10px}.levels button{display:grid;gap:3px;justify-items:start;text-align:left;padding:10px 14px;min-height:56px}.levels b{font-size:1.12rem}.levels small{font-size:.88rem;line-height:1.35}
 .members .lv{min-height:44px;padding:4px 10px;font-size:.88rem}
