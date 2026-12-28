@@ -15,10 +15,7 @@ export const normCode = s => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g,
 export const validCode = s => s.length === 6 && [...s].every(c => CHARS.includes(c));
 
 // 測試參數只在本機生效：?peerhost、?peerport、?relay=ws://127.0.0.1:埠、?forcerelay=1（停用直連）
-// 離線版（offline/，用 vite 的 offline 模式建置）：牽線與 STUN 都找發網頁的那台電腦。http 沒有 crypto.subtle，備援線路不能用
-const OFFLINE = import.meta.env?.MODE === 'offline';
 function config() {
-  if (OFFLINE) return { peer: { host: location.hostname, port: Number(location.port) || 80, path: '/peer', secure: false, debug: 0, config: { iceServers: [{ urls: `stun:${location.hostname}:${location.port || 80}` }] } }, urls: null, direct: true };
   const q = new URLSearchParams(location.search), local = ['localhost', '127.0.0.1'].includes(location.hostname);
   const peer = local && q.get('peerhost') ? { host: q.get('peerhost'), port: Number(q.get('peerport')) || 9000, path: '/', secure: false, debug: 0 } : { debug: 0 };
   const relay = local && q.get('relay');
