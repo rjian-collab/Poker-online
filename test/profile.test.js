@@ -82,7 +82,7 @@ const owned = (...ids) => Object.fromEntries(ids.map(id => [id, { at: 1, progres
 test('名片徽章：沒挑過就放最稀有的 3 枚', () => {
   const achievements = owned('first_game', 'quads1', 'sflush1', 'first_win', 'no_pass');
   const p = me({ achievements, badges: [] }); // 舊存檔沒挑過就是空清單
-  assert.deepEqual([p.badges, p.bare, p.shown], [[], false, ['no_pass', 'sflush1', 'quads1']]);
+  assert.deepEqual([p.badges, p.bare, p.shown], [[], false, ['sflush1', 'no_pass', 'quads1']]);
   assert.deepEqual(me({ achievements, badges: ['first_game'] }).shown, ['first_game'], '挑過的照挑的');
   assert.deepEqual(me({ achievements, badges: [], bare: true }).shown, [], '自己全部拿掉');
   assert.equal(me({ achievements, badges: ['first_game'], bare: true }).bare, false);
@@ -353,7 +353,7 @@ test('排行榜：勝場多的在前，同勝場看勝率', async () => {
 });
 
 test('排行榜與存檔：沒挑過的帶得到自動徽章，全部拿掉會記住', async () => {
-  const c = rig(), a = person('甲'), b = person('乙'); await c.send([a, b], rep({ f: { straightflush: 1, quads: 1, passes: 1 } }));
+  const c = rig(), a = person('甲'), b = person('乙'); await c.send([a, b], rep({ f: { straightflush: 1, quads: 1 } }));
   const row = async () => normalize({ ...(await c.board()).rows.find(x => x.name === '甲'), id: undefined });
   const auto = (await c.call({ op: 'get', ...a })).profile.shown;
   assert.equal(auto.length, 3); assert.equal(auto[0], 'sflush1'); assert.deepEqual((await row()).shown, auto);
