@@ -49,13 +49,13 @@ function cards(m, a) {
   return used;
 }
 
-/** 依序是三層的權重、偏移，和中間兩個 LayerNorm 的倍率、偏移。權重每列先放倍率，再放 8 位元整數 */
+/** 依序是三層的權重、偏移，和中間兩個 LayerNorm 的倍率、偏移。權重先放倍率（第一層每欄一個，其他層每列一個），再放 8 位元整數 */
 function network({ WEIGHTS, HIDDEN: H }) {
   const raw = atob(WEIGHTS), v = new DataView(new ArrayBuffer(raw.length)); for (let i = 0; i < raw.length; i++) v.setUint8(i, raw.charCodeAt(i));
   let at = 0; const cut = (n) => Float32Array.from({ length: n }, () => v.getFloat32((at += 4) - 4, true));
   // turn：前兩層換成一欄一欄放，輸入大多是 0，可以整欄跳過
-  const grid = (r, c, turn) => { const k = cut(r), o = new Float32Array(r * c); for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) o[turn ? j * r + i : i * c + j] = v.getInt8(at++) * k[i]; return o; };
-  const w1 = grid(H, IN, true), b1 = cut(H), g1 = cut(H), c1 = cut(H), w2 = grid(H, H, true), b2 = cut(H), g2 = cut(H), c2 = cut(H), w3 = grid(OUT, H), b3 = cut(OUT);
+  const grid = (r, c, turn, byCol) => { const k = cut(byCol ? c : r), o = new Float32Array(r * c); for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) o[turn ? j * r + i : i * c + j] = v.getInt8(at++) * k[byCol ? j : i]; return o; };
+  const w1 = grid(H, IN, true, true), b1 = cut(H), g1 = cut(H), c1 = cut(H), w2 = grid(H, H, true), b2 = cut(H), g2 = cut(H), c2 = cut(H), w3 = grid(OUT, H), b3 = cut(OUT);
   const x = new Float32Array(H), y = new Float32Array(H), n = new Uint8Array(13), gone = new Uint8Array(13), un = new Uint8Array(13);
   const norm = (a, g, c) => { let u = 0, q = 0; for (let i = 0; i < H; i++) u += a[i]; u /= H; for (let i = 0; i < H; i++) q += (a[i] - u) ** 2; const d = 1 / Math.sqrt(q / H + 1e-5); for (let i = 0; i < H; i++) { const z = (a[i] - u) * d * g[i] + c[i]; a[i] = z > 0 ? z : 0; } };
   const add = (j, v = 1) => { for (let i = 0, o = j * H; i < H; i++) x[i] += v * w1[o + i]; };
