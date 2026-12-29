@@ -190,6 +190,28 @@ try {
     await tap(a, 'photo-remove'); await until(() => !Object.values(db().players).find(p => p.u === 'sync_01').pic, '雲端也移除', 20000); await sync(b); await until(async () => await photo(b) === null, '另一台跟著移除');
     await a.evaluate(async x => (await import('/src/ui/photo.js')).wearPhoto(x), pic); await until(() => see(a, 'photo-cloud'), '舊照片要按了才上傳'); await sleep(9000); assert.ok(!Object.values(db().players).find(p => p.u === 'sync_01').pic, '沒按不上傳'); await shot(a, 'sync-old'); await tap(a, 'photo-cloud'); await until(() => Object.values(db().players).find(p => p.u === 'sync_01').pic, '按了才存');
   });
+  await step('拖曳圖片換頭像：放對、不是圖片、沒放準、網址、別人的名片、傾斜照舊', async () => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }); open.push(c); const p = await phone([1280, 800], c); pages = [p]; await p.goto(`${BASE}?${Q}`); await T(p, 'my-card').click(); await sleep(500);
+    const photo = () => p.evaluate(async () => (await import('/src/ui/photo.js')).myPhoto()), text = id => T(p, id).innerText();
+    // 送出拖曳事件；回傳最後一個事件有沒有被攔下（沒攔瀏覽器就會跳頁）
+    const drag = (sel, types, what = 'image') => p.evaluate(async ([sel, types, what]) => {
+      const c = document.createElement('canvas'); c.width = c.height = 300; const g = c.getContext('2d'); g.fillStyle = '#2a7fa8'; g.fillRect(0, 0, 300, 300); const d = new DataTransfer(), png = await new Promise(r => c.toBlob(r));
+      if (what === 'url') d.setData('text/uri-list', 'https://example.com/a.png'); else { d.items.add(new File(['hi'], 'a.txt', { type: 'text/plain' })); if (what === 'image') d.items.add(new File([png], 'a.png', { type: 'image/png' })); }
+      let e; for (const t of types) { e = new DragEvent(t, { bubbles: true, cancelable: true, composed: true, dataTransfer: d }); document.querySelector(sel).dispatchEvent(e); } return e.defaultPrevented;
+    }, [sel, types, what]);
+    const IN = ['dragenter', 'dragover'], ALL = [...IN, 'drop'], CARD = '[data-testid="profile-card"] .c3-in', ROW = '.ph-row p', hot = () => p.locator('.ph-drop').count();
+    assert.match(await text('photo-hint'), /拖到這裡/); assert.ok(await drag(CARD, IN)); assert.equal(await p.locator('.pf-stage.ph-drop').count(), 1); assert.equal(await p.locator('.ph-drop').getAttribute('data-drop'), '放開就換成這張'); await sleep(300); await shot(p, 'drag-over');
+    await drag(ROW, IN); assert.equal(await p.locator('.ph-row.ph-drop').count(), 1); assert.equal(await hot(), 1); await drag(ROW, ['dragleave']); assert.equal(await hot(), 0, '離開視窗就收掉');
+    assert.ok(await drag('.pf-bar', ALL), '沒放準也不跳頁'); assert.equal(await T(p, 'photo-save').count(), 0);
+    assert.ok(await drag(ROW, ALL, 'text')); await until(async () => /這不是照片/.test(await p.locator('.ph-row .ph-err').innerText()), '不是圖片'); await drag(ROW, ALL, 'url'); await until(async () => /先存到電腦/.test(await p.locator('.ph-row .ph-err').innerText()), '網址');
+    await drag(CARD, ALL); await until(() => see(p, 'photo-save'), '名片上放開：裁切'); await drag(CARD, IN); assert.equal(await hot(), 0, '裁切時不收'); await T(p, 'photo-save').click(); await until(photo, '換好了');
+    await p.evaluate(async () => (await import('/src/ui/photo.js')).setPhoto(null)); await drag(ROW, ALL); await until(() => see(p, 'photo-save'), '那一排放開：裁切'); await T(p, 'photo-save').click(); await until(photo, '換好了');
+    const b = await T(p, 'profile-card').boundingBox(); await p.mouse.move(b.x + 20, b.y + 20); await p.mouse.move(b.x + 40, b.y + 40); await until(() => p.locator('[data-testid="profile-card"].live').count(), '名片照樣會傾斜');
+    await p.keyboard.press('Escape'); await sleep(100); assert.equal(await drag('body', IN), false, '關掉就不監聽');
+    await T(p, 'practice').click(); await T(p, 'practice-start').click(); await until(async () => await p.locator('[data-testid="hand-card"]').count() > 0, '開始', 20000);
+    await p.evaluate(async () => { const { openSeat } = await import('/src/career.js'); openSeat(1); }); await until(() => T(p, 'face-card').isVisible(), '自己的頭像視窗'); await drag('.ph-face', IN); assert.equal(await hot(), 1); await drag('.ph-face', ALL); await until(() => see(p, 'photo-save'), '頭像視窗放開：裁切'); await p.getByText('取消', { exact: true }).click(); /* 發牌時 Esc 會先用來跳過動畫 */ const mine = await photo();
+    await p.evaluate(async () => { const { openSeat } = await import('/src/career.js'); openSeat(2); }); await until(() => p.locator('.pf').isVisible(), '別人的名片'); assert.ok(await drag(CARD, IN)); assert.equal(await hot(), 0); assert.ok(await drag(CARD, ALL)); await sleep(400); assert.equal(await T(p, 'photo-save').isVisible(), false); assert.equal(await photo(), mine);
+  });
   await step('首頁：名片、按鈕與版面', async () => {
     for (const [k, size] of [['390', [390, 844]], ['360', [360, 640]], ['1280', [1280, 800]]]) {
       const p = await phone(size); await p.goto(`${BASE}?${Q}`); await until(() => T(p, 'my-card').isVisible(), '名片'); await sleep(900); await shot(p, `home-${k}`); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '沒有水平捲動');

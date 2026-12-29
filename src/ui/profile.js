@@ -6,7 +6,7 @@ import { h, toast } from './dom.js';
 import { art, frame, icon, playerCard, reel, still, titleOf } from './card3.js';
 import { achievementBadge } from './badges.js';
 import { AVATARS, avatar } from './avatars.js';
-import { photoRow, setPhoto } from './photo.js';
+import { dropZone, photoRow, setPhoto } from './photo.js';
 import * as P from '../profile.js';
 import { openAccount } from './account.js';
 import { ACHIEVEMENTS, FRAMES, RARITY, TITLES, achievement, needText } from '../achievements.js';
@@ -101,6 +101,7 @@ export function openProfile(app, profile, { editable = profile?.id === P.getProf
     for (const s of body.querySelectorAll('.swatch')) for (const k of ['--img', '--bg']) s.style.setProperty(k, card?.style.getPropertyValue(k) ?? '');
     if (focus) d.querySelector(`[data-testid="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
+  dropZone(d, () => (editable ? [stage, body.querySelector('.ph-row')] : []), t => { const err = body.querySelector('.ph-err'); if (err) err.textContent = t; else if (t) say(t); });
   addEventListener('resize', size); const flip = () => draw(); wide.addEventListener?.('change', flip);
   if (editable) { const stop = P.onChange(n => { if (JSON.stringify(n) !== JSON.stringify(p)) { p = n; paint(); if (!d.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') draw(); } }); off = () => { stop(); wide.removeEventListener?.('change', flip); }; }
   draw(); paint('enter'); if (editable) P.wake(); return d;
