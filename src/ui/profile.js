@@ -6,7 +6,7 @@ import { h, toast } from './dom.js';
 import { art, frame, icon, playerCard, reel, still, titleOf } from './card3.js';
 import { achievementBadge } from './badges.js';
 import { AVATARS, avatar } from './avatars.js';
-import { photoRow, setPhoto } from './photo.js';
+import { dropZone, photoRow, setPhoto } from './photo.js';
 import * as P from '../profile.js';
 import { openAccount } from './account.js';
 import { ACHIEVEMENTS, FRAMES, RARITY, TITLES, achievement, needText } from '../achievements.js';
@@ -80,14 +80,14 @@ export function openProfile(app, profile, { editable = profile?.id === P.getProf
       const input = h('input', { tid: 'recover-input', 'aria-label': '救援碼', placeholder: 'XXXX-XXXX-XXXX-XXXX', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: '24' }), msg = h('p', { class: 'pf-msg', role: 'status' });
       const back = h('button', { class: 'primary', type: 'submit', tid: 'recover' }, '找回');
       return h('div', { class: 'pf-scroll pf-set' },
-        h('section', {}, h('h3', {}, '帳號'), h('p', { tid: 'account-state' }, P.account() ? `已登入 ${P.account()}。換手機時用同一組帳號密碼登入，戰績就會跟過去。` : '不一定要註冊。有帳號的話，換手機登入就能接著玩。'), h('button', { tid: 'account-open', onclick: () => openAccount() }, P.account() ? '切換帳號、改密碼或登出' : '登入／註冊')),
+        h('section', {}, h('h3', {}, '帳號'), h('p', { tid: 'account-state' }, P.account() ? `已登入 ${P.account()}。換手機時用同一組帳號密碼登入，名字、頭像和戰績就會跟過去。` : '不一定要註冊。有帳號的話，換手機登入就能接著玩。'), h('button', { tid: 'account-open', onclick: () => openAccount() }, P.account() ? '切換帳號、改密碼或登出' : '登入／註冊')),
         code ? h('section', {}, h('h3', {}, '救援碼'), h('p', {}, '換手機或清掉瀏覽器資料後，輸入這組碼就能找回名片和戰績。不要給別人看。'), show, h('div', { class: 'row' },
           btn('顯示', { tid: 'code-show', onclick: e => { seen = !seen; show.textContent = seen ? code : '●●●●-●●●●-●●●●-●●●●'; e.currentTarget.lastChild.textContent = seen ? '藏起來' : '顯示'; if (seen) P.markCodeSaved(); } }),
           btn('複製', { tid: 'code-copy', onclick: async () => { try { await navigator.clipboard.writeText(code); P.markCodeSaved(); say('已複製救援碼'); } catch { show.textContent = code; seen = true; say('請長按救援碼來複製'); } } }, 'copy'))) : h('section', {}, h('h3', {}, '救援碼'), h('p', {}, '這台裝置是用帳號登入的，看不到救援碼。沒抄過的話，請把密碼記好。')),
         h('section', {}, h('h3', {}, '找回以前的名片'), h('p', {}, '輸入舊的救援碼。這台裝置現在的名片會被換掉。'), h('form', { class: 'row', onsubmit: async e => { e.preventDefault(); if (input.value.replace(/[^a-z0-9]/gi, '').length !== 16) { msg.textContent = '救援碼是 16 個英文和數字'; return; } back.disabled = true; msg.textContent = '找名片中…'; const r = await P.recover(input.value).catch(() => ({ ok: false, error: '現在連不上，等一下再試' })); back.disabled = false; if (!r.ok) { msg.textContent = /連不上/.test(r.error) ? '現在連不上，等一下再試' : r.error; return; } p = r.profile; tab = 'card'; paint('enter'); draw(true); say('找回名片了'); } }, input, back), msg),
         h('section', {}, h('div', { class: 'pf-sw' }, h('div', {}, h('h3', {}, '不上排行榜'), h('p', {}, '戰績照樣會記，只是別人在排行榜看不到你。')), h('button', { class: `sw${p.hide ? ' on' : ''}`, role: 'switch', tid: 'hide-me', 'aria-checked': String(!!p.hide), 'aria-label': '不上排行榜', onclick: () => { p = P.updateCard({ hide: !p.hide }); draw(); } }, h('i', {})))),
         h('p', { class: 'pf-sync' }, st.pending ? `有 ${st.pending} 局戰績還沒上傳，連上網會自動補送。` : st.saved ? '戰績已經存到雲端。' : '打完第一局後，戰績會存到雲端。'),
-        h('section', { class: 'danger-zone' }, h('h3', {}, '刪除我的資料'), asking ? [h('p', {}, `${P.account() ? '帳號、' : ''}名片、戰績、成就都會刪掉，救援碼也會失效，沒辦法復原。雲端的每日備份會在之後幾次更新時陸續覆蓋掉。`), h('div', { class: 'row' }, h('button', { tid: 'delete-no', onclick: () => { asking = false; draw(); } }, '不刪了'), h('button', { class: 'danger', tid: 'delete-yes', onclick: async e => { e.currentTarget.disabled = true; const r = await P.deleteMe().catch(() => ({ ok: false, error: '現在連不上，等一下再試' })); asking = false; if (!r.ok) { draw(); return say(r.error); } setPhoto(null); p = P.getProfile(); tab = 'card'; paint('enter'); draw(true); say('資料都刪掉了'); } }, '全部刪除'))] : [h('p', {}, '把雲端和這台裝置上的名片、戰績、成就全部刪掉。'), h('button', { tid: 'delete-me', onclick: () => { asking = true; draw(); } }, '刪除我的資料')]));
+        h('section', { class: 'danger-zone' }, h('h3', {}, '刪除我的資料'), asking ? [h('p', {}, `${P.account() ? '帳號、頭像照片、' : ''}名片、戰績、成就都會刪掉，救援碼也會失效，沒辦法復原。雲端的每日備份會在之後幾次更新時陸續覆蓋掉。`), h('div', { class: 'row' }, h('button', { tid: 'delete-no', onclick: () => { asking = false; draw(); } }, '不刪了'), h('button', { class: 'danger', tid: 'delete-yes', onclick: async e => { e.currentTarget.disabled = true; const r = await P.deleteMe().catch(() => ({ ok: false, error: '現在連不上，等一下再試' })); asking = false; if (!r.ok) { draw(); return say(r.error); } setPhoto(null); p = P.getProfile(); tab = 'card'; paint('enter'); draw(true); say('資料都刪掉了'); } }, '全部刪除'))] : [h('p', {}, '把雲端和這台裝置上的名片、戰績、成就全部刪掉。'), h('button', { tid: 'delete-me', onclick: () => { asking = true; draw(); } }, '刪除我的資料')]));
     },
   };
   let sayTimer; const note = h('p', { class: 'pf-toast', role: 'status' }); d.append(note);
@@ -101,9 +101,10 @@ export function openProfile(app, profile, { editable = profile?.id === P.getProf
     for (const s of body.querySelectorAll('.swatch')) for (const k of ['--img', '--bg']) s.style.setProperty(k, card?.style.getPropertyValue(k) ?? '');
     if (focus) d.querySelector(`[data-testid="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
+  dropZone(d, () => (editable ? [stage, body.querySelector('.ph-row')] : []), t => { const err = body.querySelector('.ph-err'); if (err) err.textContent = t; else if (t) say(t); });
   addEventListener('resize', size); const flip = () => draw(); wide.addEventListener?.('change', flip);
   if (editable) { const stop = P.onChange(n => { if (JSON.stringify(n) !== JSON.stringify(p)) { p = n; paint(); if (!d.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') draw(); } }); off = () => { stop(); wide.removeEventListener?.('change', flip); }; }
-  draw(); paint('enter'); return d;
+  draw(); paint('enter'); if (editable) P.wake(); return d;
 }
 
 // ---- 排行榜：依勝場排序，同分看勝率 ----

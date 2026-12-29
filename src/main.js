@@ -10,7 +10,7 @@ import { diagButton, renderLobby, clearLobby } from './ui/lobby.js';
 import { renderVote, clearVote } from './ui/vote.js';
 import { renderTable, unmountTable, showTaunt } from './ui/table.js';
 import { destroyScene } from './ui/scene.js';
-import { setName } from './profile.js';
+import { getProfile, setName } from './profile.js';
 import { show, take, wire } from './career.js';
 import { brain } from './ai/runner.js';
 import { PhotoDesk, dripper } from './photos.js';
@@ -125,6 +125,7 @@ const app = {
       h('div', { class: 'row' }, h('button', { tid: 'leave-yes', onclick: () => { closeDialog(); go(); } }, '離開'), h('button', { tid: 'stay', class: 'primary', onclick: () => closeDialog() }, '留在牌桌')));
   },
   reset(msg) { // 只有三種情況會走到這裡：自己離開、房主移出、房主結束這一桌
+    this.name = getProfile().name || this.name; // 在房間裡時別台裝置可能改了名字
     leaveRoom(); this.session = this.lobby = this.view = null; this.outbox.clear(); this.selected.clear(); this.log = []; this.events = []; this.status = { state: 'ok', text: '' }; this.wanted = ''; this.parked = this.shared = false; this.lan = null; this.cards = [];
     release(); setUrl(''); closeDialog(); this.render(); if (msg) toast(msg);
   },

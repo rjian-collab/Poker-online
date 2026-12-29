@@ -7,7 +7,7 @@ import { openPractice } from './practice.js';
 import { offlineEntry } from './offline.js';
 import './table.css';
 export function renderHome(app) {
-  const name = h('input', { tid: 'name', id: 'name', maxlength: '10', autocomplete: 'nickname', placeholder: '例如：阿明', value: app.name });
+  const name = h('input', { tid: 'name', id: 'name', maxlength: '10', autocomplete: 'nickname', placeholder: '例如：阿明', value: app.name, onchange: () => { if (name.value.trim()) app.takeName(name.value); } }); // 打完就算改名，不用等開房
   const code = h('input', { tid: 'join-code', id: 'code', maxlength: '14', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: '6 碼房號', value: app.wanted });
   const join = h('form', { class: 'join', onsubmit: e => { e.preventDefault(); app.join(name.value, code.value); } },
     h('label', { for: 'code' }, app.wanted ? '朋友邀你進這間房' : '朋友已經開好房了'),

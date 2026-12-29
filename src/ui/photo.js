@@ -1,9 +1,10 @@
-// 自己上傳的頭像：選圖、裁切、存在這台裝置、和同房的人交換。沒上傳就用原本的小人。
+// 自己上傳的頭像：選圖、裁切、存在這台裝置、和同房的人交換。沒上傳就用原本的小人。登入帳號時跟著帳號上雲端，見 ../profile.js。
 // 收到的圖一律先過 checkPhoto，而且只指派給 img.src。傳送規則見 ../photos.js。
 import './photo.css';
 import { closeDialog, dialog, h, toast } from './dom.js';
 import { avatar, facesFrom, repaint } from './avatars.js';
 import { after, cancel } from '../health.js';
+import * as P from '../profile.js';
 import { GOAL, dripper, gather, MAX_BYTES, SIDE, checkPhoto, plainJpeg, split, verOf } from '../photos.js';
 const KEY = 'rj-photo', HIDE = 'rj-photo-hide';
 const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -47,14 +48,20 @@ export function photoMessage(m) {
 /** 房主自己這台：桌上的圖直接從 desk 拿 */
 export function fromDesk(desk) { const list = desk.list(), old = room; room = new Map(Object.keys(list).map(Number).filter(p => p !== me).map(p => [p, desk.all.get(p)])); for (const p of new Set([...old.keys(), ...room.keys()])) if (old.get(p) !== room.get(p)) changed(p); }
 
-export function setPhoto(data) {
+/** 使用者親手換圖或移除：登入時也會存到帳號。 */
+export function setPhoto(data) { const kept = wearPhoto(data); P.photoPicked(); return kept; }
+/** 換帳號、雲端同步來的圖：不再送回雲端，但同房的人要看到。 */
+export function wearPhoto(data) {
   mine = data && checkPhoto(data) ? data : null; const kept = write(KEY, mine); changed(me);
   if (app?.session) upload(); return kept;
 }
+addEventListener('storage', e => { if (e.key !== KEY) return; const x = read(KEY); if (x === mine) return; mine = checkPhoto(x) ? x : null; changed(me); if (app?.session) upload(); }); // 另一個分頁換了圖
 function hide(v, on) { hidden = hidden.filter(x => x !== v); if (on) hidden.push(v); hidden = hidden.slice(-60); write(HIDE, JSON.stringify(hidden)); for (const p of room.keys()) changed(p); }
 
 // ---- 選圖與裁切 ----
-const MB = 1048576, NOTE = '只有同房的人看得到。圖存在這台裝置，不會上傳雲端，排行榜上還是小人。';
+const MB = 1048576, SEEN = '只有同房的人看得到，排行榜上還是小人。';
+const NOTES = { guest: '圖只存在這台裝置，登入帳號後才能帶到其他裝置。', none: '選好的圖會存到你的帳號，在其他裝置登入也會換上。', local: '這張圖只存在這台裝置。存到雲端後，在其他裝置登入也會換上。', wait: '正在存到你的帳號。沒有網路的話，連上後會自動補存。', saved: '已經存到你的帳號，在其他裝置登入也會換上。' };
+const noteText = (k = P.photoState()) => NOTES[k] + SEEN;
 class Oops extends Error {}
 async function open(file) {
   const heic = /hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
@@ -101,26 +108,49 @@ function crop(src, done) {
     ok.disabled = true; err.textContent = '';
     try { const s = span(), kept = setPhoto(await encode(src, [cx - s / 2, cy - s / 2, s])); closeDialog(); done?.(); if (!kept) toast('這個瀏覽器不給存圖，關掉網頁後要再選一次'); } catch (e) { ok.disabled = false; err.textContent = e instanceof Oops ? e.message : '這張圖處理不了，換一張試試。'; }
   } }, '用這張');
-  dialog('調整頭像', h('div', { class: 'ph' }, box, h('label', { class: 'ph-zoom' }, '放大', zoom), h('p', {}, '圓圈裡是座位上的頭像，整個方形是名片上的圖。'), h('p', { class: 'note' }, NOTE), err, h('div', { class: 'row' }, h('button', { onclick: () => closeDialog() }, '取消'), ok))); paint();
+  dialog('調整頭像', h('div', { class: 'ph' }, box, h('label', { class: 'ph-zoom' }, '放大', zoom), h('p', {}, '圓圈裡是座位上的頭像，整個方形是名片上的圖。'), h('p', { class: 'note' }, noteText(P.account() ? 'none' : 'guest')), err, h('div', { class: 'row' }, h('button', { onclick: () => closeDialog() }, '取消'), ok))); paint();
+}
+/** 打開圖並進裁切。回傳錯誤訊息，沒事就是空字串。ok：打開之後還要不要繼續 */
+async function take(f, done, ok) { try { const c = await open(f); if (!ok || ok()) crop(c, done); return ''; } catch (e) { return e instanceof Oops ? e.message : '這張圖打不開，換一張試試。'; } }
+const HINT = () => matchMedia('(pointer:fine)').matches && h('p', { class: 'ph-hint', tid: 'photo-hint' }, '也可以把圖片拖到這裡。');
+/** 把圖片檔拖進來換頭像。host 是開著的 dialog，關掉就停；targets() 回傳可以放的元素（別人的名片給空的，只擋瀏覽器跳去開圖）。
+    看 dragover 的位置決定亮哪一塊，不靠 enter／leave，經過子元素才不會閃。 */
+export function dropZone(host, targets, say, done) {
+  let hot = null, own = false, busy = false; const stop = new AbortController(), on = (t, f) => addEventListener(t, f, { capture: true, signal: stop.signal });
+  const light = (el, text) => { if (hot !== el) { hot?.classList.remove('ph-drop'); hot = el; el?.classList.add('ph-drop'); } if (el) el.dataset.drop = text; };
+  // 檔案，或從別的網頁拖來、只有網址的圖。文字、拖自己頁面上的東西都不管
+  const kind = e => { const t = [...e.dataTransfer?.types ?? []]; return own ? '' : t.includes('Files') ? 'file' : t.includes('text/uri-list') && !e.target.closest?.('input') ? 'url' : ''; };
+  const under = e => { const d = document.getElementById('dialog'); return d !== host && d.open ? null : targets().find(x => x?.isConnected && x.contains(e.target)) ?? null; }; // 裁切視窗蓋在上面時不收
+  on('dragstart', () => { own = true; }); on('dragend', () => { own = false; });
+  const over = e => { const k = kind(e); if (!k) return; e.preventDefault(); const el = under(e); e.dataTransfer.dropEffect = el ? 'copy' : 'none'; light(el, k === 'file' ? '放開就換成這張' : '請先把圖片存到電腦'); };
+  on('dragenter', over); on('dragover', over); on('dragleave', e => { if (!e.relatedTarget) light(null); }); // 拖出視窗或取消
+  on('drop', async e => {
+    const k = kind(e), el = under(e); light(null); if (!k) return; e.preventDefault(); if (!el || busy) return; // 沒放準也不能讓瀏覽器跳去開那張圖
+    const all = [...e.dataTransfer.files], f = all.find(x => x.type.startsWith('image/')) ?? all[0]; if (!f) return say('這是網頁上的圖。請先存到電腦，再把檔案拖進來。');
+    busy = true; say(await take(f, done, () => host.open)); busy = false;
+  });
+  host.addEventListener('close', () => { light(null); stop.abort(); }, { once: true });
 }
 /** 選圖與拍照的按鈕。手機才有「拍照」；done：換好以後 */
 function pickers(done, err) {
   const one = (tid, text, extra) => {
     const input = h('input', { type: 'file', accept: 'image/*', tid: `${tid}-file`, ...extra }), b = h('button', { tid, onclick: () => input.click() }, text);
-    input.addEventListener('change', async () => { const f = input.files[0]; input.value = ''; if (!f) return; b.disabled = true; err.textContent = ''; try { crop(await open(f), done); } catch (e) { err.textContent = e instanceof Oops ? e.message : '這張圖打不開，換一張試試。'; } b.disabled = false; }); return [input, b];
+    input.addEventListener('change', async () => { const f = input.files[0]; input.value = ''; if (!f) return; b.disabled = true; err.textContent = await take(f, done); b.disabled = false; }); return [input, b];
   };
   return [one('photo-pick', mine ? '換圖' : '上傳圖片', {}), matchMedia('(pointer:coarse)').matches && one('photo-shoot', '拍照', { capture: 'user' })];
 }
 const dropper = done => mine && h('button', { tid: 'photo-remove', onclick: () => { setPhoto(null); done?.(); } }, '移除');
+/** 登入了、圖還只在這台裝置：要按了才上傳 */
+const saver = (err, done) => P.photoState() === 'local' && h('button', { tid: 'photo-cloud', onclick: async e => { const b = e.currentTarget; b.disabled = true; b.textContent = '存檔中…'; err.textContent = ''; const r = await P.savePhoto(); b.disabled = false; b.textContent = '存到雲端'; if (r.ok) done?.(); else err.textContent = r.error; } }, '存到雲端');
 /** 「換造型」頭像區上面的那一排 */
 export function photoRow(id) {
-  const root = h('div', { class: 'ph-row', tid: 'photo-row' }), draw = () => { const err = h('p', { class: 'ph-err', role: 'alert' }), face = avatar(id); if (mine) repaint.on(face, mine); root.replaceChildren(face, h('div', {}, h('div', { class: 'row' }, pickers(null, err), dropper()), err, h('p', {}, NOTE))); };
-  const again = pid => { if (!root.isConnected) listeners.delete(again); else if (pid === me) draw(); }; draw(); listeners.add(again); return root;
+  const root = h('div', { class: 'ph-row', tid: 'photo-row' }), draw = () => { const err = h('p', { class: 'ph-err', role: 'alert' }), face = avatar(id); if (mine) repaint.on(face, mine); root.replaceChildren(face, h('div', {}, h('div', { class: 'row' }, pickers(null, err), dropper(), saver(err)), err, h('p', { tid: 'photo-note' }, noteText(shown = P.photoState())), HINT())); };
+  let shown; const again = pid => { if (!root.isConnected) listeners.delete(again); else if (pid === me) draw(); }, off = P.onChange(() => { if (!root.isConnected) off(); else if (P.photoState() !== shown) draw(); }); draw(); listeners.add(again); return root;
 }
 /** 點座位上的頭像。自己：換頭像的選單；別人有圖：放大看、可以隱藏。都不是就回 false，照舊開名片 */
 export function openFace(a, m, card) {
   const own = m.pid === a.lobby.me, x = room.get(m.pid); if (!own && !x?.data) return false;
   const face = h('span', { class: 'ph-face' }, avatar(m.avatar, m.pid)), look = h('button', { tid: 'face-card', onclick: () => { closeDialog(); card(); } }, '看名片');
-  if (own) { const err = h('p', { class: 'ph-err', role: 'alert' }), again = () => { closeDialog(); toast('頭像換好了'); }; dialog('我的頭像', h('div', { class: 'ph' }, face, h('div', { class: 'row' }, pickers(again, err), dropper(again), look), err, h('p', { class: 'note' }, NOTE))); return true; }
+  if (own) { const err = h('p', { class: 'ph-err', role: 'alert' }), again = () => { closeDialog(); toast('頭像換好了'); }; dialog('我的頭像', h('div', { class: 'ph' }, face, h('div', { class: 'row' }, pickers(again, err), dropper(again), saver(err, () => { closeDialog(); toast('存到雲端了'); }), look), err, HINT(), h('p', { class: 'note' }, noteText()))); const d = document.getElementById('dialog'); dropZone(d, () => [d.querySelector('.ph:has(.ph-face)')], t => { err.textContent = t; }, again); return true; }
   const off = hidden.includes(x.v); dialog(m.name, h('div', { class: 'ph' }, face, h('div', { class: 'row' }, h('button', { tid: 'photo-hide', onclick: () => { hide(x.v, !off); closeDialog(); } }, off ? '顯示這張圖' : '隱藏這張圖'), look), h('p', { class: 'note' }, off ? '你把這張圖隱藏了，只有你看到的是小人。' : '隱藏後改顯示小人，只影響你自己的畫面。'))); return true;
 }
