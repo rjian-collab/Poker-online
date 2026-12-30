@@ -1,4 +1,4 @@
-// 自學大老二 AI：自己和自己打了幾百萬局練出來的小型神經網路（2 層、每層 256 格）。
+// 自學大老二 AI：自己和自己打了幾百萬局練出來的小型神經網路（2 層、每層 512 格）。
 // 先由網路挑出幾種走法，再隨機補全別人的手牌，把每種走法往後試打到底，選平均損益最好的。
 // 只會 4 人、經典台灣、第一名就結束；其他玩法 learned() 回 undefined，由原本的打法接手。一條龍在 bigtwo.js 先處理掉了。
 // 牌用整數：點數*4+花色（點數 0=3 … 12=2；花色 ♣♦♥♠）。手牌是 13 個點數各 4 個位元。
@@ -118,7 +118,7 @@ const PLAYS_LIKE = { finish: 'first', straight: 'tw', straightAllowed: 'yes', mi
 export const knows = (v) => v.game === 'bigtwo' && v.counts.length === 4 && Array.isArray(v.memory?.by) && Array.isArray(v.memory.shy) && Object.entries(PLAYS_LIKE).every(([k, x]) => v.rules[k] === x);
 
 let net = null, loading = null;
-/** 下載並準備好網路（約 330 KB，用到才載）。載不到就照原本的打法，下次再試 */
+/** 下載並準備好網路（約 790 KB，用到才載）。載不到就照原本的打法，下次再試 */
 export const prepare = () => loading ??= import('./bigtwo-net-weights.js').then((w) => { net = network(w); }).catch(() => { loading = null; });
 export const isReady = () => !!net;
 
