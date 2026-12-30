@@ -1,16 +1,19 @@
 // 自學吹牛 AI：自己和自己打了幾萬局練出來的小型神經網路（2 層、每層 128 格）。
-// 只會 4 人、一副牌、同點跟到底、第一名就結束的經典吹牛；其他玩法回 null，由原本的打法接手。
-// 訓練程式在另一個專案。這裡的 145 個輸入，順序和數值必須和訓練時的 observe() 完全一樣。
-import { SCALES, WEIGHTS } from './bluff-net-weights.js';
+// 只會 4 人或 2 人（各有一份權重）、一副牌、同點跟到底、第一名就結束的經典吹牛；其他玩法回 null，由原本的打法接手。
+// 訓練程式在另一個專案。這裡的輸入（4 人 145 個、2 人 99 個），順序和數值必須和訓練時的 observe() 完全一樣。
+import * as FOUR from './bluff-net-weights.js';
+import * as TWO from './bluff-net-weights-2p.js';
 const RANKS = 'A23456789TJQK', ix = (c) => (c[0] === 'X' ? 13 : RANKS.indexOf(c[0]));
-const IN = 145, H = 128, OUT = 17, CONFIRM = 14, CHALLENGE = 15, CAP = 160;
-const SHAPE = [[H, IN], [H], [H], [H], [H, H], [H], [H], [H], [OUT, H], [OUT]]; // 權重、偏移、LayerNorm 的倍率與偏移，三層依序
+const H = 128, OUT = 17, CONFIRM = 14, CHALLENGE = 15, NETS = { 2: TWO, 4: FOUR };
+const size = (n) => 76 + 23 * (n - 1), cap = (n) => 40 * n;
+const shape = (n) => [[H, size(n)], [H], [H], [H], [H, H], [H], [H], [H], [OUT, H], [OUT]]; // 權重、偏移、LayerNorm 的倍率與偏移，三層依序
 
-let layers = null;
-function load() {
+const layers = {};
+function load(n) {
+  const { SCALES, WEIGHTS } = NETS[n];
   const raw = atob(WEIGHTS), v = new DataView(new ArrayBuffer(raw.length)); for (let i = 0; i < raw.length; i++) v.setUint8(i, raw.charCodeAt(i));
   let at = 0;
-  return SHAPE.map(([a, b = 1], k) => { const x = new Float32Array(a * b); for (let i = 0; i < x.length; i++, at += 2) x[i] = v.getInt16(at, true) * SCALES[k]; return x; });
+  return shape(n).map(([a, b = 1], k) => { const x = new Float32Array(a * b); for (let i = 0; i < x.length; i++, at += 2) x[i] = v.getInt16(at, true) * SCALES[k]; return x; });
 }
 function linear(x, w, b) {
   const n = b.length, m = x.length, y = new Float32Array(n);
@@ -21,9 +24,10 @@ function normRelu(x, g, b) {
   let mean = 0, q = 0; for (const a of x) mean += a; mean /= x.length; for (const a of x) q += (a - mean) ** 2;
   const d = Math.sqrt(q / x.length + 1e-5); return x.map((a, i) => Math.max(0, (a - mean) / d * g[i] + b[i]));
 }
-/** 145 個輸入 → 17 種動作的分數 */
+/** 輸入 → 17 種動作的分數。人數由輸入的長度看出來 */
 export function forward(obs) {
-  const [w1, b1, g1, c1, w2, b2, g2, c2, w3, b3] = layers ??= load();
+  const n = (obs.length - 76) / 23 + 1;
+  const [w1, b1, g1, c1, w2, b2, g2, c2, w3, b3] = layers[n] ??= load(n);
   return linear(normRelu(linear(normRelu(linear(obs, w1, b1), g1, c1), w2, b2), g2, c2), w3, b3);
 }
 /** 照機率抽一個合法動作（吹牛要有時真、有時假，不能每次都選分數最高的） */
@@ -36,10 +40,10 @@ function pick(logits, legal, rnd) {
 
 const counts = (cards) => { const h = Array(14).fill(0); for (const c of cards) h[ix(c)]++; return h; };
 /** 從公開的流水帳重算：誰出過什麼、誰常被抓包、確定誰手上還有哪些牌。closed：最後一手的質疑時間過了沒 */
-export function replay(log, laid, me, closed) {
-  const four = (f) => Array.from({ length: 4 }, f), T = { put: four(() => 0), low: four(() => Array(14).fill(0)), lies: four(() => [0, 0]), doubts: four(() => [0, 0]), stung: four(() => false), burnt: four(() => false), mine: Array(14).fill(0), plays: 0, last: null };
+export function replay(log, laid, me, closed, n = 4) {
+  const four = (f) => Array.from({ length: n }, f), T = { put: four(() => 0), low: four(() => Array(14).fill(0)), lies: four(() => [0, 0]), doubts: four(() => [0, 0]), stung: four(() => false), burnt: four(() => false), mine: Array(14).fill(0), plays: 0, last: null };
   let open = null, shown = null, own = 0;
-  const settle = () => { // 沒人抓就過了：其他三家都算選了相信
+  const settle = () => { // 沒人抓就過了：其他人都算選了相信
     if (!open) return; T.doubts.forEach((d, i) => { if (i !== open.p) d[1]++; }); T.burnt.fill(false); T.stung[open.p] = false; open = null;
   };
   for (const [t, a, b, c] of log) {
@@ -61,12 +65,12 @@ export function replay(log, laid, me, closed) {
   return T;
 }
 
-/** 和訓練時的 observe() 一樣的 145 個數字。phase：0 喊點數、1 選牌、2 抓或相信 */
+/** 和訓練時的 observe() 一樣的數字。phase：0 喊點數、1 選牌、2 抓或相信 */
 export function observe(v, T, { hand, sel, claim, phase }) {
-  const o = new Float32Array(IN), me = v.me, rel = [1, 2, 3].map((k) => (me + k) % 4), gone = [...RANKS].map((r) => v.gone[r] ?? 0), L = T.last;
+  const N = v.counts.length, o = new Float32Array(size(N)), me = v.me, rel = Array.from({ length: N - 1 }, (_, k) => (me + k + 1) % N), gone = [...RANKS].map((r) => v.gone[r] ?? 0), L = T.last;
   for (let r = 0; r < 14; r++) { o[r] = hand[r] / 4; o[14 + r] = sel[r] / 4; o[57 + r] = T.mine[r] / 4; }
   o[28 + phase] = 1; if (claim >= 0) o[31 + claim] = 1; gone.forEach((x, r) => { o[44 + r] = x / 4; });
-  o[71] = T.put.reduce((a, b) => a + b, 0) / 52; o[72] = (L?.n ?? 0) / 4; o[73] = L ? 0 : 1; o[74] = T.plays / CAP;
+  o[71] = T.put.reduce((a, b) => a + b, 0) / 52; o[72] = (L?.n ?? 0) / 4; o[73] = L ? 0 : 1; o[74] = T.plays / cap(N);
   if (L && L.p !== me) { // 一定是假的：張數比真牌最多可能的張數還多
     let left = 4 - gone[L.r] - hand[L.r] - sel[L.r] - T.mine[L.r]; for (const i of rel) if (i !== L.p) left -= T.low[i][L.r];
     o[75] = L.n > Math.max(0, Math.min(3, left)) ? 1 : 0;
@@ -82,20 +86,34 @@ export function observe(v, T, { hand, sel, claim, phase }) {
 
 const PLAYS_LIKE = { sequence: 'same', challenger: 'any', penalty: 'pile', jokers: 'none', maxCards: '4', lastCard: 'challenge', finish: 'first' };
 /** 這個局面是不是它練過的 */
-const knows = (v) => v.counts.length === 4 && v.decks === 1 && Array.isArray(v.memory?.log) && Array.isArray(v.memory.laid) && Object.entries(PLAYS_LIKE).every(([k, x]) => v.rules[k] === x);
+const knows = (v) => !!NETS[v.counts.length] && v.decks === 1 && Array.isArray(v.memory?.log) && Array.isArray(v.memory.laid) && Object.entries(PLAYS_LIKE).every(([k, x]) => v.rules[k] === x);
+
+// 練出來的電腦太老實、又太愛抓三張，所以再調整。HIDE 愈大愈常藏真牌（4 以上會明顯變弱）；THREE 是上一手三張有可能是真的時，原本想抓的有幾成真的去抓
+const HIDE = 2.5, THREE = 0.5;
+// 輪到我出牌時，抓錯和騙人被抓一樣要收整疊，不如放過、跟著混一張，把牌堆推給別人。數字是原本想抓、改成放過的機率
+const EASE = { 2: 0.7, 4: 0.9 };
+/** 對方還有 5 張以上，而且下一個就是我：放過也不吃虧。對方快出完就要認真抓 */
+const calm = (v, T) => v.counts[T.last.p] > 4 && (T.last.p + 1) % v.counts.length === v.me;
+/** 上一手三張是不是真的有可能：從我看得到的牌算，外面還有三張以上。4 人時要我完全沒有那個點數才算 */
+const threeOk = (T, hand, N, left) => T.last.n === 3 && left > 0 && hand[T.last.r] + T.mine[T.last.r] <= (N === 2 ? 1 : 0);
 
 /** 回傳動作；不是它練過的玩法、或拖太久了，回 null */
 export function learned(v, rnd) {
   if (!knows(v)) return null;
-  const T = replay(v.memory.log, v.memory.laid, v.me, !v.window); if (T.plays >= CAP) return null;
+  const N = v.counts.length, T = replay(v.memory.log, v.memory.laid, v.me, !v.window, N); if (T.plays >= cap(N)) return null;
   const hand = counts(v.hand), sel = Array(14).fill(0), see = (phase, claim) => forward(observe(v, T, { hand, sel, claim, phase }));
-  if (v.window) return { type: pick(see(2, ix(v.window.claim)), [CHALLENGE, CHALLENGE + 1], rnd) === CHALLENGE ? 'challenge' : 'trust' };
+  if (v.window) {
+    const a = pick(see(2, ix(v.window.claim)), [CHALLENGE, CHALLENGE + 1], rnd);
+    return { type: a === CHALLENGE && !(threeOk(T, hand, N, v.counts[T.last.p]) && rnd() > THREE) && !(calm(v, T) && rnd() < EASE[N]) ? 'challenge' : 'trust' };
+  }
   const ok = v.allowedClaims.map(ix), claim = T.last ? T.last.r : pick(see(0, -1), ok, rnd); if (!ok.includes(claim)) return null;
   // 一張一張挑。先挑和喊的點數相同的，再照 A 到 K，同一組牌只有一種挑法
   const order = (r) => (r === claim ? 0 : r + 1); let key = 0, n = 0;
+  const shy = N === 4 && v.hand.length > 1; // 4 人：手上有真牌也常換成假牌出，不只沒牌才騙
   while (n < 4 && n < v.hand.length) {
     const legal = []; for (let r = 0; r < 13; r++) if (hand[r] && order(r) >= key) legal.push(r); if (n) legal.push(CONFIRM);
-    const a = legal.length > 1 ? pick(see(1, claim), legal, rnd) : legal[0]; if (a === CONFIRM) break;
+    const l = legal.length > 1 && see(1, claim); if (l && shy && !n && hand[claim]) l[claim] -= HIDE;
+    const a = l ? pick(l, legal, rnd) : legal[0]; if (a === CONFIRM) break;
     hand[a]--; sel[a]++; n++; key = order(a);
   }
   const left = [...sel], cards = v.hand.filter((c) => left[ix(c)]-- > 0);
