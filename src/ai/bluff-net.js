@@ -90,6 +90,10 @@ const knows = (v) => !!NETS[v.counts.length] && v.decks === 1 && Array.isArray(v
 
 // 練出來的電腦太老實、又太愛抓三張，所以再調整。HIDE 愈大愈常藏真牌（4 以上會明顯變弱）；THREE 是上一手三張有可能是真的時，原本想抓的有幾成真的去抓
 const HIDE = 2.5, THREE = 0.5;
+// 輪到我出牌時，抓錯和騙人被抓一樣要收整疊，不如放過、跟著混一張，把牌堆推給別人。數字是原本想抓、改成放過的機率
+const EASE = { 2: 0.7, 4: 0.9 };
+/** 對方還有 5 張以上，而且下一個就是我：放過也不吃虧。對方快出完就要認真抓 */
+const calm = (v, T) => v.counts[T.last.p] > 4 && (T.last.p + 1) % v.counts.length === v.me;
 /** 上一手三張是不是真的有可能：從我看得到的牌算，外面還有三張以上。4 人時要我完全沒有那個點數才算 */
 const threeOk = (T, hand, N, left) => T.last.n === 3 && left > 0 && hand[T.last.r] + T.mine[T.last.r] <= (N === 2 ? 1 : 0);
 
@@ -100,7 +104,7 @@ export function learned(v, rnd) {
   const hand = counts(v.hand), sel = Array(14).fill(0), see = (phase, claim) => forward(observe(v, T, { hand, sel, claim, phase }));
   if (v.window) {
     const a = pick(see(2, ix(v.window.claim)), [CHALLENGE, CHALLENGE + 1], rnd);
-    return { type: a === CHALLENGE && !(threeOk(T, hand, N, v.counts[T.last.p]) && rnd() > THREE) ? 'challenge' : 'trust' };
+    return { type: a === CHALLENGE && !(threeOk(T, hand, N, v.counts[T.last.p]) && rnd() > THREE) && !(calm(v, T) && rnd() < EASE[N]) ? 'challenge' : 'trust' };
   }
   const ok = v.allowedClaims.map(ix), claim = T.last ? T.last.r : pick(see(0, -1), ok, rnd); if (!ok.includes(claim)) return null;
   // 一張一張挑。先挑和喊的點數相同的，再照 A 到 K，同一組牌只有一種挑法

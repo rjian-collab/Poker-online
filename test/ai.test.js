@@ -178,3 +178,10 @@ test('吹牛：手上有真牌也會主動騙，不是沒牌才騙；別人開�
   const v = { ...bluff.view(s, 1), hand: mine, counts: [10, 12], gone: {}, pile: 3, turn: 1, notices: [], lastPlay: last, window: { ...last, until: 9, trusted: [] }, canChallenge: true, allowedClaims: [r], memory: { turns: 1, claim: r, claims: [{ p: 0, r, n: 3 }], stats: [[0, 0], [0, 0]], mine: [], out: [], held: {}, log: [['p', 0, r, 3]], laid: [] } };
   let n = 0; for (let k = 0; k < 200; k++) if (decide(v, 'hard', seeded(k + 1)).type === 'challenge') n++; assert.ok(n < 150, `開三張被抓 ${n}/200`);
 });
+test('吹牛困難：對方牌還多時不會抓太勤，快出完才認真抓', () => {
+  const rules = bluff.modes.find((m) => m.id === 'classic').rules;
+  for (const [n, most] of [[2, 0.4], [4, 0.52]]) {
+    let plays = 0, calls = 0; for (let g = 0; g < 15; g++) match('bluff', Array(n).fill('hard'), seeded(g + 1), { rules, see: (v, a) => { if (!v.window) plays++; else if (a.type === 'challenge') calls++; } });
+    assert.ok(calls / plays < most, `${n} 人 每手被抓 ${calls}/${plays}`);
+  }
+});
