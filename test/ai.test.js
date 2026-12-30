@@ -167,3 +167,14 @@ test('吹牛兩人：剩一張 K、三張 10 時，先混出再一次出完，�
     assert.equal(caught(see(2, 0, 5, [{ p: 0, r: 'T', n: 2 }, { p: 1, r: 'T', n: 1 }, { p: 0, r: 'T', n: 2 }]), level), 1, `${level} 最後一手`); // 放過就輸了，一定要抓
   }
 });
+test('吹牛：手上有真牌也會主動騙，不是沒牌才騙；別人開三張也不會每次都抓', () => {
+  const rules = bluff.modes.find((m) => m.id === 'classic').rules;
+  for (const [n, level] of [[4, 'normal'], [4, 'hard'], [2, 'normal'], [2, 'hard']]) {
+    let lied = 0, had = 0; const see = (v, a) => { if (v.window || v.hand.length < 5 || v.lastPlay) return; if (v.hand.some((c) => c[0] === a.claim)) { had++; if (!a.cards.some((c) => c[0] === a.claim)) lied++; } };
+    for (let g = 0; g < 12; g++) match('bluff', Array(n).fill(level), seeded(g + 1), { rules, see });
+    assert.ok(lied / had > 0.1 && lied / had < 0.85, `${n} 人 ${level} 領出時藏真牌 ${lied}/${had}`);
+  }
+  const s = bluff.create({ playerCount: 2, rules, rng: seeded(3) }), r = '5', mine = ['AC', 'AD', '2C', '2D', '3C', '3D', '4C', '4D', '6C', '7C', '8C', '9C'], last = { player: 0, count: 3, claim: r };
+  const v = { ...bluff.view(s, 1), hand: mine, counts: [10, 12], gone: {}, pile: 3, turn: 1, notices: [], lastPlay: last, window: { ...last, until: 9, trusted: [] }, canChallenge: true, allowedClaims: [r], memory: { turns: 1, claim: r, claims: [{ p: 0, r, n: 3 }], stats: [[0, 0], [0, 0]], mine: [], out: [], held: {}, log: [['p', 0, r, 3]], laid: [] } };
+  let n = 0; for (let k = 0; k < 200; k++) if (decide(v, 'hard', seeded(k + 1)).type === 'challenge') n++; assert.ok(n < 150, `開三張被抓 ${n}/200`);
+});

@@ -88,18 +88,28 @@ const PLAYS_LIKE = { sequence: 'same', challenger: 'any', penalty: 'pile', joker
 /** 這個局面是不是它練過的 */
 const knows = (v) => !!NETS[v.counts.length] && v.decks === 1 && Array.isArray(v.memory?.log) && Array.isArray(v.memory.laid) && Object.entries(PLAYS_LIKE).every(([k, x]) => v.rules[k] === x);
 
+// 練出來的電腦太老實、又太愛抓三張，所以再調整。HIDE 愈大愈常藏真牌（4 以上會明顯變弱）；THREE 是上一手三張有可能是真的時，原本想抓的有幾成真的去抓
+const HIDE = 2.5, THREE = 0.5;
+/** 上一手三張是不是真的有可能：從我看得到的牌算，外面還有三張以上。4 人時要我完全沒有那個點數才算 */
+const threeOk = (T, hand, N, left) => T.last.n === 3 && left > 0 && hand[T.last.r] + T.mine[T.last.r] <= (N === 2 ? 1 : 0);
+
 /** 回傳動作；不是它練過的玩法、或拖太久了，回 null */
 export function learned(v, rnd) {
   if (!knows(v)) return null;
   const N = v.counts.length, T = replay(v.memory.log, v.memory.laid, v.me, !v.window, N); if (T.plays >= cap(N)) return null;
   const hand = counts(v.hand), sel = Array(14).fill(0), see = (phase, claim) => forward(observe(v, T, { hand, sel, claim, phase }));
-  if (v.window) return { type: pick(see(2, ix(v.window.claim)), [CHALLENGE, CHALLENGE + 1], rnd) === CHALLENGE ? 'challenge' : 'trust' };
+  if (v.window) {
+    const a = pick(see(2, ix(v.window.claim)), [CHALLENGE, CHALLENGE + 1], rnd);
+    return { type: a === CHALLENGE && !(threeOk(T, hand, N, v.counts[T.last.p]) && rnd() > THREE) ? 'challenge' : 'trust' };
+  }
   const ok = v.allowedClaims.map(ix), claim = T.last ? T.last.r : pick(see(0, -1), ok, rnd); if (!ok.includes(claim)) return null;
   // 一張一張挑。先挑和喊的點數相同的，再照 A 到 K，同一組牌只有一種挑法
   const order = (r) => (r === claim ? 0 : r + 1); let key = 0, n = 0;
+  const shy = N === 4 && v.hand.length > 1; // 4 人：手上有真牌也常換成假牌出，不只沒牌才騙
   while (n < 4 && n < v.hand.length) {
     const legal = []; for (let r = 0; r < 13; r++) if (hand[r] && order(r) >= key) legal.push(r); if (n) legal.push(CONFIRM);
-    const a = legal.length > 1 ? pick(see(1, claim), legal, rnd) : legal[0]; if (a === CONFIRM) break;
+    const l = legal.length > 1 && see(1, claim); if (l && shy && !n && hand[claim]) l[claim] -= HIDE;
+    const a = l ? pick(l, legal, rnd) : legal[0]; if (a === CONFIRM) break;
     hand[a]--; sel[a]++; n++; key = order(a);
   }
   const left = [...sel], cards = v.hand.filter((c) => left[ix(c)]-- > 0);

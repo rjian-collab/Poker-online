@@ -127,10 +127,16 @@ const certain = (S, m) => { const { r, k, p } = S.last; return k > 4 * S.decks +
 // ---- 出假牌前先想：普通級用，也是困難級的保底 ----
 const goesOutLying = (S, x) => x.lie && x.k === S.cnt[S.me]; // 最後一手說謊幾乎一定被抓
 const FORCED = 0.95; // 不能跳過時本來就常得吹，沒穿幫定就照打
+/** 手上有真牌，偶爾故意換成一張雜牌出，真的留著下次用。快出完或對手很愛抓時不冒險；依序喊牌本來就常得吹，也不換 */
+function swap(S, m, x, rnd) {
+  const n = S.cnt[S.me], lead = S.claim < 0; if (S.seq === 'up' || n < 5 || x.k >= n || S.turns > 12 * S.n || rnd() >= (lead ? 0.25 : 0.12) || nosiness(S, m, 1) > 0.55) return null;
+  const j = junk(S, S.me, x.r), y = j.length && mk(x.r, j.slice(0, lead && j.length > 2 && rnd() < 0.4 ? 2 : 1));
+  return y && exposure(S, m, y.r, y.k) <= 0.25 ? y : null;
+}
 /** 普通級的出牌。回傳格式同 basic */
 function careful(S, m, rnd) {
   const p = S.me, x = basic(S, p, rnd), limit = 0.12 + rnd() * 0.18;
-  if (x && !x.lie) return x;
+  if (x && !x.lie) return swap(S, m, x, rnd) ?? x;
   const h = S.h[p], ok = claims(S), risk = (y) => exposure(S, m, y.r, y.k);
   // 假牌一手最多兩張；不能跳過時，混著真牌的可以多丟一點
   if (x && !goesOutLying(S, x) && (x.k <= 2 || x.c[x.r] > 0) && risk(x) <= (h[x.r] ? limit : FORCED)) return x;
