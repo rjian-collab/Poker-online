@@ -49,13 +49,16 @@ function lieChance(S, p, extra = 0) {
   const honest = free ? 0.5 : exact + more * 0.25, lie = (free ? 1 : none + (1 - none) * 0.12) * will * LIE_SIZE[k];
   return lie / (lie + honest + 1e-9);
 }
+/** 兩人對打、對方快出完了，新一輪卻沒有出好出滿：多半是先混掉雜牌，把真的留到下一手一次出完 */
+const stalling = (S) => { const { p, k, r, first } = S.last; return S.n === 2 && S.seq === 'same' && first && S.cnt[p] > 0 && S.cnt[p] <= 4 && k < Math.min(S.maxPlay, 4 * S.decks + S.jokers - S.gone[r] - S.h[S.me][r] - S.h[S.me][JOKER]); };
 /** 要不要抓。cut 是說謊機率的門檻 */
 function doubtful(S, p, chance, rnd) {
   const left = S.cnt[S.last.p]; if (chance > 0.995) return true; if (S.turns > 28 * S.n) return false;
   let cut = S.n - S.rank > 2 ? 0.4 : 0.5;
   if (!left) cut = 0.24; else if (left <= 2) cut -= 0.1;
   if (S.pileN <= 2) cut -= 0.05; else if (S.pileN > 12) cut += 0.05;
-  return chance > cut + (rnd() - 0.5) * 0.12;
+  if (chance > cut + (rnd() - 0.5) * 0.12) return true;
+  return stalling(S) && rnd() < 0.65; // 不能每次都抓，不然會被反過來利用
 }
 
 // ---- 選牌 ----
@@ -116,6 +119,8 @@ function exposure(S, m, r, k) {
   return 1 - safe;
 }
 
+/** 對方出完最後一手，又只剩我能抓：放過就輸定了，抓了才有機會 */
+const lastChance = (S) => !S.cnt[S.last.p] && !S.flip && S.out.every((x, i) => i === S.me || i === S.last.p || !mayDoubt(S, i, S.last.p));
 /** 上一手一定是假的 */
 const certain = (S, m) => { const { r, k, p } = S.last; return k > 4 * S.decks + S.jokers - S.gone[r] - S.h[S.me][r] - S.h[S.me][JOKER] - facts(S, m, S.hand, r, p); };
 
@@ -253,6 +258,7 @@ export function* think(v, level, rnd) {
   if (v.phase !== 'playing' || (v.window ? !v.canChallenge : v.turn !== v.me)) return null;
   const S = fromView(v);
   if (level === 'easy') return easy(S, v, rnd);
+  if (v.window && lastChance(S)) return { type: 'challenge' };
   if (level === 'hard') return learned(v, rnd) ?? hard(S, v, rnd);
   const m = v.memory ?? {};
   if (v.window) { // 看過這個人幾次翻牌後，稍微偏向他的習慣
