@@ -1,12 +1,7 @@
 // 一條龍動畫的純計算：選哪條龍、用哪個檔、畫面怎麼擺、「OOO使用了」每一格的位置。座標是手機版影片的 480×1040，不碰畫面，測試直接用。
 export const DRAGONS = ['water', 'fire', 'wind', 'earth'], CLEAN = 'mist', /* 清龍固定用霧裡的白金龍 */ W = 480, H = 1040, FPS = 20, dragonTime = 5200;
-/** 依打出的 13 張牌選龍：和牌的順序無關，同桌每個人算出來都一樣。 */
-export function pickDragon(cards) {
-  let n = 0x811c9dc5;
-  for (const c of [...cards].sort().join()) n = Math.imul(n ^ c.charCodeAt(0), 0x01000193);
-  n = Math.imul(n ^ n >>> 15, 0x2c1b3c6d); n = Math.imul(n ^ n >>> 12, 0x297a2d39); n ^= n >>> 15; // 再攪散一次，四條龍才平均
-  return DRAGONS[(n >>> 0) % 4];
-}
+/** 看最大那張牌（2）的花色選龍：♠水、♥火、♦土、♣風。2 一定是真牌，不會是鬼牌。 */
+export const pickDragon = cards => ({ S: 'water', H: 'fire', D: 'earth', C: 'wind' })[cards.find(c => c[0] === '2')[1]];
 /** 兩種影片：一格點就是一個座標單位，龍、叫牌字的大小和位置完全一樣。寬版只多了兩旁的浪、火、風、岩石，下面寬螢幕本來就看不到的部分不收。 */
 export const PHONE = { w: W, h: H, file: '', side: .13 }, WIDE = { w: 1840, h: 880, file: '-wide', side: .1 };
 /** 龍頭到叫牌字都在畫面上方 82%：短螢幕放大鋪滿寬度，只裁掉最下面；填不滿的邊要淡出（回傳淡出寬度，佔影片的比例）。寬版的 k、left、top 和手機版相同。 */
