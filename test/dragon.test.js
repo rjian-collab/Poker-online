@@ -5,18 +5,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { SHOW_MS, THINK_MS } from '../src/room.js';
 const R = [...'3456789TJQKA2'], hand = f => R.map((r, i) => r + 'CDHS'[f(i) & 3]);
 
-test('一條龍選龍：和牌的順序無關、每次都一樣，也不會改動傳入的牌', () => {
-  for (let n = 0; n < 200; n++) {
-    const a = hand(i => n * 7 + i * i * (n + 1) >> 1), copy = [...a], want = pickDragon(a);
-    assert.ok(DRAGONS.includes(want)); assert.equal(pickDragon([...a].reverse()), want); assert.equal(pickDragon([...a.slice(5), ...a.slice(0, 5)]), want); assert.deepEqual(a, copy);
+test('一條龍選龍：只看 2 的花色，和其他牌、順序、鬼牌都無關', () => {
+  const want = { S: 'water', H: 'fire', D: 'earth', C: 'wind' }; assert.deepEqual(Object.values(want).sort(), [...DRAGONS].sort());
+  for (const [suit, kind] of Object.entries(want)) for (let n = 0; n < 50; n++) {
+    const a = [...hand(i => n * 7 + i * i * (n + 1) >> 1).slice(0, 12), `2${suit}`];
+    assert.equal(pickDragon(a), kind); assert.equal(pickDragon([...a].reverse()), kind); assert.equal(pickDragon(['X1', ...a.slice(1)]), kind);
   }
-  assert.ok(DRAGONS.includes(pickDragon(['X1', ...hand(() => 0).slice(1)]))); // 有鬼牌
-});
-test('一條龍選龍：四條大致平均', () => {
-  const n = Object.fromEntries(DRAGONS.map(d => [d, 0])); let s = 1;
-  for (let k = 0; k < 8000; k++) n[pickDragon(hand(() => (s = Math.imul(s, 1103515245) + 12345 | 0) >>> 16))]++;
-  for (const d of DRAGONS) assert.ok(n[d] > 1800 && n[d] < 2200, `${d} ${n[d]}`);
-  const suited = new Set('CDHS'.split('').map(x => pickDragon(R.map(r => r + x)))); assert.ok(suited.size > 1);
 });
 test('一條龍畫面：龍頭到叫牌字都看得到，填不滿的邊一定淡出', () => {
   for (const [w, h] of [[360, 640], [390, 844], [430, 932], [360, 800], [320, 568], [768, 1024], [1024, 768], [1280, 800], [1920, 1080], [844, 390], [300, 900]]) {
