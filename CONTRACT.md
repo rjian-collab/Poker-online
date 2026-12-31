@@ -218,7 +218,7 @@ lobby 帶 `roundNo`（每次發牌加 1）與 `modeId`、`modeLabel`，供牌桌
 
 ## AI（甲）
 - `src/ai/index.js`：`decide(view, level, rng) -> action`。**只能用該座位的 view**（公開資訊＋自己的手牌），不可碰 state 或別人的牌。level：easy／normal／hard。在房主裝置本機執行，不連任何外部服務。
-- 大老二在 4 人、經典台灣時，「困難」用自學 AI（第一名就結束、打到剩一人都會，各用各的網路，後者是 `bigtwo-net-weights-last.js`）：`src/ai/bigtwo-net.js`（輸入、網路計算、往後試打）與 `src/ai/bigtwo-net-weights.js`（由訓練專案的 `big2_export.py` 產生，不要手改；兩個各約 790 KB，用到才下載）；原本的困難改當「普通」。其他玩法照舊。`runner.js` 先等 `warmup()` 下載，最多 3 秒，載不到就用原本的困難。輸入來自 `view.memory.by`（各家出過的牌）和 `shy`（各家在多小的單張、對子前喊過不出）。改動大老二規則或事件時，要重跑 `test/bigtwo-net.test.js`。
+- 大老二內建的玩法（2～4 人、兩種結束方式）「困難」都用自學 AI：`src/ai/bigtwo-net.js`（輸入、網路計算、往後試打）。網路有四個，由 `which()` 決定用哪個，用到才下載，各約 790 KB～1.2 MB：`bigtwo-net-weights.js`（4 人經典、第一名就結束）、`-last.js`（4 人經典、打到剩一人）、`-joker.js`（鬼牌亂鬥）、`-all.js`（其他）。都由訓練專案的 `big2_export.py` 產生，不要手改。原本的困難改當「普通」。改過規則的局（例如能單出三條）照舊用原本的打法。`runner.js` 先等 `warmup()` 下載，最多 3 秒，載不到就用原本的困難。鬼牌要代替哪張由 AI 用 `as` 指定。輸入來自 `view.memory.by`（各家出過的牌）和 `shy`（各家在多小的單張、對子前喊過不出）。改動大老二規則或事件時，要重跑 `test/bigtwo-net.test.js`。
 - 吹牛「困難」在 4 人、一副牌、經典玩法、第一名出完就結束時，改用自學 AI：`src/ai/bluff-net.js`（輸入、網路計算、挑牌）與 `src/ai/bluff-net-weights.js`（由訓練專案的 `export.py` 產生，不要手改）。其他玩法 `learned()` 回 null，照舊用 `bluff.js` 的打法。它的輸入從 `view.memory.log`（全桌公開事件，只留點數）和 `laid`（自己每手出過的點數）重算，順序與數值要和訓練時完全一致；改動引擎的吹牛事件或規則時，要重跑 `test/bluff-net.test.js`。
 - 成員加 `bot: 'easy'|'normal'|'hard'`。電腦有名字與頭像，座位顯示「電腦」與難度小牌；不投票、不算在「所有人都投了」裡、不觸發廢票；不能當房主。
 - 等候室房主按「加入電腦」選難度；玩家名單可移除。人數滿時有真人進來，下一局由真人取代最後加入的電腦。全部真人離開或退出，牌局作廢（電腦不算真人）。
