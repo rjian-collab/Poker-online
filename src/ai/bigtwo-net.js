@@ -1,11 +1,12 @@
 // 自學大老二 AI：自己和自己打了幾百萬局練出來的小型神經網路（2 層、每層 512 格）。
 // 先由網路挑出幾種走法，再隨機補全別人的手牌，把每種走法往後試打到底，選平均損益最好的。
-// 只會 4 人、經典台灣、第一名就結束；其他玩法 learned() 回 undefined，由原本的打法接手。一條龍在 bigtwo.js 先處理掉了。
+// 只會 4 人、經典台灣。「第一名就結束」和「打到剩一人」各有一個網路，計算方式一樣；其他玩法 learned() 回 undefined，由原本的打法接手。一條龍在 bigtwo.js 先處理掉了。
 // 牌用整數：點數*4+花色（點數 0=3 … 12=2；花色 ♣♦♥♠）。手牌是 13 個點數各 4 個位元。
 // 訓練程式在另一個專案。輸入的 496 個數字和動作表的順序，必須和那邊的 big2_env.py 完全一樣。
 import { classify } from '../engine/bigtwo.js';
 const IN = 496, OUT = 523; // 輸入幾個數字、有幾種動作
 const WIN = 0.6, LOSS = 0.03, CAP = 60, WIDE = 6; // 贏一局的基本分、每扣一分的價值、單一輸家最多算幾分（和訓練時相同）；一次比較幾種走法
+const PLACE = 0.4; // 打到剩一人：名次每分的價值
 const RUNS = [[0, 1, 2, 11, 12, 12], ...Array.from({ length: 8 }, (_, i) => [i, i + 1, i + 2, i + 3, i + 4, i + 4]), [0, 1, 2, 3, 12, 12]];
 const SIDE = RUNS.map((r) => r.slice(0, 5).filter((v) => v !== r[5])), BITS = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
 const [SINGLE, PAIR, STRAIGHT, FULL, QUADS, SFLUSH] = [1, 2, 3, 4, 5, 6], AT = [0, 1, 53, 131, 171, 327, 483], LEN = [0, 1, 2, 5, 5, 5, 5];
@@ -74,19 +75,23 @@ function network({ WEIGHTS, HIDDEN: H }) {
   };
 }
 
-const copy = (S) => ({ hand: S.hand.map((h) => h.slice()), played: S.played.map((h) => h.slice()), left: S.left.slice(), shy: S.shy.slice(), passed: S.passed.slice(), kind: S.kind, key: S.key, owner: S.owner, turn: S.turn, first: S.first });
-/** 做一個動作，直接改 S。有人出完回 true */
-function step(S, a) {
+const copy = (S) => ({ hand: S.hand.map((h) => h.slice()), played: S.played.map((h) => h.slice()), left: S.left.slice(), shy: S.shy.slice(), passed: S.passed.slice(), kind: S.kind, key: S.key, owner: S.owner, turn: S.turn, first: S.first, last: S.last, out: S.last ? S.out.slice() : null });
+/** 做一個動作，直接改 S。me 的輸贏已經確定就回 true：有人出完；打到剩一人時，是自己出完或只剩自己 */
+function step(S, a, me) {
   const p = S.turn;
   if (!a) { S.passed[p] = true; if (S.kind < 3) { const i = p * 2 + S.kind - 1; S.shy[i] = Math.min(S.shy[i], S.key >> 2); } } else {
     const c = cards(S.hand[p], a); for (let v = 0; v < 13; v++) { S.hand[p][v] &= ~c[v]; S.played[p][v] |= c[v]; }
-    S.left[p] -= LEN[KIND[a]]; S.kind = KIND[a]; S.key = KEY[a]; S.owner = p; S.first = false; if (!S.left[p]) return true;
+    S.left[p] -= LEN[KIND[a]]; S.kind = KIND[a]; S.key = KEY[a]; S.owner = p; S.first = false;
+    if (!S.left[p]) {
+      if (!S.last) return true; S.out.push(p); if (p === me || S.out.length === 3) return true;
+      let t = p; do t = (t + 1) % 4; while (!S.left[t]); S.turn = S.owner = t; S.kind = S.key = 0; S.passed.fill(false); return false; // 最後一手不用壓，下一位自由領出
+    }
   }
-  for (let d = 1; d <= 4; d++) { const i = (p + d) % 4; if (!S.passed[i] && i !== S.owner) { S.turn = i; return false; } }
+  for (let d = 1; d <= 4; d++) { const i = (p + d) % 4; if (!S.passed[i] && i !== S.owner && S.left[i]) { S.turn = i; return false; } }
   S.turn = S.owner; S.kind = S.key = 0; S.passed.fill(false); return false;
 }
 const lost = (S, i) => { const n = S.left[i]; return Math.min(CAP, n * (n >= 13 ? 3 : n >= 10 ? 2 : 1) * 2 ** BITS[S.hand[i][12]]); };
-const worth = (S, me) => (S.left[me] ? -WIN / 3 - LOSS * lost(S, me) : WIN + LOSS * [0, 1, 2, 3].reduce((a, i) => a + (i === me ? 0 : lost(S, i)), 0));
+const worth = (S, me) => (S.last ? PLACE * (3 - 2 * (S.left[me] ? 3 : S.out.indexOf(me))) : S.left[me] ? -WIN / 3 - LOSS * lost(S, me) : WIN + LOSS * [0, 1, 2, 3].reduce((a, i) => a + (i === me ? 0 : lost(S, i)), 0));
 /** 依看過的牌，隨機補全另外三家 */
 function guess(S, rnd) {
   const me = S.turn, pool = [], T = copy(S); for (let v = 0; v < 13; v++) { let b = 15 & ~S.hand[me][v]; for (const q of S.played) b &= ~q[v]; for (let s = 0; s < 4; s++) if (b >> s & 1) pool.push(v * 4 + s); }
@@ -101,8 +106,8 @@ function* choose(net, S, rnd, rounds, late) {
   while (N < rounds && opts.length > 1 && !late?.()) {
     const T = guess(S, rnd); // 每種走法都面對同一份假想的牌，比較才公平
     for (const o of opts) {
-      const G = copy(T); let end = step(G, o.a);
-      while (!end) { legal(G.hand[G.turn], G, G.first, L); let i = 0; if (L.length > 1) { net(G, L, P); let r = rnd(); while (i < L.length - 1 && (r -= P[i]) >= 0) i++; } end = step(G, L[i]); }
+      const G = copy(T); let end = step(G, o.a, me);
+      while (!end) { legal(G.hand[G.turn], G, G.first, L); let i = 0; if (L.length > 1) { net(G, L, P); let r = rnd(); while (i < L.length - 1 && (r -= P[i]) >= 0) i++; } end = step(G, L[i], me); }
       const w = worth(G, me); o.s += w; o.q += w * w; yield;
     }
     if (++N % 8 === 0) { const top = opts.reduce((x, y) => (y.s > x.s ? y : x)); opts = opts.filter((x) => { const d = (top.s - x.s) / N, v = (x.q + top.q) / N - (x.s / N) ** 2 - (top.s / N) ** 2; return x === top || d < 2.5 * Math.sqrt(Math.max(0.01, v) / N); }); } // 明顯落後的不再浪費時間
@@ -113,25 +118,25 @@ function* choose(net, S, rnd, rounds, late) {
 const ORDER = '3456789TJQKA2', SUIT = 'CDHS', ROUNDS = 32;
 const toInt = (c) => ORDER.indexOf(c[0]) * 4 + SUIT.indexOf(c[1]), pack = (l) => { const m = new Uint8Array(13); for (const c of l) { const i = toInt(c); m[i >> 2] |= 1 << (i & 3); } return m; };
 const TYPE = { single: SINGLE, pair: PAIR, straight: STRAIGHT, fullhouse: FULL, quads: QUADS, straightflush: SFLUSH };
-const PLAYS_LIKE = { finish: 'first', straight: 'tw', straightAllowed: 'yes', miniStraight: 'no', twoPair: 'no', jokers: 'none', flush: 'no', triple: 'no', bombs: 'any', fiveRank: 'same', passLock: 'lock', lastTwo: 'allow', scoring: 'tw' };
-/** 這個局面是不是它練過的 */
-export const knows = (v) => v.game === 'bigtwo' && v.counts.length === 4 && Array.isArray(v.memory?.by) && Array.isArray(v.memory.shy) && Object.entries(PLAYS_LIKE).every(([k, x]) => v.rules[k] === x);
+const FILES = { first: () => import('./bigtwo-net-weights.js'), last: () => import('./bigtwo-net-weights-last.js') }, nets = {}, loading = {};
+const PLAYS_LIKE = { straight: 'tw', straightAllowed: 'yes', miniStraight: 'no', twoPair: 'no', jokers: 'none', flush: 'no', triple: 'no', bombs: 'any', fiveRank: 'same', passLock: 'lock', lastTwo: 'allow', scoring: 'tw' };
+/** 這個局面是不是它練過的。finish 兩種都會，各用各的網路 */
+export const knows = (v) => v.game === 'bigtwo' && v.counts.length === 4 && Array.isArray(v.memory?.by) && Array.isArray(v.memory.shy) && !!FILES[v.rules.finish] && Object.entries(PLAYS_LIKE).every(([k, x]) => v.rules[k] === x);
 
-let net = null, loading = null;
-/** 下載並準備好網路（約 790 KB，用到才載）。載不到就照原本的打法，下次再試 */
-export const prepare = () => loading ??= import('./bigtwo-net-weights.js').then((w) => { net = network(w); }).catch(() => { loading = null; });
-export const isReady = () => !!net;
+/** 下載並準備好這種結束方式的網路（各約 790 KB，用到才載）。載不到就照原本的打法，下次再試 */
+export const prepare = (finish = 'first') => loading[finish] ??= FILES[finish]().then((w) => { nets[finish] = network(w); }).catch(() => { loading[finish] = null; });
+export const isReady = (finish = 'first') => !!nets[finish];
 
 const read = (v) => {
   const c = v.table && classify(v.table.cards, v.rules), kind = c ? TYPE[c.type] : 0; if (kind === undefined) return null;
-  return { hand: v.counts.map((_, i) => pack(i === v.me ? v.hand : [])), played: v.memory.by.map(pack), left: [...v.counts], shy: v.memory.shy.flat(), passed: [...v.passed], kind, key: c?.key ?? 0, owner: v.table?.player ?? v.me, turn: v.me, first: !!v.mustInclude };
+  return { hand: v.counts.map((_, i) => pack(i === v.me ? v.hand : [])), played: v.memory.by.map(pack), left: [...v.counts], shy: v.memory.shy.flat(), passed: [...v.passed], kind, key: c?.key ?? 0, owner: v.table?.player ?? v.me, turn: v.me, first: !!v.mustInclude, last: v.rules.finish === 'last', out: [...v.order] };
 };
 /** 產生器：回傳動作；不是它練過的玩法、或還沒載入好，回 undefined */
 export function* learned(v, rnd, effort, late) {
-  if (!knows(v)) return undefined; if (!net) { prepare(); return undefined; }
+  if (!knows(v)) return undefined; const { finish } = v.rules, net = nets[finish]; if (!net) { prepare(finish); return undefined; }
   const S = read(v); if (!S) return undefined;
   const a = yield* choose(net, S, rnd, Math.min(ROUNDS, effort), late); if (!a) return { type: 'pass' };
   const c = cards(S.hand[v.me], a); return { type: 'play', cards: v.hand.filter((x) => { const i = toInt(x); return c[i >> 2] >> (i & 3) & 1; }) };
 }
 /** 測試用：每個合法動作的編號、機率和用到的牌 */
-export const odds = (S) => { const l = legal(S.hand[S.turn], S, S.first, []), p = net(S, l, new Float32Array(OUT)); return l.map((a, i) => [a, p[i]]).sort((x, y) => x[0] - y[0]); };
+export const odds = (S, finish = 'first') => { const l = legal(S.hand[S.turn], S, S.first, []), p = nets[finish](S, l, new Float32Array(OUT)); return l.map((a, i) => [a, p[i]]).sort((x, y) => x[0] - y[0]); };
